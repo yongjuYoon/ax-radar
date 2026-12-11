@@ -296,3 +296,22 @@ def test_output_is_utf8_on_a_cp949_stream(tmp_path, monkeypatch):
     assert code == 1
     assert "실패: Blog 🚀: TimeoutError: timed out" in err.getvalue().decode("utf-8")
     assert "수집: 소스 1개 중 실패 1개" in out.getvalue().decode("utf-8")
+
+
+def test_collect_reports_malformed_yaml_as_one_line_error(tmp_path, capsys):
+    (tmp_path / "sources.yaml").write_text("sources: [unclosed\n", encoding="utf-8")
+    assert main(["--root", str(tmp_path), "collect"], now=NOW, fetch=fake_fetch({})) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("오류: YAML을 읽을 수 없음")
+    assert len(err.splitlines()) == 1
+
+
+def test_redirect_drops_authorization_only_across_hosts():
+    from urllib.request import Request
+    from ax_radar.collect import _SameHostRedirect
+    handler = _SameHostRedirect()
+    original = Request("https://api.github.com/x", headers={"Authorization": "Bearer t"})
+    other = handler.redirect_request(original, None, 302, "Found", {}, "https://evil.example.com/y")
+    same = handler.redirect_request(original, None, 302, "Found", {}, "https://api.github.com/z")
+    assert not other.has_header("Authorization")
+    assert same.has_header("Authorization")

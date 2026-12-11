@@ -32,7 +32,7 @@ flowchart LR
 | `ax-radar issue` | 주간 이슈 README를 만든다 | `--week`(YYYY-Www), `--top`(기본 10) |
 | `ax-radar render` | `radar.yaml`로 `RADAR.md`를 만든다 | |
 
-모든 명령은 `--root`로 저장소 루트를 받는다. 기본은 현재 폴더다.
+모든 명령은 `--root`로 저장소 루트를 받는다. 기본은 현재 폴더다. `--root`는 하위 명령 앞에 쓴다(`ax-radar --root DIR collect`). `--out FILE`과 `triage-apply`의 파일 경로는 `--root`가 아니라 현재 폴더 기준이다.
 
 ## 주간 운영
 
@@ -40,7 +40,7 @@ flowchart LR
 | --- | --- | --- |
 | 매일 | 수집 | 자동 |
 | 주 1회 | 분류와 후보 만들기 | 에이전트 |
-| 주 3~5건 | 카드 | 에이전트가 초안을 쓰고 사람이 고친다 |
+| 주 1회 | 카드 3~5건 | 에이전트가 초안을 쓰고 사람이 고친다 |
 | 주 1회 | 판정과 판정표 | 사람 |
 | 월 1회 | 시연 | 사람 |
 
@@ -71,7 +71,7 @@ AGENTS.md  CLAUDE.md  README.md  pyproject.toml
 
 ## 자동 수집
 
-`.github/workflows/collect.yml`이 매일 21:17 UTC(06:17 KST)에 돌고 `data/`를 커밋한다. Actions 탭에서 수동으로 실행할 수도 있다. 실패한 소스는 `data/runs.jsonl`의 `failed`에 남는다. 처음 며칠은 이 기록을 보고 죽은 소스를 정리한다.
+`.github/workflows/collect.yml`이 매일 21:17 UTC(06:17 KST)에 돌고 `data/`를 커밋한다. Actions 탭에서 수동으로 실행할 수도 있다. 실패한 소스는 `data/runs.jsonl`의 `failed`에 남는다. 처음 며칠은 이 기록을 보고 죽은 소스를 정리한다. 워크플로가 매일 `data/`를 커밋하므로 로컬에서 `ax-radar collect`나 `ax-radar triage-apply`를 돌리기 전에 `git pull`을 먼저 한다. 워크플로가 매일 수집하므로 로컬 `collect`는 선택이다.
 
 ## 소스 확인 상태
 

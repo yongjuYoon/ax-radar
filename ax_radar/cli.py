@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+import yaml
+
 from ax_radar.collect import collect, fetch_url, load_sources
 from ax_radar.issue import iso_week, read_cards, render_issue, week_candidates
 from ax_radar.render import load_radar, render_radar
@@ -59,8 +61,8 @@ def _inbox(args, ctx: Context) -> int:
 
 def _triage_apply(args, ctx: Context) -> int:
     try:
-        records = json.loads(Path(args.file).read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
+        records = json.loads(Path(args.file).read_text(encoding="utf-8-sig"))
+    except (json.JSONDecodeError, UnicodeDecodeError):
         raise ValueError(f"JSON을 읽을 수 없음: {args.file}") from None
     triage_path = ctx.root / "data" / "triage.jsonl"
     known_ids = {item["id"] for item in read_jsonl(ctx.root / "data" / "items.jsonl")}
@@ -116,4 +118,6 @@ def main(argv=None, *, now=None, fetch=None) -> int:
     except ValueError as error:
         for line in str(error).splitlines():
             print(f"오류: {line}", file=sys.stderr)
+    except yaml.YAMLError as error:
+        print(f"오류: YAML을 읽을 수 없음: {str(error).splitlines()[0]}", file=sys.stderr)
     return 1

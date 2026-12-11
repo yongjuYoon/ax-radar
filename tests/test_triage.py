@@ -133,3 +133,19 @@ def test_triage_apply_reports_unreadable_json(tmp_path, capsys):
     path.write_text("not json", encoding="utf-8")
     assert main(["--root", str(tmp_path), "triage-apply", str(path)], now=NOW) == 1
     assert capsys.readouterr().err.startswith("오류: JSON을 읽을 수 없음")
+
+
+def test_triage_apply_accepts_a_utf8_bom_file(tmp_path, capsys):
+    seed(tmp_path)
+    path = tmp_path / "triage.json"
+    path.write_text(json.dumps([rec()], ensure_ascii=False), encoding="utf-8-sig")
+    assert main(["--root", str(tmp_path), "triage-apply", str(path)], now=NOW) == 0
+    assert "분류 저장: 1건" in capsys.readouterr().out
+
+
+def test_triage_apply_reports_a_non_utf8_file_as_unreadable_json(tmp_path, capsys):
+    seed(tmp_path)
+    path = tmp_path / "triage.json"
+    path.write_bytes("분류".encode("cp949"))
+    assert main(["--root", str(tmp_path), "triage-apply", str(path)], now=NOW) == 1
+    assert capsys.readouterr().err.startswith("오류: JSON을 읽을 수 없음")

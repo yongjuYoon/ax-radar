@@ -9,7 +9,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 import feedparser
 import yaml
@@ -115,9 +115,19 @@ def github_search_url(query: str, cutoff: date) -> str:
         "q": f"{query} created:>{cutoff.isoformat()}", "sort": "stars", "order": "desc", "per_page": MAX_PER_SOURCE})
 
 
+class _SameHostRedirect(urllib.request.HTTPRedirectHandler):
+    """Follow redirects but never send Authorization to a different host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and urlsplit(new.full_url).netloc != urlsplit(req.full_url).netloc:
+            new.headers.pop("Authorization", None)
+        return new
+
+
 def fetch_url(url: str, headers: dict[str, str] | None = None, timeout: float = 20.0) -> bytes:
     request = urllib.request.Request(url, headers={"User-Agent": "ax-radar/0.1", **(headers or {})})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    with urllib.request.build_opener(_SameHostRedirect).open(request, timeout=timeout) as response:
         return response.read()
 
 
