@@ -125,6 +125,7 @@ def test_radar_md_explains_and_groups():
     assert "알려진 결격 사유가 없는가: 모름" in text
     assert "AI 판정" in text and "초기 목록" in text and "2026-W50" in text and "설치 필요" in text
     assert "| --- |" not in text and "호" not in text.replace("호환", "")
+    assert "- 규칙 이유: 쓰기 전에 확인할 것이 남았다 (규칙 7: 질문 1~5 가운데 모름이 있다)" in text
 
 
 def test_radar_md_marks_stale_and_human():

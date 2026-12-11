@@ -6,6 +6,7 @@ from ax_radar.rubric import (
     ANSWERS,
     CRITERIA,
     CRITERIA_IDS,
+    RULE_CONDITIONS,
     RULES,
     VERDICT_INFO,
     check_criteria,
@@ -93,3 +94,50 @@ def test_check_criteria_accepts_valid():
 def test_decide_rejects_invalid():
     with pytest.raises(ValueError):
         decide({"usable": "예"})
+
+
+CONDITION_TEXTS = {
+    1: "질문 1의 답이 아니오", 2: "질문 3의 답이 아니오", 3: "질문 4의 답이 아니오", 4: "질문 5의 답이 아니오",
+    5: "질문 6의 답이 아니오", 6: "질문 2의 답이 아니오", 7: "질문 1~5 가운데 모름이 있다", 8: "질문 6의 답이 예",
+    9: "위의 어느 것도 아니다",
+}
+SINGLE_TRIGGERS = {1: ("usable", "아니오"), 2: ("data", "아니오"), 3: ("source", "아니오"), 4: ("clean", "아니오"),
+                   5: ("proof", "아니오"), 6: ("fit", "아니오"), 8: ("proof", "예")}
+
+
+def first_trigger(c):
+    for number in range(1, 10):
+        if number in SINGLE_TRIGGERS:
+            key, answer = SINGLE_TRIGGERS[number]
+            if c[key] == answer:
+                return number
+        elif number == 7:
+            if any(c[k] == "모름" for k in CRITERIA_IDS[:5]):
+                return 7
+        else:
+            return 9
+
+
+def test_rule_conditions_text():
+    assert RULE_CONDITIONS == CONDITION_TEXTS
+    assert list(RULE_CONDITIONS) == [number for number, _, _ in RULES]
+
+
+def test_changed_cells():
+    by_id = {c["id"]: c for c in CRITERIA}
+    assert by_id["fit"]["yes"] == "운영 문서(CONTEXT.md)에 적힌 직군 업무 가운데 구체적인 업무를 하나 이상 댈 수 있다"
+    assert by_id["proof"]["unknown"] == "아직 써 보지 않았다. 써 본 기록이 없으면 AI는 언제나 이 답을 쓴다"
+
+
+def test_rule_conditions_match_decide():
+    checked = 0
+    for combo in itertools.product(ANSWERS, repeat=len(CRITERIA_IDS)):
+        c = dict(zip(CRITERIA_IDS, combo))
+        if check_criteria(c):
+            continue
+        assert decide(c)[1] == first_trigger(c), c
+        checked += 1
+    assert checked > 0
+    for number, (key, answer) in SINGLE_TRIGGERS.items():
+        text = RULE_CONDITIONS[number]
+        assert f"질문 {CRITERIA_IDS.index(key) + 1}" in text and answer in text

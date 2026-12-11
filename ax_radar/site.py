@@ -6,7 +6,7 @@ from pathlib import Path
 
 from ax_radar.issue import read_cards, week_candidates, week_label, week_range, week_span
 from ax_radar.render import STALE_DAYS
-from ax_radar.rubric import CRITERIA, RULES, VERDICT_INFO
+from ax_radar.rubric import CRITERIA, RULE_CONDITIONS, RULES, VERDICT_INFO
 from ax_radar.vocab import TAGS, VERDICTS
 
 CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
@@ -86,7 +86,7 @@ button, input { font: inherit; color: inherit; }
 .why summary { color: var(--link); font-size: 0.9375rem; }
 .answers { display: grid; grid-template-columns: minmax(0, 1fr) auto; margin-top: 0.5rem; border-top: 1px solid var(--hair); }
 .answers dt, .answers dd { margin: 0; padding: 0.3rem 0; border-bottom: 1px solid var(--hair); }
-.answers dd { font-weight: 700; text-align: right; padding-left: 1rem; }
+.answers dd { font-weight: 400; text-align: right; padding-left: 1rem; }
 .empty, .none { padding: 0.875rem 1rem; color: var(--muted); }
 .badge {
   display: inline-block; min-width: 3.5em; text-align: center; padding: 0.0625rem 0.5rem;
@@ -106,7 +106,8 @@ button, input { font: inherit; color: inherit; }
 .list > .item + .item { border-top: 1px solid var(--hair); }
 .card > summary { display: grid; grid-template-columns: 4.25rem minmax(0, 1fr); gap: 0 1rem; padding: 0.875rem 1rem; }
 .card > summary > span:last-child { display: block; }
-.card-line { display: flex; flex-wrap: wrap; gap: 0 0.75rem; align-items: baseline; }
+.card-line { display: block; }
+.card-line strong, .one-liner { display: block; }
 .card-body { padding: 0 1rem 1rem calc(5.25rem + 1rem); }
 .card-body h4 { margin-top: 0.75rem; }
 .card-body ul { padding-left: 1.25rem; }
@@ -132,7 +133,11 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
 .meanings dd { margin: 0; }
 .words dt { font-weight: 700; margin-top: 0.5rem; }
 .words dd { margin: 0; }
-.rules li .badge { margin-right: 0.5rem; }
+.rules li { margin: 0.5rem 0; }
+.rule-when { display: block; font-weight: 700; }
+.rule-then { display: flex; flex-wrap: wrap; gap: 0.25rem 0.5rem; align-items: baseline; }
+.rule-line { margin-top: 0.5rem; }
+.answers strong { font-weight: 800; }
 [hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) { dialog:modal { animation: none; } }
 @media (max-width: 30rem) {
@@ -323,11 +328,13 @@ def _help_dialog() -> list[str]:
               "<li>판정은 정해진 규칙이 낸다. 아래 규칙을 위에서부터 보고 처음 맞는 것을 쓴다.</li>",
               "<li>사람은 필요할 때만 판정을 바꾼다. 그런 판정에는 사람 판정이라고 적는다.</li>",
               "</ol>", "<h3>여섯 질문</h3>"]
-    for c in CRITERIA:
-        lines += [f"<h4>{_e(c['question'])}</h4>", '<dl class="meanings">',
+    for number, c in enumerate(CRITERIA, start=1):
+        lines += [f"<h4>{number}. {_e(c['question'])}</h4>", '<dl class="meanings">',
                   *(f"<dt>{word}</dt><dd>{_e(c[key])}</dd>" for key, word in ANSWER_KEYS), "</dl>"]
-    lines += ["<h3>규칙</h3>", '<ol class="rules">',
-              *(f"<li>{_badge(verdict)}{_e(sentence)}</li>" for _, verdict, sentence in RULES), "</ol>",
+    lines += ["<h3>규칙</h3>", "<p>위에서부터 보고 처음 맞는 규칙이 판정을 낸다.</p>", '<ol class="rules">',
+              *(f'<li><span class="rule-when">규칙 {number}. {_e(RULE_CONDITIONS[number])}</span>'
+                f'<span class="rule-then">{_badge(verdict)}<span>{_e(sentence)}</span></span></li>'
+                for number, verdict, sentence in RULES), "</ol>",
               "<h3>낱말 풀이</h3>", '<dl class="words">',
               "<dt>관련도</dt><dd>눈여겨볼 소식이 우리 업무와 가까운 정도다. 0에서 5까지 적는다.</dd>",
               "<dt>설치 필요, 설치 없이 사용</dt><dd>내 PC나 서버에 설치해야 쓰는지, 접속만 하면 쓰는지를 적는다.</dd>",
@@ -342,15 +349,27 @@ def _help_dialog() -> list[str]:
 # -- verdict list -------------------------------------------------------------
 
 
+def _answer(value: str) -> str:
+    return _e(value) if value == "예" else f"<strong>{_e(value)}</strong>"
+
+
+def _rule_detail(rule: int | None, rule_text: str, criteria: dict) -> list[str]:
+    """The rule that decided, then the six numbered answers; non-yes answers are bold."""
+    lines = []
+    if rule in RULE_CONDITIONS:
+        lines.append(f'<p class="rule-line"><span class="rule-when">규칙 {rule}. {_e(RULE_CONDITIONS[rule])}</span>'
+                     f"<span>{_e(rule_text)}</span></p>")
+    lines.append('<dl class="answers">')
+    lines += [f"<dt>{number}. {_e(c['question'])}</dt><dd>{_answer(str(criteria.get(c['id'], '')))}</dd>"
+              for number, c in enumerate(CRITERIA, start=1)]
+    return lines + ["</dl>"]
+
+
 def _why(entry: dict) -> list[str]:
     lines = ['<details class="why">', "<summary>왜 이 판정인가</summary>"]
     if not entry["criteria"]:
         return lines + ["<p>사람이 정한 판정이다.</p>", "</details>"]
-    if entry["rule_text"]:
-        lines.append(f"<p>규칙 {_e(entry['rule'])}: {_e(entry['rule_text'])}</p>")
-    lines.append('<dl class="answers">')
-    lines += [f"<dt>{_e(c['question'])}</dt><dd>{_e(entry['criteria'].get(c['id'], ''))}</dd>" for c in CRITERIA]
-    return lines + ["</dl>", "</details>"]
+    return lines + _rule_detail(entry["rule"], entry["rule_text"], entry["criteria"]) + ["</details>"]
 
 
 def _entry(entry: dict, today: date) -> list[str]:
@@ -399,7 +418,7 @@ def _card(card: dict, overrides: dict[str, dict]) -> list[str]:
     lines = [f'<details class="item card" {_item_attrs("card", card["tags"], verdict)}>',
              f"<summary><span>{_badge(verdict)}</span>"
              f'<span><span class="card-line"><strong>{_e(card["title"])}</strong>'
-             f'<span>{_e(card["one_liner"])}</span></span>{_facts(facts, inline=True)}</span></summary>',
+             f'<span class="one-liner">{_e(card["one_liner"])}</span></span>{_facts(facts, inline=True)}</span></summary>',
              '<div class="card-body">']
     if card["url"]:
         lines.append(f"<p>출처: {link(card['url'], card['url'])}</p>")
@@ -408,6 +427,8 @@ def _card(card: dict, overrides: dict[str, dict]) -> list[str]:
     if card["checked"]:
         lines.append(f"<p>확인: {_e(card['checked'])}</p>")
     lines.append(f"<p>판정 이유: {_e(card['reason'])}</p>")
+    if not human:
+        lines += _rule_detail(card["rule"], card["rule_text"], card["criteria"])
     body = md_to_html(card["body"])
     if body:
         lines.append(body)

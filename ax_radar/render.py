@@ -5,7 +5,7 @@ from pathlib import Path
 
 import yaml
 
-from ax_radar.rubric import CRITERIA, VERDICT_INFO, check_criteria, decide
+from ax_radar.rubric import CRITERIA, RULE_CONDITIONS, VERDICT_INFO, check_criteria, decide
 from ax_radar.vocab import TAGS, VERDICTS
 
 STALE_DAYS = 180
@@ -126,7 +126,7 @@ def _entry_block(entry: dict, today: date) -> list[str]:
         lines.append("- " + ("설치 필요" if entry["install"] == "필요" else "설치 없이 사용"))
     lines.append(f"- 판정 이유: {md_cell(entry['reason'])}")
     if entry["rule_text"]:
-        lines.append(f"- 규칙 이유: {md_cell(entry['rule_text'])} (규칙 {entry['rule']})")
+        lines.append(f"- 규칙 이유: {md_cell(entry['rule_text'])} (규칙 {entry['rule']}: {RULE_CONDITIONS[entry['rule']]})")
     if entry["criteria"]:
         answers = ", ".join(f"{c['question']}: {entry['criteria'][c['id']]}" for c in CRITERIA)
         lines.append(f"- 여섯 답: {md_cell(answers)}")

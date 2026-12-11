@@ -9,7 +9,7 @@ import pytest
 from ax_radar import site
 from ax_radar.cli import build_site, main
 from ax_radar.issue import week_candidates
-from ax_radar.rubric import CRITERIA, RULES, VERDICT_INFO
+from ax_radar.rubric import CRITERIA, RULE_CONDITIONS, RULES, VERDICT_INFO
 from ax_radar.site import link, load_issues, md_to_html, render_site
 from ax_radar.store import read_jsonl
 from helpers import NOW, ROOT
@@ -332,7 +332,7 @@ def test_verdict_item_shows_everything_a_reader_needs():
         assert text in item
     for c in CRITERIA:
         assert esc(c["question"]) in item
-    assert item.count("<dd>예</dd>") == 5 and item.count("<dd>모름</dd>") == 1
+    assert item.count("<dd>예</dd>") == 5 and item.count("<dd><strong>모름</strong></dd>") == 1
     other = item_html(page, "나")
     assert "사람 판정" in other and "사람이 정한 판정이다." in other and "확인한 지 오래됨" in other
     assert "초기 목록" in other
@@ -475,3 +475,31 @@ def test_build_site_on_real_repo():
     page, verdicts, issues = build_site(Context(root=ROOT, now=NOW, fetch=None))
     check_structure(page)
     assert verdicts > 0 and issues >= 1
+
+
+def test_help_dialog_numbers_questions_and_shows_conditions():
+    help_html = between(render(), '<dialog id="help"', "</dialog>")
+    for number, c in enumerate(CRITERIA, start=1):
+        assert f"{number}. {esc(c['question'])}" in help_html
+    for number, verdict, sentence in RULES:
+        row = re.search(rf"<li>.*?{re.escape(esc(RULE_CONDITIONS[number]))}.*?</li>", help_html).group(0)
+        assert row.index(esc(RULE_CONDITIONS[number])) < row.index(f"badge-{verdict}") < row.index(esc(sentence))
+        assert f"규칙 {number}" in row
+    assert "처음 맞는 것" in help_html
+
+
+def test_why_shows_condition_numbers_and_bold_non_yes():
+    criteria = dict(GOOD, source="모름", proof="모름")
+    item = item_html(render([entry("가", "연구", criteria=criteria, rule=7, rule_text=RULES[6][2])]), "가")
+    why = between(item, '<details class="why">', "</details>")
+    assert "규칙 7" in why and RULE_CONDITIONS[7] in why and RULES[6][2] in why
+    for number, c in enumerate(CRITERIA, start=1):
+        assert f"{number}. {esc(c['question'])}" in why
+    assert why.count("<dd><strong>모름</strong></dd>") == 2 and why.count("<dd>예</dd>") == 4
+    assert "<strong>예</strong>" not in why
+
+
+def test_card_detail_shows_rule_and_one_liner_line():
+    shown = first_item(render([], [week(cards=[card()])]), "card")
+    assert RULE_CONDITIONS[9] in shown and "규칙 9" in shown
+    assert '<span class="one-liner">한 줄</span>' in shown

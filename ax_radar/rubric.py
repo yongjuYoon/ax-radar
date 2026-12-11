@@ -15,7 +15,7 @@ CRITERIA = (
     {
         "id": "fit",
         "question": "우리 업무에 쓸 곳이 있는가",
-        "yes": "`CONTEXT.md`의 직군 업무 가운데 구체적인 업무를 하나 이상 댈 수 있다",
+        "yes": "운영 문서(CONTEXT.md)에 적힌 직군 업무 가운데 구체적인 업무를 하나 이상 댈 수 있다",
         "no": "댈 수 없다",
         "unknown": "무엇을 하는 것인지 확인하지 못했다",
     },
@@ -49,7 +49,7 @@ CRITERIA = (
         "question": "우리 조직에서 써 보고 효과를 확인했는가",
         "yes": "시범 결과가 기록돼 있고 효과가 있었다",
         "no": "써 봤지만 효과가 없었다",
-        "unknown": "아직 써 보지 않았다. 기록을 받지 못한 에이전트는 언제나 이 답을 쓴다",
+        "unknown": "아직 써 보지 않았다. 써 본 기록이 없으면 AI는 언제나 이 답을 쓴다",
     },
 )
 
@@ -67,6 +67,19 @@ RULES = (
     (8, "채택", "우리 조직에서 써 보고 효과를 확인했다"),
     (9, "시범", "쓸 조건을 갖췄다. 작게 써 보고 결과를 기록한다"),
 )
+
+# rule number -> the condition in words a reader can follow; questions are numbered by CRITERIA order.
+RULE_CONDITIONS = {
+    1: "질문 1의 답이 아니오",
+    2: "질문 3의 답이 아니오",
+    3: "질문 4의 답이 아니오",
+    4: "질문 5의 답이 아니오",
+    5: "질문 6의 답이 아니오",
+    6: "질문 2의 답이 아니오",
+    7: "질문 1~5 가운데 모름이 있다",
+    8: "질문 6의 답이 예",
+    9: "위의 어느 것도 아니다",
+}
 
 # verdict -> (meaning, what the reader should do); key order follows vocab.VERDICTS.
 _VERDICT_INFO = {
