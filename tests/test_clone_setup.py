@@ -275,3 +275,31 @@ def test_session_script_works_from_a_subfolder(repo):
                           capture_output=True, text=True, encoding="utf-8", env=os.environ.copy())
     assert done.returncode == 0, done.stderr
     assert "개발 절차: docs/process/DEVELOPMENT.md" in done.stdout
+
+
+# --- amendment 1: interpreter for the egress check ---
+
+@pytest.mark.parametrize("relative", [".venv/Scripts/python.exe", ".venv/bin/python"])
+def test_check_interpreter_prefers_repository_venv(tmp_path, relative):
+    fake = tmp_path / relative
+    fake.parent.mkdir(parents=True)
+    fake.write_text("", encoding="utf-8")
+    assert clone_setup._check_interpreter(tmp_path) == str(fake)
+
+
+def test_check_interpreter_falls_back_to_current(tmp_path):
+    assert clone_setup._check_interpreter(tmp_path) == sys.executable
+
+
+def test_egress_check_starts_with_chosen_interpreter(tmp_path, monkeypatch):
+    fake = tmp_path / ".venv" / "bin" / "python"
+    fake.parent.mkdir(parents=True)
+    fake.write_text("", encoding="utf-8")
+    seen = []
+
+    def recorder(command, **kwargs):
+        seen.append(command[0])
+        return subprocess.CompletedProcess(command, 0, "ok\n", "")
+    monkeypatch.setattr(clone_setup.subprocess, "run", recorder)
+    assert clone_setup._run_egress_check(tmp_path) == "ok"
+    assert seen == [str(fake)]

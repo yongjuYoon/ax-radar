@@ -70,10 +70,19 @@ def _seal(root: Path, name: str) -> None:
     _git(root, "config", "--add", f"remote.{name}.pushurl", SEALED)
 
 
+def _check_interpreter(root: Path) -> str:
+    """The repository's own virtual-environment Python when it exists, else the running one."""
+    for relative in (".venv/Scripts/python.exe", ".venv/bin/python"):
+        candidate = root / relative
+        if candidate.is_file():
+            return str(candidate)
+    return sys.executable
+
+
 def _run_egress_check(root: Path) -> str:
     fallback = '점검을 돌리지 못함: pip install -e ".[dev]" 뒤에 ax-radar egress-check'
     try:
-        done = subprocess.run([sys.executable, "-m", "ax_radar", "--root", str(root), "egress-check"],
+        done = subprocess.run([_check_interpreter(root), "-m", "ax_radar", "--root", str(root), "egress-check"],
                               capture_output=True, text=True, encoding="utf-8", errors="replace")
     except OSError:
         return fallback
