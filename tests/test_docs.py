@@ -23,7 +23,7 @@ REQUIRED = {
     "docs/egress.md": [
         "git remote set-url --push origin DISABLED", "ax-radar egress-check", "AX_RADAR_ALLOW_NETWORK",
         "GITHUB_TOKEN", "OSV.dev", "코드로 막을 수 없는 것", "ax-radar serve --host 0.0.0.0",
-        "tests/test_egress_audit.py", ".claude/settings.json",
+        "tests/test_egress_audit.py", ".claude/settings.json", "공개 호스트로 가는 푸시 주소 없음",
     ],
 }
 

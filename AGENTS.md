@@ -25,7 +25,7 @@ python -m pytest -q
 - `ax-radar render`: `radar.yaml`로 `RADAR.md`를 만든다.
 - `ax-radar site`: 읽는 화면을 `site/index.html` 한 파일로 쓴다(git이 무시한다).
 - `ax-radar serve`: 같은 화면을 HTTP로 내준다. 기본 `127.0.0.1:8000`이고 읽기 전용이다.
-- `ax-radar egress-check`: 이 복제본에서 밖으로 나가는 경로가 막혀 있는지 본다. 저장소 루트에서 돌린다.
+- `ax-radar egress-check`: 이 복제본에서 밖으로 나가는 경로가 막혀 있는지 본다. 부모 폴더로 올라가며 저장소를 찾고, `원격 저장소 푸시` 줄이 `git 저장소가 아님`이면 확인된 것이 아니다.
 
 ## 규칙
 
