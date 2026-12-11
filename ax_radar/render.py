@@ -112,6 +112,11 @@ def check_entries(data: object) -> tuple[list[dict], list[str]]:
     return entries, problems
 
 
+def human_verdicts(entries: list[dict]) -> dict[str, dict]:
+    """Entries a person judged, keyed by lower-cased name (a card with the same title shows that verdict)."""
+    return {e["name"].casefold(): e for e in entries if e["judged_by"] == "사람"}
+
+
 def load_radar(path: Path) -> list[dict]:
     entries, problems = check_entries(yaml.safe_load(path.read_text(encoding="utf-8")))
     if problems:

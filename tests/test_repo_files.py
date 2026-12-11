@@ -8,7 +8,7 @@ from helpers import ROOT
 
 SKILLS = ["radar-triage", "radar-card"]
 COMMANDS = ["ax-radar collect", "ax-radar inbox", "ax-radar triage-apply", "ax-radar issue", "ax-radar render",
-            "ax-radar egress-check", "ax-radar site", "ax-radar serve", "ax-radar judge"]
+            "ax-radar egress-check", "ax-radar site", "ax-radar serve", "ax-radar judge", "ax-radar digest"]
 
 
 def front_matter(path):

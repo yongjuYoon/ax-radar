@@ -137,3 +137,21 @@ def render_issue(week: str, candidates: list[dict], cards: list[dict]) -> str:
     else:
         lines.append("관련도 3 이상인 항목이 없다.")
     return "\n".join(lines) + "\n"
+
+
+def render_digest(week: str, cards: list[dict], url: str = "") -> str:
+    """Plain text for a messenger or mail. A card with `by_human` set carries a person's verdict."""
+    lines = [f"[AX 레이더] {week_label(week)} 브리핑 ({week_span(week)})", ""]
+    if not cards:
+        lines.append("소개 카드가 없다.")
+    else:
+        lines.append(f"소개 카드 {len(cards)}건")
+        for number, c in enumerate(cards, start=1):
+            mark = " (사람 판정)" if c.get("by_human") else ""
+            facts = [f"직군 {', '.join(c['tags'])}", {"필요": "설치 필요", "불필요": "설치 없이 사용"}.get(c.get("install", ""), ""),
+                     f"약 {c['time']}" if c.get("time") else ""]
+            lines += [f"{number}. {c['title']}: {c['verdict']}{mark}", f"   {c['one_liner']}",
+                      "   " + " / ".join(part for part in facts if part)]
+    if url:
+        lines += ["", f"판정 뜻과 써 보는 방법은 화면에서 본다: {url}"]
+    return "\n".join(lines)

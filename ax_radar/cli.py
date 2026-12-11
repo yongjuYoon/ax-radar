@@ -12,8 +12,8 @@ import yaml
 
 from ax_radar.collect import collect, fetch_url, load_sources
 from ax_radar.egress import check_egress
-from ax_radar.issue import iso_week, read_cards, render_issue, week_candidates, week_range
-from ax_radar.render import check_entries, load_radar, render_radar
+from ax_radar.issue import iso_week, read_cards, render_digest, render_issue, week_candidates, week_range
+from ax_radar.render import check_entries, human_verdicts, load_radar, render_radar
 from ax_radar.rubric import CRITERIA_IDS
 from ax_radar.serve import make_server
 from ax_radar.site import load_issues, render_site
@@ -104,6 +104,18 @@ def _issue(args, ctx: Context) -> int:
     cards = read_cards(ctx.root / "issues" / week / "cards")
     write_text(ctx.root / "issues" / week / "README.md", render_issue(week, candidates, cards))
     print(f"주간 브리핑 생성: issues/{week}/README.md (후보 {len(candidates)}건, 카드 {len(cards)}건)")
+    return 0
+
+
+def _digest(args, ctx: Context) -> int:
+    week = args.week or iso_week(ctx.now.date())
+    week_range(week)
+    cards = read_cards(ctx.root / "issues" / week / "cards")
+    radar_path = ctx.root / "radar.yaml"
+    people = human_verdicts(load_radar(radar_path)) if radar_path.exists() else {}
+    shown = [{**card, "verdict": people[card["title"].casefold()]["verdict"], "by_human": True}
+             if card["title"].casefold() in people else card for card in cards]
+    print(render_digest(week, shown, args.url))
     return 0
 
 
@@ -262,6 +274,10 @@ def main(argv=None, *, now=None, fetch=None) -> int:
     judge_parser = commands.add_parser("judge", help="그 주의 카드를 판정해 radar.yaml에 반영한다")
     judge_parser.add_argument("--week", help="YYYY-Www (기본: 이번 주)")
     judge_parser.set_defaults(run=_judge)
+    digest_parser = commands.add_parser("digest", help="그 주의 소개 카드를 붙여 넣을 글로 화면에 낸다")
+    digest_parser.add_argument("--week", help="YYYY-Www (기본: 이번 주)")
+    digest_parser.add_argument("--url", default="", help="화면 주소 (있으면 마지막 줄에 적는다)")
+    digest_parser.set_defaults(run=_digest)
     site_parser = commands.add_parser("site", help="읽는 화면을 site/index.html로 만든다")
     site_parser.add_argument("--contact", default="", help="검토 요청을 받을 곳 (기본: 운영자)")
     site_parser.set_defaults(run=_site)

@@ -5,7 +5,7 @@ from datetime import date
 from pathlib import Path
 
 from ax_radar.issue import read_cards, week_candidates, week_label, week_range, week_span
-from ax_radar.render import STALE_DAYS
+from ax_radar.render import STALE_DAYS, human_verdicts
 from ax_radar.rubric import CRITERIA, RULE_CONDITIONS, RULES, VERDICT_INFO
 from ax_radar.vocab import TAGS, VERDICTS
 
@@ -491,7 +491,7 @@ def _filters(entries: list[dict]) -> list[str]:
 
 
 def render_site(entries: list[dict], issues: list[dict], today: date, contact: str = "") -> str:
-    overrides = {e["name"].casefold(): e for e in entries if e["judged_by"] == "사람"}
+    overrides = human_verdicts(entries)
     lines = ["<!DOCTYPE html>", '<html lang="ko">', "<head>", '<meta charset="utf-8">',
              f'<meta http-equiv="Content-Security-Policy" content="{CSP}">',
              '<meta name="referrer" content="no-referrer">',

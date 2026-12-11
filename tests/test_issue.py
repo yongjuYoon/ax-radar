@@ -5,8 +5,9 @@ import pytest
 import yaml
 
 from ax_radar.cli import main
-from ax_radar.issue import (iso_week, read_cards, render_issue, split_card, week_candidates, week_label, week_range,
-                            week_span)
+from ax_radar.issue import (iso_week, read_cards, render_digest, render_issue, split_card, week_candidates, week_label,
+                            week_range, week_span)
+from ax_radar.render import human_verdicts
 from ax_radar.store import append_jsonl
 from helpers import NOW, ROOT
 
@@ -273,3 +274,76 @@ def test_week_candidates_keeps_only_last_record_per_id():
     assert week_candidates(both, [first, triage("a", 1, "2026-12-11")], "2026-W50", 10) == []
     result = week_candidates(both, [first, triage("a", 4, "2026-12-11")], "2026-W50", 10)
     assert len(result) == 1 and result[0]["relevance"] == 4
+
+
+def test_digest_text():
+    cards = [card(title="가", one_liner="한 줄", tags=["공정", "SW"], install="불필요", time="10분"),
+             card(title="나", install="")]
+    text = render_digest("2026-W50", cards, "http://host:8000/")
+    assert text.splitlines()[0] == "[AX 레이더] 2026년 50주차 브리핑 (12.7 ~ 12.13)"
+    assert "소개 카드 2건" in text and "1. 가: 시범" in text and "   한 줄" in text
+    assert "   직군 공정, SW / 설치 없이 사용 / 약 10분" in text and "2. 나: 시범" in text
+    assert text.rstrip().endswith("판정 뜻과 써 보는 방법은 화면에서 본다: http://host:8000/")
+
+
+def test_digest_install_needed_and_missing_parts():
+    text = render_digest("2026-W50", [card(title="가", install="필요", time=""), card(title="나", install="")])
+    assert "   직군 설비, SW / 설치 필요\n" in text
+    assert text.endswith("   직군 설비, SW")
+
+
+def test_digest_without_url_or_cards():
+    text = render_digest("2026-W50", [], "")
+    assert "소개 카드가 없다." in text and "화면에서 본다" not in text
+
+
+def test_digest_marks_a_persons_verdict():
+    text = render_digest("2026-W50", [card(title="가", verdict="보류", by_human=True), card(title="나")])
+    assert "1. 가: 보류 (사람 판정)" in text and "2. 나: 시범\n" in text
+
+
+def test_human_verdicts_match_names_case_insensitively():
+    entries = [{"name": "Graphify", "verdict": "보류", "judged_by": "사람"},
+               {"name": "Other", "verdict": "시범", "judged_by": "AI"}]
+    assert human_verdicts(entries) == {"graphify": entries[0]}
+
+
+def snapshot(root):
+    return {path: path.read_bytes() for path in sorted(root.rglob("*")) if path.is_file()}
+
+
+def digest_root(tmp_path, radar=None):
+    seed(tmp_path)
+    cards = tmp_path / "issues" / "2026-W50" / "cards"
+    cards.mkdir(parents=True)
+    (cards / "b-tool.md").write_text(card_text(title="B tool", one_liner="한 줄"), encoding="utf-8")
+    if radar is not None:
+        (tmp_path / "radar.yaml").write_text(yaml.safe_dump(radar, allow_unicode=True), encoding="utf-8")
+    return tmp_path
+
+
+def test_digest_command_prints_and_writes_nothing(tmp_path, capsys):
+    digest_root(tmp_path)
+    before = snapshot(tmp_path)
+    assert main(["--root", str(tmp_path), "digest", "--url", "http://host:8000/"], now=NOW) == 0
+    captured = capsys.readouterr()
+    cards = read_cards(tmp_path / "issues" / "2026-W50" / "cards")
+    assert captured.out == render_digest("2026-W50", cards, "http://host:8000/") + "\n"
+    assert "1. B tool: 시범" in captured.out and captured.err == ""
+    assert snapshot(tmp_path) == before
+
+
+def test_digest_command_takes_week_and_survives_missing_cards(tmp_path, capsys):
+    digest_root(tmp_path)
+    assert main(["--root", str(tmp_path), "digest", "--week", "2026-W49"], now=NOW) == 0
+    out = capsys.readouterr().out
+    assert out.splitlines()[0] == "[AX 레이더] 2026년 49주차 브리핑 (11.30 ~ 12.6)" and "소개 카드가 없다." in out
+    assert main(["--root", str(tmp_path), "digest", "--week", "2026-50"], now=NOW) == 1
+
+
+def test_digest_command_shows_the_persons_verdict_from_radar_yaml(tmp_path, capsys):
+    radar = [{"name": "b TOOL", "url": "https://example.com/tool", "what": "w", "tags": ["SW"],
+              "verdict": "보류", "reason": "사람이 보류로 정했다.", "judged_by": "사람", "checked": "2026-12-11"}]
+    digest_root(tmp_path, radar)
+    assert main(["--root", str(tmp_path), "digest"], now=NOW) == 0
+    assert "1. B tool: 보류 (사람 판정)" in capsys.readouterr().out

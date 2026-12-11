@@ -33,6 +33,7 @@ flowchart LR
 | `ax-radar triage-apply` | 분류 JSON을 검증하고 저장한다 | 인자: 분류 JSON 파일 |
 | `ax-radar issue` | 주간 브리핑 README를 만든다 | `--week`(YYYY-Www), `--top`(기본 10) |
 | `ax-radar judge` | 그 주의 카드를 읽어 `radar.yaml`에 판정을 반영한다 | `--week`(YYYY-Www) |
+| `ax-radar digest` | 그 주의 소개 카드를 메신저나 메일에 붙여 넣을 글로 화면에 낸다(파일을 쓰지 않는다) | `--week`(YYYY-Www), `--url`(화면 주소) |
 | `ax-radar render` | `radar.yaml`로 `RADAR.md`를 만든다 | |
 | `ax-radar site` | 읽는 화면을 `site/index.html` 한 파일로 쓴다 | |
 | `ax-radar serve` | 읽는 화면을 HTTP로 내준다 | `--host`(기본 `127.0.0.1`), `--port`(기본 8000) |
