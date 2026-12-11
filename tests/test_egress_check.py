@@ -28,6 +28,7 @@ OPEN = "[remote \"origin\"]\n\turl = https://github.com/o/r.git\n"
     ("ssh://git@gitlab.com:22/o/r.git", "gitlab.com"),
     ("DISABLED", ""), ("", ""), ("../other", ""), ("/srv/git/r.git", ""),
     ("C:/repos/r", ""), ("file:///srv/r.git", ""),
+    ("https://github.com./o/r", "github.com"),
 ])
 def test_remote_host(url, host):
     assert remote_host(url) == host
@@ -43,10 +44,10 @@ def test_is_public(host, expected):
 
 def test_git_sections():
     assert git_sections(CONFIG) == [
-        ("core", "", {"bare": "false"}),
-        ("remote", "origin", {"url": "https://github.com/o/r.git",
-                              "fetch": "+refs/heads/*:refs/remotes/origin/*", "pushurl": "DISABLED"}),
-        ("url", "git@github.com:", {"pushinsteadof": "https://internal.example/"}),
+        ("core", "", {"bare": ["false"]}),
+        ("remote", "origin", {"url": ["https://github.com/o/r.git"],
+                              "fetch": ["+refs/heads/*:refs/remotes/origin/*"], "pushurl": ["DISABLED"]}),
+        ("url", "git@github.com:", {"pushinsteadof": ["https://internal.example/"]}),
     ]
 
 
@@ -144,3 +145,70 @@ def test_command_no_git(tmp_path, capsys, clean_env):
     code, lines = run(tmp_path, capsys)
     assert code == 0
     assert lines[-1] == "외부 전송 경로: 모두 막힘"
+
+
+PUBLIC = "https://github.com/o/r.git"
+INTERNAL = "https://git.corp.example/r.git"
+
+
+def opened_lines(config):
+    return [line for opened, line in check_egress({}, config, True) if opened]
+
+
+def test_multi_valued_keys_kept_in_order():
+    sections = git_sections('[remote "o"]\n\tpushurl = a\n\tpushurl = b\n')
+    assert sections == [("remote", "o", {"pushurl": ["a", "b"]})]
+
+
+@pytest.mark.parametrize("first,last", [(PUBLIC, INTERNAL), (INTERNAL, PUBLIC)])
+def test_any_pushurl_public_is_open(first, last):
+    config = f'[remote "origin"]\n\turl = {INTERNAL}\n\tpushurl = {first}\n\tpushurl = {last}\n'
+    assert opened_lines(config) == ["[열림] 원격 저장소 푸시: origin → github.com"]
+
+
+@pytest.mark.parametrize("first,last", [(PUBLIC, INTERNAL), (INTERNAL, PUBLIC)])
+def test_any_url_public_is_open_without_pushurl(first, last):
+    config = f'[remote "origin"]\n\turl = {first}\n\turl = {last}\n'
+    assert opened_lines(config) == ["[열림] 원격 저장소 푸시: origin → github.com"]
+
+
+def test_one_line_per_distinct_host_in_file_order():
+    config = ('[remote "b"]\n\turl = git@gitlab.com:o/r\n\turl = https://github.com/o/r\n\turl = https://github.com/x/y\n'
+              '[remote "a"]\n\turl = git@bitbucket.org:o/r\n')
+    assert opened_lines(config) == [
+        "[열림] 원격 저장소 푸시: a → bitbucket.org",
+        "[열림] 원격 저장소 푸시: b → gitlab.com",
+        "[열림] 원격 저장소 푸시: b → github.com",
+    ]
+
+
+def test_dotted_section_form():
+    assert git_sections("[remote.origin]\n\turl = x\n[url.git@github.com:]\n\tinsteadOf = y\n") == [
+        ("remote", "origin", {"url": ["x"]}), ("url", "git@github.com:", {"insteadof": ["y"]})]
+    assert opened_lines("[remote.origin]\n\turl = " + PUBLIC + "\n") == ["[열림] 원격 저장소 푸시: origin → github.com"]
+    assert opened_lines("[url.git@github.com:]\n\tpushInsteadOf = z\n") == ["[열림] 주소 바꿔 쓰기 규칙: github.com"]
+
+
+def test_quoted_value_is_unquoted():
+    assert opened_lines(f'[remote "origin"]\n\turl = "{PUBLIC}"\n') == ["[열림] 원격 저장소 푸시: origin → github.com"]
+
+
+def test_crlf_config_parses_like_lf():
+    lf = f'[remote "origin"]\n\turl = {PUBLIC}\n'
+    assert git_sections(lf.replace("\n", "\r\n")) == git_sections(lf)
+
+
+def test_command_bom_config(tmp_path, capsys, clean_env):
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "config").write_bytes(b"\xef\xbb\xbf" + OPEN.encode())
+    code, lines = run(tmp_path, capsys)
+    assert code == 1
+    assert "[열림] 원격 저장소 푸시: origin → github.com" in lines
+
+
+def test_command_non_utf8_config(tmp_path, capsys, clean_env):
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "config").write_bytes(b"[core]\n\tname = \xff\xfe\n")
+    code, lines = run(tmp_path, capsys)
+    assert code == 1
+    assert any("확인하지 못함" in line for line in lines)

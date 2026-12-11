@@ -8,7 +8,7 @@ PUBLIC_GIT_HOSTS = ("github.com", "gitlab.com", "bitbucket.org")
 TOKEN_ENVS = ("GITHUB_TOKEN", "GH_TOKEN")
 
 _SCP_LIKE = re.compile(r"^(?:[^@/:]+@)?([^@/:]+):(?!//)")
-_SECTION = re.compile(r'^\[\s*([^\s"\]]+)(?:\s+"(.*)")?\s*\]')
+_SECTION = re.compile(r'^\[\s*([^\s".\]]+)(?:\s+"(.*)"|\.([^\]]*))?\s*\]')
 _KEY_VALUE = re.compile(r"^([A-Za-z][\w-]*)\s*=\s*(.*?)\s*$")
 
 
@@ -17,12 +17,12 @@ def remote_host(url: str) -> str:
     url = url.strip()
     if "://" in url:
         try:
-            return (urlparse(url).hostname or "").lower()
+            return (urlparse(url).hostname or "").lower().rstrip(".")
         except ValueError:
             return ""
     match = _SCP_LIKE.match(url)
     if match and len(match.group(1)) > 1:  # one letter is a Windows drive
-        return match.group(1).lower()
+        return match.group(1).lower().rstrip(".")
     return ""
 
 
@@ -30,19 +30,22 @@ def is_public(host: str) -> bool:
     return any(host == public or host.endswith("." + public) for public in PUBLIC_GIT_HOSTS)
 
 
-def git_sections(config_text: str) -> list[tuple[str, str, dict[str, str]]]:
-    sections: list[tuple[str, str, dict[str, str]]] = []
+def git_sections(config_text: str) -> list[tuple[str, str, dict[str, list[str]]]]:
+    sections: list[tuple[str, str, dict[str, list[str]]]] = []
     for raw in config_text.splitlines():
         line = raw.strip()
         if not line or line[0] in "#;":
             continue
         header = _SECTION.match(line)
         if header:
-            sections.append((header.group(1).lower(), header.group(2) or "", {}))
+            sections.append((header.group(1).lower(), header.group(2) or header.group(3) or "", {}))
             continue
         pair = _KEY_VALUE.match(line)
         if pair and sections:
-            sections[-1][2][pair.group(1).lower()] = pair.group(2)
+            value = pair.group(2)
+            if len(value) >= 2 and value[0] == value[-1] == '"':
+                value = value[1:-1]
+            sections[-1][2].setdefault(pair.group(1).lower(), []).append(value)
     return sections
 
 
@@ -64,14 +67,11 @@ def check_egress(env: dict[str, str], git_config: str | None, has_git: bool) -> 
         return lines
     opened: list[tuple[bool, str]] = []
     sections = git_sections(git_config)
-    for kind, name, values in sorted((s for s in sections if s[0] == "remote"), key=lambda s: s[1]):
-        address = values.get("pushurl") or values.get("url")
-        if address is None:
-            continue
-        host = remote_host(address)
-        if is_public(host):
-            opened.append((True, f"[열림] 원격 저장소 푸시: {name} → {host}"))
-    for kind, name, values in sections:
+    for _, name, values in sorted((s for s in sections if s[0] == "remote"), key=lambda s: s[1]):
+        addresses = values.get("pushurl") or values.get("url", [])
+        hosts = dict.fromkeys(remote_host(address) for address in addresses)
+        opened.extend((True, f"[열림] 원격 저장소 푸시: {name} → {host}") for host in hosts if is_public(host))
+    for kind, name, _ in sections:
         if kind == "url" and is_public(remote_host(name)):
             opened.append((True, f"[열림] 주소 바꿔 쓰기 규칙: {remote_host(name)}"))
     lines.extend(opened or [(False, "[막힘] 원격 저장소 푸시: 공개 호스트로 가는 푸시 주소 없음")])

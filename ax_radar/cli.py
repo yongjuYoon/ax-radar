@@ -95,8 +95,8 @@ def _egress_check(args, ctx: Context) -> int:
     config = None
     if git_path.is_dir():
         try:
-            config = (git_path / "config").read_text(encoding="utf-8")
-        except OSError:
+            config = (git_path / "config").read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeDecodeError):
             config = None
     lines = check_egress(dict(os.environ), config, git_path.exists())
     for _, line in lines:
