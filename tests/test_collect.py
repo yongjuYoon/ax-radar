@@ -315,3 +315,12 @@ def test_redirect_drops_authorization_only_across_hosts():
     same = handler.redirect_request(original, None, 302, "Found", {}, "https://api.github.com/z")
     assert not other.has_header("Authorization")
     assert same.has_header("Authorization")
+
+
+def test_decode_body_unpacks_gzip_only_when_the_server_says_so():
+    import gzip
+    from ax_radar.collect import _decode_body
+    packed = gzip.compress(b"<rss/>")
+    assert _decode_body(packed, "gzip") == b"<rss/>"
+    assert _decode_body(packed, "GZIP") == b"<rss/>"
+    assert _decode_body(b"<rss/>", None) == b"<rss/>"

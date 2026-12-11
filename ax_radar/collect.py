@@ -1,4 +1,5 @@
 """Load sources.yaml, fetch each source and turn entries into new items."""
+import gzip
 import html
 import json
 import os
@@ -125,10 +126,17 @@ class _SameHostRedirect(urllib.request.HTTPRedirectHandler):
         return new
 
 
+def _decode_body(body: bytes, content_encoding: str | None) -> bytes:
+    """Some servers send gzip even when the request did not ask for it."""
+    if (content_encoding or "").strip().lower() == "gzip":
+        return gzip.decompress(body)
+    return body
+
+
 def fetch_url(url: str, headers: dict[str, str] | None = None, timeout: float = 20.0) -> bytes:
     request = urllib.request.Request(url, headers={"User-Agent": "ax-radar/0.1", **(headers or {})})
     with urllib.request.build_opener(_SameHostRedirect).open(request, timeout=timeout) as response:
-        return response.read()
+        return _decode_body(response.read(), response.headers.get("Content-Encoding"))
 
 
 def _source_problems(index: int, raw, seen: set[str]) -> list[str]:
