@@ -1,5 +1,6 @@
 """Command line entry point. Each subcommand is a `(args, ctx) -> int` handler set via `set_defaults(run=...)`."""
 import argparse
+import json
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -7,8 +8,10 @@ from datetime import datetime
 from pathlib import Path
 
 from ax_radar.collect import collect, fetch_url, load_sources
+from ax_radar.issue import iso_week, read_cards, render_issue, week_candidates
 from ax_radar.render import load_radar, render_radar
 from ax_radar.store import append_jsonl, read_jsonl, utc_stamp, write_text
+from ax_radar.triage import inbox, validate_triage
 
 
 @dataclass
@@ -41,6 +44,48 @@ def _render(args, ctx: Context) -> int:
     return 0
 
 
+def _inbox(args, ctx: Context) -> int:
+    items = read_jsonl(ctx.root / "data" / "items.jsonl")
+    triaged_ids = {record["id"] for record in read_jsonl(ctx.root / "data" / "triage.jsonl")}
+    pending = inbox(items, triaged_ids, args.limit)
+    body = json.dumps(pending, ensure_ascii=False, indent=2)
+    if args.out:
+        write_text(Path(args.out), body + "\n")
+        print(f"받은 항목 {len(pending)}건: {args.out}")
+    else:
+        print(body)
+    return 0
+
+
+def _triage_apply(args, ctx: Context) -> int:
+    try:
+        records = json.loads(Path(args.file).read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        raise ValueError(f"JSON을 읽을 수 없음: {args.file}") from None
+    triage_path = ctx.root / "data" / "triage.jsonl"
+    known_ids = {item["id"] for item in read_jsonl(ctx.root / "data" / "items.jsonl")}
+    triaged_ids = {record["id"] for record in read_jsonl(triage_path)}
+    problems = validate_triage(records, known_ids, triaged_ids)
+    if problems:
+        raise ValueError("\n".join(problems))
+    triaged_at = ctx.now.date().isoformat()
+    append_jsonl(triage_path, [{**record, "triaged_at": triaged_at} for record in records])
+    append_jsonl(ctx.root / "data" / "runs.jsonl", [{
+        "ts": utc_stamp(ctx.now), "cmd": "triage-apply", "applied": len(records)}])
+    print(f"분류 저장: {len(records)}건")
+    return 0
+
+
+def _issue(args, ctx: Context) -> int:
+    week = args.week or iso_week(ctx.now.date())
+    candidates = week_candidates(read_jsonl(ctx.root / "data" / "items.jsonl"),
+                                 read_jsonl(ctx.root / "data" / "triage.jsonl"), week, args.top)
+    cards = read_cards(ctx.root / "issues" / week / "cards")
+    write_text(ctx.root / "issues" / week / "README.md", render_issue(week, candidates, cards))
+    print(f"이슈 생성: issues/{week}/README.md (후보 {len(candidates)}건, 카드 {len(cards)}건)")
+    return 0
+
+
 def main(argv=None, *, now=None, fetch=None) -> int:
     for stream in (sys.stdout, sys.stderr):
         reconfigure = getattr(stream, "reconfigure", None)
@@ -51,6 +96,17 @@ def main(argv=None, *, now=None, fetch=None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("collect", help="소스에서 새 항목을 모은다").set_defaults(run=_collect)
     commands.add_parser("render", help="radar.yaml로 RADAR.md를 만든다").set_defaults(run=_render)
+    inbox_parser = commands.add_parser("inbox", help="분류하지 않은 항목을 JSON으로 낸다")
+    inbox_parser.add_argument("--limit", type=int, default=50, help="최대 건수 (기본: 50)")
+    inbox_parser.add_argument("--out", help="JSON을 쓸 파일 (기본: 화면에 출력)")
+    inbox_parser.set_defaults(run=_inbox)
+    apply_parser = commands.add_parser("triage-apply", help="분류 JSON을 검증하고 저장한다")
+    apply_parser.add_argument("file", help="분류 JSON 파일")
+    apply_parser.set_defaults(run=_triage_apply)
+    issue_parser = commands.add_parser("issue", help="주간 이슈 README를 만든다")
+    issue_parser.add_argument("--week", help="YYYY-Www (기본: 이번 주)")
+    issue_parser.add_argument("--top", type=int, default=10, help="후보 최대 건수 (기본: 10)")
+    issue_parser.set_defaults(run=_issue)
     args = parser.parse_args(argv)
     ctx = Context(root=args.root, now=now or datetime.now().astimezone(), fetch=fetch or fetch_url)
     try:
