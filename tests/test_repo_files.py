@@ -7,7 +7,8 @@ from ax_radar.issue import read_cards
 from helpers import ROOT
 
 SKILLS = ["radar-triage", "radar-card"]
-COMMANDS = ["ax-radar collect", "ax-radar inbox", "ax-radar triage-apply", "ax-radar issue", "ax-radar render"]
+COMMANDS = ["ax-radar collect", "ax-radar inbox", "ax-radar triage-apply", "ax-radar issue", "ax-radar render",
+            "ax-radar egress-check", "ax-radar site", "ax-radar serve"]
 
 
 def front_matter(path):

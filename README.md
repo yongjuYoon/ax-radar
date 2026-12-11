@@ -2,6 +2,8 @@
 
 공개 소스의 AI 도구와 사례를 매일 모은다. 에이전트가 분류하고, 사람이 판정해 주간 카드와 판정표로 남긴다.
 
+읽는 사람은 세 무리다. SW 개발자, SW 개발자가 아닌 엔지니어(기구, 공정, 설비, 로봇), 스태프(인사, 회계, 전략, 구매 같은 지원 업무)와 마케팅(시장 조사, 콘텐츠, 고객 자료)이다. 개발자가 아니면 아래 "화면으로 보기"만 읽으면 된다.
+
 ## 흐름
 
 ```mermaid
@@ -16,7 +18,7 @@ flowchart LR
 ## 빠른 시작
 
 1. Python 3.11 이상을 준비하고 `pip install -e ".[dev]"`로 설치한다.
-2. `ax-radar collect`로 항목을 모은다.
+2. 항목을 모은다. 외부 접속은 기본으로 꺼져 있으므로 환경 변수를 주고 돌린다. PowerShell은 `$env:AX_RADAR_ALLOW_NETWORK = "1"; ax-radar collect`, bash는 `AX_RADAR_ALLOW_NETWORK=1 ax-radar collect`다. 변수 없이 `ax-radar collect`를 돌리면 `오류: 외부 접속이 꺼져 있음`으로 끝나고 아무것도 쓰지 않는다. 사내 구역에서는 이 단계를 하지 않는다(아래 "두 구역과 외부 전송").
 3. 에이전트에게 "skills/radar-triage/SKILL.md를 따라 이번 주 항목을 분류해 줘"라고 시킨다.
 4. `ax-radar issue`로 주간 후보 목록을 만든다.
 5. 후보 중 고른 것의 카드를 쓴다. `skills/radar-card/SKILL.md`를 따른다.
@@ -31,6 +33,9 @@ flowchart LR
 | `ax-radar triage-apply` | 분류 JSON을 검증하고 저장한다 | 인자: 분류 JSON 파일 |
 | `ax-radar issue` | 주간 이슈 README를 만든다 | `--week`(YYYY-Www), `--top`(기본 10) |
 | `ax-radar render` | `radar.yaml`로 `RADAR.md`를 만든다 | |
+| `ax-radar site` | 읽는 화면을 `site/index.html` 한 파일로 쓴다 | |
+| `ax-radar serve` | 읽는 화면을 HTTP로 내준다 | `--host`(기본 `127.0.0.1`), `--port`(기본 8000) |
+| `ax-radar egress-check` | 이 복제본에서 밖으로 나가는 경로가 막혀 있는지 본다 | `--root`(저장소 루트에서 돌린다) |
 
 모든 명령은 `--root`로 저장소 루트를 받는다. 기본은 현재 폴더다. `--root`는 하위 명령 앞에 쓴다(`ax-radar --root DIR collect`). `--out FILE`과 `triage-apply`의 파일 경로는 `--root`가 아니라 현재 폴더 기준이다.
 
@@ -46,10 +51,50 @@ flowchart LR
 
 판정표의 현재 상태는 [RADAR.md](RADAR.md)에 있다.
 
+## 화면으로 보기
+
+판정표와 호별 카드와 후보를 직군으로 걸러 볼 수 있는 한 쪽짜리 화면이 있다. 읽기 전용이고 외부 자원을 부르지 않는다.
+
+```
+ax-radar serve
+```
+
+그러면 `화면 제공: http://127.0.0.1:8000/`가 나오고, 브라우저로 그 주소를 열면 된다. 멈추려면 Ctrl+C를 누른다.
+
+- 기본값은 이 컴퓨터에서만 열린다. 집이나 공용 네트워크에서는 기본값을 쓴다.
+- 다른 사람에게 열려면 사내 호스트에서 `ax-radar serve --host 0.0.0.0`을 돌린다. 이때 그 컴퓨터에 닿을 수 있는 누구나 화면을 볼 수 있다. 로그인이 없고 사내망 경계가 바깥 접근을 막는다는 전제다.
+- 서버는 요청마다 저장소의 파일을 읽어 화면을 만든다. `git pull`만 하면 다음 요청부터 새 내용이 보인다. 서버를 다시 띄우지 않는다.
+- 서버 없이 파일이 필요하면 `ax-radar site`를 돌린다. `site/index.html`이 생긴다. 이 파일은 git이 무시한다.
+- 접속 기록을 남기지 않는다. 누가 봤는지는 재지 않는다.
+
+## 두 구역과 외부 전송
+
+- **공개 구역**: 공개 저장소(GitHub)와 GitHub Actions, 또는 개인 PC. 공개 정보만 다루고 외부 접속이 허용된다.
+- **사내 구역**: 조직 안의 복제본과 사내 git. 공개 구역에서 `git pull`로 받기만 한다. 밖으로 보내는 것이 없다.
+
+데이터는 공개 구역에서 사내 구역으로만 흐른다. 반대 방향은 없다. 막는 것은 나가는 방향뿐이다. 화면 서버에 들어오는 접속은 막지 않는다.
+
+구역별로 하는 일은 잠정이다. 사내로 옮기기 전에는 공개 구역에서 수집, 분류, 카드, 판정을 모두 한다. 옮긴 뒤에는 공개 구역은 수집만 하고, 분류와 카드와 판정은 사내 구역에서만 한다.
+
+네트워크는 기본으로 막혀 있다. 환경 변수 `AX_RADAR_ALLOW_NETWORK=1`이 있을 때만 `ax-radar collect`가 밖으로 접속한다. 공개 구역에서 로컬로 수집하려면 이 변수가 필요하다. 사내 구역에서는 이 변수를 두지 않는다.
+
+복제본이 밀봉됐는지는 저장소 루트에서 `ax-radar egress-check`로 확인한다. 사내 구역에서는 0으로 끝나야 하고, 공개 구역에서는 1로 끝나는 것이 정상이다. 경로 목록과 사내 설치 절차는 `docs/egress.md`에 있다.
+
+## 개발에 참여하기
+
+코드, 테스트, 스킬, 설정을 바꾸려면 `docs/process/DEVELOPMENT.md`의 절차를 따른다. `tools/process_gate.py`가 CI와 푸시 전 훅에서 이 절차의 산출물을 검사한다. 복제본마다 한 번 할 일은 둘이다.
+
+```
+git config core.hooksPath .githooks
+claude plugin install superpowers@claude-plugins-official --scope project
+```
+
+첫 줄은 푸시 전 훅을 켠다. 둘째 줄은 Superpowers 플러그인을 설치하며 github.com에 닿아야 한다. 닿지 않으면 `DEVELOPMENT.md`를 손으로 따른다.
+
 ## 파일 구조
 
 ```
-ax_radar/            vocab.py  store.py  collect.py  render.py  triage.py  issue.py  cli.py  __main__.py
+ax_radar/            vocab.py  store.py  collect.py  render.py  triage.py  issue.py  site.py  serve.py  egress.py  cli.py  __main__.py
 tests/               fixtures/ 포함
 skills/              radar-triage/SKILL.md  radar-card/SKILL.md  radar-card/card-template.md
 CONTEXT.md           조직 맥락 (분류와 카드 작성 때 에이전트가 읽는다)
@@ -59,13 +104,16 @@ RADAR.md             판정표 (render가 생성)
 data/                items.jsonl  triage.jsonl  runs.jsonl
 issues/<주차>/        README.md  cards/<slug>.md
 .github/workflows/   ci.yml  collect.yml
+docs/process/       DEVELOPMENT.md  (개발 절차)
+docs/egress.md       외부 전송 점검표와 사내 설치 절차
+tools/               process_gate.py  (절차 검사)
 AGENTS.md  CLAUDE.md  README.md  pyproject.toml
 ```
 
 ## 설정
 
 - `sources.yaml`: 수집 소스. `type`은 `feed`, `github_releases`, `github_search` 셋이다. `filter: false`는 키워드 거름을 끈다. `keywords`는 거름에 쓰는 단어이고, `max_age_days`보다 오래된 항목은 버린다.
-- `radar.yaml`: 판정 목록. 필드는 `name`, `url`, `what`, `verdict`, `reason`, `tags`, `checked`, 선택 `issue`이다. `verdict`는 채택, 시범, 연구, 참고, 보류 중 하나이고 `tags`는 기구, 공정, 설비, 로봇, SW, 공통 중에서 고른다.
+- `radar.yaml`: 판정 목록. 필드는 `name`, `url`, `what`, `verdict`, `reason`, `tags`, `checked`, 선택 `issue`이다. `verdict`는 채택, 시범, 연구, 참고, 보류 중 하나이고 `tags`는 기구, 공정, 설비, 로봇, SW, 스태프, 마케팅, 공통 중에서 고른다.
 - `CONTEXT.md`: 조직 맥락. 분류와 카드 작성 때 에이전트가 읽는다.
 - 값 목록을 바꾸려면 `ax_radar/vocab.py`를 고친다.
 
@@ -92,7 +140,7 @@ Windows에서 `CERTIFICATE_VERIFY_FAILED`로 실패하는 소스가 있으면 �
 
 ## 하지 않는 것
 
-웹 화면, LLM API 직접 호출, 메신저 발송, 개인 단위 계측, 자동 설치.
+DB, 로그인, 통계가 있는 대시보드(읽기 전용 화면 한 쪽만 내준다), LLM API 직접 호출, 메신저 발송, 개인 단위 계측, 자동 설치.
 
 ## 만든 방법
 
