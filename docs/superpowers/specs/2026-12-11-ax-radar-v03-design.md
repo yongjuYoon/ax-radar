@@ -260,14 +260,14 @@ AX 레이더                                        [판정 기준 보기]
 
 `python tools/clone_setup.py [--zone public|internal]`. 표준 라이브러리만 쓴다(패키지를 설치하기 전에도 돌아야 하므로 `ax_radar`를 가져오지 않는다). git은 하위 프로세스로 부른다(`tools/`는 패키지 밖이라 v0.2 감사 규칙과 부딪히지 않는다). 공개 호스트 목록과 주소에서 호스트를 읽는 방법은 `ax_radar.egress`와 같아야 하고, 테스트가 둘을 견준다.
 
-1. `--zone`을 주면 `git config axradar.zone <값>`으로 적는다. 주지 않으면 적힌 값을 읽고, 없으면 `internal`로 본다.
+1. `--zone`을 주면 `git config --local axradar.zone <값>`으로 적는다. 주지 않으면 적힌 값을 읽고(`--local`. 사용자 전역 설정의 값이 이 PC의 모든 복제본을 풀어 버리지 않게 한다), 없으면 `internal`로 본다.
 2. `core.hooksPath`가 `.githooks`가 아니면 그렇게 맞춘다.
-3. `internal`이면 원격마다 실제 푸시 주소를 git에게 묻는다(`git remote get-url --push --all <원격>`. 주소 바꿔 쓰기 규칙이 적용된 값이 나온다). 하나라도 공개 호스트(`github.com`, `gitlab.com`, `bitbucket.org`와 그 하위 도메인)로 가면 그 원격의 푸시 주소를 `DISABLED` 하나로 바꾼다(여럿이었으면 모두 지우고 하나만 둔다). 사내 호스트로 가는 원격은 건드리지 않는다. 막을 때마다 `푸시 막음: origin → github.com (공개 구역이면 python tools/clone_setup.py --zone public)`을 찍는다.
+3. `internal`이면 원격마다 실제 푸시 주소를 git에게 묻는다(`git remote get-url --push --all <원격>`. 주소 바꿔 쓰기 규칙이 적용된 값이 나온다). 하나라도 공개 호스트(`github.com`, `gitlab.com`, `bitbucket.org`와 그 하위 도메인)로 가면 그 원격의 푸시 주소를 `DISABLED` 하나로 바꾼다(여럿이었으면 모두 지우고 하나만 둔다). 사내 호스트로 가는 원격은 건드리지 않는다. 막을 때마다 `푸시 막음: origin → github.com (공개 구역이면 python tools/clone_setup.py --zone public)`을 찍는다. 막은 뒤에는 푸시 주소를 다시 읽어 `DISABLED` 하나뿐인지 확인하고, 아니면 `푸시 막음` 대신 `푸시 막기 실패: origin (git 설정을 쓰지 못함)`을 찍는다. git이 어떤 원격의 푸시 주소를 알려 주지 않으면 `푸시 주소 확인 실패: origin`을 찍는다(확인하지 못한 것을 괜찮다고 넘기지 않는다).
 4. `public`이면 푸시 주소가 `DISABLED`인 원격의 푸시 주소 설정을 지운다(가져오는 주소로 되돌아간다).
-5. 한 일을 한 줄씩 찍는다(바꾼 것이 없으면 `설정 확인: 바꿀 것 없음 (구역 internal)`). 이어서 `python -m ax_radar egress-check`를 하위 프로세스로 돌려 그 출력을 그대로 찍는다. 패키지가 설치되지 않아 돌지 않으면 `점검을 돌리지 못함: pip install -e ".[dev]" 뒤에 ax-radar egress-check`를 찍는다. 끝에 `개발 절차: docs/process/DEVELOPMENT.md`와 `도구 기록: docs/tool-log/README.md`를 찍는다.
-6. 스크립트가 든 저장소의 루트와 git이 말하는 작업 폴더 루트(`git rev-parse --show-toplevel`)가 다르면 아무것도 바꾸지 않고 `git 저장소가 아님: 설정을 바꾸지 않음`을 찍는다. 부모 폴더의 다른 저장소를 건드리지 않기 위해서다. 어떤 경우에도 0으로 끝난다(훅이 세션을 방해하지 않게).
+5. 한 일을 한 줄씩 찍는다(바꾼 것이 없으면 `설정 확인: 바꿀 것 없음 (구역 internal)`). 이어서 `python -m ax_radar egress-check`를 하위 프로세스로 돌려 그 출력을 그대로 찍는다. 패키지가 설치되지 않아 돌지 않으면 `점검을 돌리지 못함: pip install -e ".[dev]" 뒤에 ax-radar egress-check`를 찍는다. 점검이 돌았다는 것은 종료 코드가 0이나 1이고 출력이 비어 있지 않다는 뜻이다(모듈이 없을 때도 파이썬은 출력 없이 1로 끝난다). 끝에 `개발 절차: docs/process/DEVELOPMENT.md`와 `도구 기록: docs/tool-log/README.md`를 찍는다.
+6. 스크립트가 든 저장소의 루트와 git이 말하는 작업 폴더 루트(`git rev-parse --show-toplevel`)가 다르면 아무것도 바꾸지 않고 `git 저장소가 아님: 설정을 바꾸지 않음`을 찍는다. 부모 폴더의 다른 저장소를 건드리지 않기 위해서다. git이 루트를 알려 주지 못한 경우에는 같은 줄 끝에 git의 첫 오류 줄을 괄호로 붙인다(공유 드라이브의 소유자 검사에 걸린 것을 알 수 있게). git을 실행할 수 없으면 `git을 찾지 못함: 설정을 바꾸지 않음`을 찍는다. 어떤 경우에도 0으로 끝난다(훅이 세션을 방해하지 않게). 예상하지 못한 오류도 `설정 스크립트 오류: <종류>: <첫 줄>` 한 줄을 찍고 0으로 끝난다.
 
-`.claude/settings.json`에 `SessionStart` 훅을 더한다. 명령은 `sh tools/session_start.sh`이고, 그 스크립트는 `python`, `python3`, `py` 가운데 도는 것으로 `tools/clone_setup.py`를 부른다(v0.2의 푸시 전 훅과 같은 방식). 훅 설정에는 `hooks` 말고 권한 관련 키를 더하지 않는다.
+`.claude/settings.json`에 `SessionStart` 훅을 더한다. 명령은 `sh "$(git rev-parse --show-toplevel)/tools/session_start.sh"`다. 훅은 세션을 시작한 폴더에서 돌고 그 폴더는 저장소의 하위 폴더일 수 있으므로(Claude Code 훅 문서, 2026-12-11 확인), 상대 경로를 쓰지 않고 git에게 저장소 루트를 물어 스크립트를 찾는다. 스크립트는 먼저 자기 위치를 기준으로 저장소 루트로 옮겨 가고, `python`, `python3`, `py` 가운데 도는 것으로 `tools/clone_setup.py`를 부른다(v0.2의 푸시 전 훅과 같은 방식). 훅은 새 세션에서만 돈다(`matcher: startup`). 조직이나 사용자가 `disableAllHooks`로 훅을 꺼 둘 수 있으므로 README의 첫 단계에도 같은 명령을 적는다. 훅 설정에는 `hooks` 말고 권한 관련 키를 더하지 않는다.
 
 공개 구역에서 쓰려면 한 번 `python tools/clone_setup.py --zone public`을 돌린다. GitHub Actions의 수집 작업은 이 스크립트를 부르지 않으므로 영향이 없다.
 
