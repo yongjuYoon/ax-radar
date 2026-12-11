@@ -90,6 +90,12 @@ def resolve_base(base: str, head: str) -> str | None:
     return None
 
 
+def parse_name_status(output: str) -> list[tuple[str, str]]:
+    """Parse `git diff -z --name-status` output: status and path alternate, NUL-separated."""
+    fields = output.split("\0")
+    return [(fields[i][:1], fields[i + 1]) for i in range(0, len(fields) - 1, 2) if fields[i]]
+
+
 def main(argv: list[str]) -> int:
     if len(argv) != 2:
         print("사용법: process_gate.py <base> <head>", file=sys.stderr)
@@ -99,17 +105,17 @@ def main(argv: list[str]) -> int:
     if base is None:
         print("절차 검사 건너뜀: 기준 커밋이 없음")
         return 0
-    diff = git("diff", "--name-status", "--no-renames", base, head)
+    merged = git("merge-base", base, head)
+    start = merged.stdout.strip() if merged.returncode == 0 and merged.stdout.strip() else base
+    diff = git("diff", "-z", "--name-status", "--no-renames", start, head)
     if diff.returncode != 0:
         print(f"절차 위반: 변경 목록을 읽을 수 없음: {diff.stderr.strip()}", file=sys.stderr)
         return 1
-    changed = []
-    for line in diff.stdout.splitlines():
-        status, _, path = line.partition("\t")
-        if path:
-            changed.append((status[:1], path))
+    changed = parse_name_status(diff.stdout)
 
     def read(path: str) -> str | None:
+        if git("cat-file", "-t", f"{head}:{path}").stdout.strip() != "blob":
+            return None
         shown = git("show", f"{head}:{path}")
         return shown.stdout if shown.returncode == 0 else None
 

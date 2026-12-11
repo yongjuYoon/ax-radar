@@ -188,6 +188,38 @@ def test_main_usage_error(capsys):
     assert "사용법: process_gate.py <base> <head>" in capsys.readouterr().err
 
 
+def test_parse_name_status_nul_separated():
+    out = "M\0ax_radar/a b.py\0A\0x\ty.py\0D\0q\"r\\s.py\0M\0issues/한글.md\0"
+    assert gate.parse_name_status(out) == [
+        ("M", "ax_radar/a b.py"), ("A", "x\ty.py"), ("D", 'q"r\\s.py'), ("M", "issues/한글.md")]
+    assert gate.parse_name_status("") == []
+
+
+def test_main_code_rule_fires_for_unusual_file_name(repo, capsys):
+    path, first = repo
+    head = _commit(path, {"ax_radar/a b'c.py": "x = 1\n"}, "code")
+    assert gate.main([first, head]) == 1
+    assert "절차 위반: 테스트 변경이 없음" in capsys.readouterr().err
+
+
+def test_main_rejects_directory_as_spec(repo, capsys):
+    path, first = repo
+    text = ("---\nlane: feature\nreview: ok\ntests: ok\nspec: docs\nplan: README.md\n---\n")
+    head = _commit(path, {"docs/keep.md": "k\n", REC: text}, "rec")
+    assert gate.main([first, head]) == 1
+    assert f"절차 위반: {REC}: spec: 파일이 없음: docs" in capsys.readouterr().err
+
+
+def test_main_judges_only_branch_changes_when_base_moved(repo, capsys):
+    path, a = repo
+    _git(path, "checkout", "-q", "-b", "topic")
+    topic = _commit(path, {"data/x.jsonl": "{}\n"}, "data")
+    _git(path, "checkout", "-q", "main")
+    b = _commit(path, {"ax_radar/y.py": "y = 1\n"}, "main code")
+    assert gate.main([b, topic]) == 0
+    assert "절차 검사 통과" in capsys.readouterr().out
+
+
 # --- static rules ---
 
 def test_gate_imports_only_standard_modules():
@@ -227,6 +259,8 @@ def test_pre_push_hook():
     for word in ["curl", "wget", "git push", "git fetch", "git pull", "http", "ssh"]:
         assert word not in code, word
     assert "tools/process_gate.py" in code
+    assert 'for candidate in python python3 py; do' in code and '"$candidate" -c ""' in code
+    assert "command -v" not in code
 
 
 def test_existing_records_pass_the_gate():
