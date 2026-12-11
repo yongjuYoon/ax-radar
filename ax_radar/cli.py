@@ -7,7 +7,8 @@ from datetime import datetime
 from pathlib import Path
 
 from ax_radar.collect import collect, fetch_url, load_sources
-from ax_radar.store import append_jsonl, read_jsonl, utc_stamp
+from ax_radar.render import load_radar, render_radar
+from ax_radar.store import append_jsonl, read_jsonl, utc_stamp, write_text
 
 
 @dataclass
@@ -33,6 +34,13 @@ def _collect(args, ctx: Context) -> int:
     return 1 if len(result.failed) == len(config.sources) else 0
 
 
+def _render(args, ctx: Context) -> int:
+    entries = load_radar(ctx.root / "radar.yaml")
+    write_text(ctx.root / "RADAR.md", render_radar(entries, ctx.now.date()))
+    print(f"판정표 생성: RADAR.md ({len(entries)}건)")
+    return 0
+
+
 def main(argv=None, *, now=None, fetch=None) -> int:
     for stream in (sys.stdout, sys.stderr):
         reconfigure = getattr(stream, "reconfigure", None)
@@ -42,6 +50,7 @@ def main(argv=None, *, now=None, fetch=None) -> int:
     parser.add_argument("--root", type=Path, default=Path("."), help="저장소 루트 (기본: 현재 폴더)")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("collect", help="소스에서 새 항목을 모은다").set_defaults(run=_collect)
+    commands.add_parser("render", help="radar.yaml로 RADAR.md를 만든다").set_defaults(run=_render)
     args = parser.parse_args(argv)
     ctx = Context(root=args.root, now=now or datetime.now().astimezone(), fetch=fetch or fetch_url)
     try:
