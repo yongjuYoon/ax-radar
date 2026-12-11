@@ -8,3 +8,5 @@ dist/
 /inbox.json
 /triage.json
 /_handoff/
+/site/
+.claude/settings.local.json

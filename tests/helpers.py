@@ -1,4 +1,5 @@
 """Shared values for tests. No network, no real clock."""
+import ast
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -32,3 +33,18 @@ def fake_fetch(routes: dict):
 
     fetch.calls = calls
     return fetch
+
+
+def python_files(directory: Path) -> list[Path]:
+    return sorted(Path(directory).rglob("*.py"))
+
+
+def imports_of(path: Path) -> set[str]:
+    """Module names a file imports. `from a.b import c` yields `a.b`; relative imports start with a dot."""
+    names: set[str] = set()
+    for node in ast.walk(ast.parse(Path(path).read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            names.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            names.add("." * node.level + (node.module or ""))
+    return names

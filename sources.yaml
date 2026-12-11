@@ -40,6 +40,12 @@ keywords:
   - 로봇
   - 공장
   - 자동화
+  - 인공지능
+  # 사무와 마케팅 글에서 AI를 다룬 것을 잡는다. 뒤의 공백과 붙임표까지가 키워드다.
+  - "ai "
+  - "ai-"
+  - generative
+  - assistant
 
 sources:
   # 공식 블로그와 연구 블로그. 2026-12-11에 접속과 피드 형식을 확인했다.
@@ -88,6 +94,20 @@ sources:
   - name: GeekNews
     type: feed
     url: https://news.hada.io/rss/news
+
+  # 사무와 마케팅 업무 쪽 공식 블로그. 2026-12-11에 접속과 피드 형식을 확인했다.
+  - name: Google Workspace Updates
+    type: feed
+    url: https://workspaceupdates.googleblog.com/feeds/posts/default
+  - name: Microsoft 365 Blog
+    type: feed
+    url: https://www.microsoft.com/en-us/microsoft-365/blog/feed/
+  - name: Zapier Blog
+    type: feed
+    url: https://zapier.com/blog/feeds/latest/
+  - name: HubSpot Marketing Blog
+    type: feed
+    url: https://blog.hubspot.com/marketing/rss.xml
 
   # 제조와 LLM을 함께 다룬 최신 논문. 2026-12-11 첫 수집에서 응답을 확인했다.
   - name: arXiv 제조와 LLM
