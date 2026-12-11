@@ -126,7 +126,7 @@ def _radar_section(entries: list[dict], today: date) -> list[str]:
             if (today - entry["checked"]).days > STALE_DAYS:
                 checked += " (재확인 필요)"
             rows.append(_row([link(entry["name"], entry["url"]), _e(entry["what"]), _e(", ".join(entry["tags"])),
-                              _e(entry["reason"]), _e(checked), _e(entry["issue"])], entry["tags"], nowrap=(4, 5)))
+                              _e(entry["reason"]), _e(checked), _e(entry["week"] or "초기 목록")], entry["tags"], nowrap=(4, 5)))
         lines += [f"<h3>{_e(verdict)} ({len(group)})</h3>",
                   *_table(["이름", "무엇인가", "직군", "근거", "확인일", "이슈"], rows)]
     return lines + ["</section>"]

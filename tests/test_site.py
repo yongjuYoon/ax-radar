@@ -58,7 +58,7 @@ def check_structure(page):
 
 def entry(name="도구", verdict="시범", tags=("SW",), checked=TODAY, **extra):
     return {"name": name, "url": "https://x.example/t", "what": "무엇", "verdict": verdict, "reason": "근거",
-            "tags": list(tags), "checked": checked, "issue": "", **extra}
+            "tags": list(tags), "checked": checked, "week": "", **extra}
 
 
 def test_link():

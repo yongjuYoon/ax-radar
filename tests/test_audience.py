@@ -30,8 +30,10 @@ def test_validate_triage_rejects_unknown_tag_with_full_list():
 
 def test_load_radar_accepts_staff_tag(tmp_path):
     path = tmp_path / "radar.yaml"
+    criteria = {"usable": "아니오", "fit": "예", "data": "예", "source": "예", "clean": "예", "proof": "모름"}
     path.write_text(yaml.safe_dump([{"name": "x", "url": "https://example.com/x", "what": "w", "verdict": "참고",
-                                     "reason": "r", "tags": ["스태프"], "checked": "2026-12-01"}],
+                                     "reason": "r", "tags": ["스태프"], "checked": "2026-12-01",
+                                     "criteria": criteria, "judged_by": "AI"}],
                                    allow_unicode=True), encoding="utf-8")
     assert load_radar(path)[0]["tags"] == ["스태프"]
 

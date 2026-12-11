@@ -1,14 +1,18 @@
-"""Load radar.yaml and render it as the RADAR.md verdict table."""
+"""Load and check radar.yaml, and render it as the RADAR.md verdict list."""
+import re
 from datetime import date
 from pathlib import Path
 
 import yaml
 
+from ax_radar.rubric import CRITERIA, VERDICT_INFO, check_criteria, decide
 from ax_radar.vocab import TAGS, VERDICTS
 
 STALE_DAYS = 180
-KNOWN_KEYS = {"name", "url", "what", "verdict", "reason", "tags", "checked", "issue"}
-TABLE_HEAD = ["| 이름 | 무엇인가 | 직군 | 근거 | 확인일 | 이슈 |", "| --- | --- | --- | --- | --- | --- |"]
+KNOWN_KEYS = {"name", "url", "what", "tags", "install", "criteria", "verdict", "reason", "judged_by", "checked", "week"}
+JUDGES = ("AI", "사람")
+INSTALL = ("필요", "불필요")
+WEEK_PATTERN = re.compile(r"\d{4}-W\d{2}")
 
 
 def md_cell(value: object) -> str:
@@ -40,10 +44,10 @@ def _parse_checked(value: object) -> date | None:
     return None
 
 
-def load_radar(path: Path) -> list[dict]:
-    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+def check_entries(data: object) -> tuple[list[dict], list[str]]:
+    """Check a parsed radar.yaml; return (entries, problems)."""
     if not isinstance(data, list):
-        raise ValueError("radar.yaml: 최상위는 목록이어야 함")
+        return [], ["radar.yaml: 최상위는 목록이어야 함"]
     problems: list[str] = []
     entries: list[dict] = []
     seen: set[str] = set()
@@ -78,26 +82,72 @@ def load_radar(path: Path) -> list[dict]:
         checked = _parse_checked(raw.get("checked"))
         if checked is None:
             problem("checked", "YYYY-MM-DD 날짜여야 함")
-        issue = raw.get("issue")
+        install = raw.get("install")
+        if install is not None and install not in INSTALL:
+            problem("install", f"{', '.join(INSTALL)} 중 하나여야 함")
+        week = raw.get("week")
+        if week is not None and not (isinstance(week, str) and WEEK_PATTERN.fullmatch(week)):
+            problem("week", "주차 형식이 잘못됨 (예: 2026-W50)")
+        judged_by = raw.get("judged_by")
+        if judged_by not in JUDGES:
+            problem("judged_by", f"{', '.join(JUDGES)} 중 하나여야 함")
+        criteria = raw.get("criteria")
+        rule, rule_text = None, ""
+        if judged_by == "AI" or criteria is not None:
+            criteria_problems = check_criteria(criteria)
+            for message in criteria_problems:
+                problem("criteria", message)
+            if not criteria_problems:
+                computed, rule, rule_text = decide(criteria)
+                if judged_by == "AI" and verdict in VERDICTS and verdict != computed:
+                    problem("verdict", f"기준대로면 {computed}이어야 함 (사람이 바꾼 것이면 judged_by를 사람으로 적는다)")
         for key in raw:
             if key not in KNOWN_KEYS:
                 problems.append(f"{label}: 알 수 없는 키: {key}")
-        entries.append({"name": name, "url": url, "what": what, "verdict": verdict, "reason": reason,
-                        "tags": tags, "checked": checked, "issue": "" if issue is None else str(issue)})
+        entries.append({"name": name, "url": url, "what": what, "tags": tags,
+                        "install": install if install in INSTALL else "",
+                        "criteria": dict(criteria) if rule is not None else {},
+                        "verdict": verdict, "reason": reason, "judged_by": judged_by, "checked": checked,
+                        "week": week if isinstance(week, str) else "", "rule": rule, "rule_text": rule_text})
+    return entries, problems
+
+
+def load_radar(path: Path) -> list[dict]:
+    entries, problems = check_entries(yaml.safe_load(path.read_text(encoding="utf-8")))
     if problems:
         raise ValueError("\n".join(problems))
     return entries
+
+
+def _entry_block(entry: dict, today: date) -> list[str]:
+    lines = [f"### {md_link(entry['name'], entry['url'])}", "", md_cell(entry["what"]), "",
+             f"- 직군: {md_cell(', '.join(entry['tags']))}"]
+    if entry["install"]:
+        lines.append("- " + ("설치 필요" if entry["install"] == "필요" else "설치 없이 사용"))
+    lines.append(f"- 판정 이유: {md_cell(entry['reason'])}")
+    if entry["rule_text"]:
+        lines.append(f"- 규칙 이유: {md_cell(entry['rule_text'])} (규칙 {entry['rule']})")
+    if entry["criteria"]:
+        answers = ", ".join(f"{c['question']}: {entry['criteria'][c['id']]}" for c in CRITERIA)
+        lines.append(f"- 여섯 답: {md_cell(answers)}")
+    checked = entry["checked"].isoformat()
+    if (today - entry["checked"]).days > STALE_DAYS:
+        checked += " (확인한 지 오래됨)"
+    lines.append(f"- {entry['judged_by']} 판정 · 확인 {checked} · 들어온 때 {md_cell(entry['week'] or '초기 목록')}")
+    return lines
 
 
 def render_radar(entries: list[dict], today: date) -> str:
     counts = {verdict: sum(1 for e in entries if e["verdict"] == verdict) for verdict in VERDICTS}
     summary = f"전체 {len(entries)}건" + "".join(f" · {v} {n}" for v, n in counts.items() if n)
     lines = [
-        "# AX 레이더 판정표",
+        "# AX 레이더 판정 목록",
         "",
         summary,
         "",
-        "판정 기준: 채택(바로 쓴다) · 시범(작게 써 본다) · 연구(더 알아본다) · 참고(알고만 있는다) · 보류(지금은 쓰지 않는다)",
+        "판정은 여섯 질문의 답에서 정해진 규칙으로 나온다. 사람이 바꾼 판정은 사람 판정으로 표시한다.",
+        "",
+        *(f"{number}. {c['question']}" for number, c in enumerate(CRITERIA, start=1)),
         "",
         "`radar.yaml`에서 만든 파일이다. 직접 고치지 않는다.",
     ]
@@ -105,12 +155,8 @@ def render_radar(entries: list[dict], today: date) -> str:
         group = sorted((e for e in entries if e["verdict"] == verdict), key=lambda e: e["name"].casefold())
         if not group:
             continue
-        lines += ["", f"## {verdict} ({len(group)})", "", *TABLE_HEAD]
+        meaning, action = VERDICT_INFO[verdict]
+        lines += ["", f"## {verdict} ({len(group)})", "", f"{meaning}. {action}."]
         for entry in group:
-            checked = entry["checked"].isoformat()
-            if (today - entry["checked"]).days > STALE_DAYS:
-                checked += " (재확인 필요)"
-            cells = [md_link(entry["name"], entry["url"]), md_cell(entry["what"]), md_cell(", ".join(entry["tags"])),
-                     md_cell(entry["reason"]), checked, md_cell(entry["issue"])]
-            lines.append("| " + " | ".join(cells) + " |")
+            lines += ["", *_entry_block(entry, today)]
     return "\n".join(lines) + "\n"
