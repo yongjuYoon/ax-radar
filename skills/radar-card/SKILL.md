@@ -36,7 +36,7 @@ description: Use when a candidate from the weekly AX radar issue has been picked
 
 ## 모델
 
-카드 문안은 상위 모델로 쓴다.
+카드 문안은 상위 모델로 쓴다. 사내 구역에서는 조직이 승인한 모델 가운데 가장 성능이 좋은 것을 쓴다.
 
 ## 흔한 실수
 

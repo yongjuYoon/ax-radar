@@ -48,7 +48,7 @@ description: Use when the AX radar inbox has untriaged items that need Korean su
 - `공통`: 문서, 표, 발표 자료, 번역, 회의록처럼 누구나 쓰는 것.
 - 개발 도구에는 `스태프`나 `마케팅`을 붙이지 않는다.
 
-`reason`에는 "설치나 코딩 없이 쓸 수 있음" 또는 "설치와 개발 환경이 필요함" 중 하나를 적는다. 비개발 독자는 이것으로 써 볼 수 있는지 가른다.
+`reason`에는 "설치나 코딩 없이 쓸 수 있음" 또는 "설치와 개발 환경이 필요함" 중 하나를 적는다. 비개발 독자는 이것으로 써 볼 수 있는지 가른다. 정보가 모자라면 "정보 부족"과 위 문구 중 하나(알 수 없으면 알 수 없다는 말)를 `reason`에 함께 적는다.
 
 ## 관련도 기준
 
@@ -68,7 +68,6 @@ description: Use when the AX radar inbox has untriaged items that need Korean su
 - 자체 보고 수치는 "자체 보고"라고 적는다.
 - 별 수는 부풀릴 수 있다. 별 수만으로 관련도를 올리지 않는다. 새로 생긴 저장소는 `reason`에 "신생 저장소"라고 적는다.
 - `data/*.jsonl`을 직접 고치지 않는다.
-- 내부 정보를 쓰지 않는다.
 
 ## 모델
 
@@ -110,27 +109,27 @@ inbox 항목 하나다.
 }
 ```
 
-스태프 독자용 항목과 기록의 예다. 제목은 일반적인 사무 도구 글을 가정한 것이다.
+스태프 독자용 항목과 기록의 예다. 제목은 일반적인 사무 글을 가정한 것이다.
 
 ```json
 {
   "id": "fedcba987654",
   "source": "Example Blog",
-  "title": "Summarizing meeting notes into action items in a spreadsheet",
-  "url": "https://example.com/meeting-notes-to-actions",
+  "title": "Checking purchase orders against invoices with an AI assistant",
+  "url": "https://example.com/purchase-order-checks",
   "published": "2026-12-09",
-  "summary": "A how-to on turning meeting notes into an action item table."
+  "summary": "A how-to on comparing purchase orders and invoices and listing mismatches."
 }
 ```
 
 ```json
 {
   "id": "fedcba987654",
-  "summary_ko": "회의록을 실행 항목 표로 정리하는 방법을 소개한다.",
+  "summary_ko": "구매 주문서와 청구서를 AI 비서로 대조해 불일치 항목을 뽑는 방법을 소개한다.",
   "kind": "사례",
-  "tags": ["스태프", "공통"],
+  "tags": ["스태프"],
   "relevance": 3,
-  "reason": "설치나 코딩 없이 쓸 수 있음. 방향은 맞지만 우리 업무에 맞는 양식은 확인이 필요하다.",
+  "reason": "설치나 코딩 없이 쓸 수 있음. 방향은 맞지만 우리 구매 양식에 맞는지는 확인이 필요하다.",
   "installable": false
 }
 ```
