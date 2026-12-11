@@ -74,5 +74,7 @@ def check_egress(env: dict[str, str], git_config: str | None, has_git: bool) -> 
     for kind, name, _ in sections:
         if kind == "url" and is_public(remote_host(name)):
             opened.append((True, f"[열림] 주소 바꿔 쓰기 규칙: {remote_host(name)}"))
+    if any(kind in ("include", "includeif") and values.get("path") for kind, _, values in sections):
+        opened.append((True, "[열림] 설정 포함 규칙: 포함된 파일을 확인하지 못함"))
     lines.extend(opened or [(False, "[막힘] 원격 저장소 푸시: 공개 호스트로 가는 푸시 주소 없음")])
     return lines

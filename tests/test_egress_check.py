@@ -242,3 +242,26 @@ def test_command_non_utf8_config(tmp_path, capsys, clean_env):
     code, lines = run(tmp_path, capsys)
     assert code == 1
     assert any("확인하지 못함" in line for line in lines)
+
+
+INCLUDE_LINE = "[열림] 설정 포함 규칙: 포함된 파일을 확인하지 못함"
+
+
+@pytest.mark.parametrize("header", ["[include]", '[includeIf "gitdir:~/work/"]', '[INCLUDEIF "gitdir:x"]'])
+def test_command_include_rule_is_open(tmp_path, capsys, clean_env, header):
+    write_config(tmp_path, SEALED + header + "\n\tpath = ../other.cfg\n")
+    code, lines = run(tmp_path, capsys)
+    assert code == 1
+    assert INCLUDE_LINE in lines
+    assert "[막힘] 원격 저장소 푸시: 공개 호스트로 가는 푸시 주소 없음" not in lines
+    assert lines[-1] == "외부 전송 경로: 열림 1개"
+
+
+def test_include_rule_reported_once():
+    config = SEALED + "[include]\n\tpath = a\n[includeIf \"gitdir:x\"]\n\tpath = b\n"
+    assert opened_lines(config).count(INCLUDE_LINE) == 1
+
+
+def test_include_section_without_path_is_ignored():
+    config = SEALED + "[include]\n\tother = a\n"
+    assert opened_lines(config) == []
