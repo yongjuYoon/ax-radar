@@ -20,10 +20,11 @@ def test_is_protected():
     for path in ["ax_radar/cli.py", "tools/x.py", "tests/test_a.py", "skills/radar-card/SKILL.md",
                  ".github/workflows/ci.yml", ".githooks/pre-push", ".claude/settings.json",
                  "pyproject.toml", "AGENTS.md", "CLAUDE.md", ".gitignore", "scripts/new.py",
-                 "newdir/file.txt", "site/index.html", "README.ko.md"]:
+                 "newdir/file.txt", "site/index.html", "README.ko.md", "docs/egress.md",
+                 "docs/process/DEVELOPMENT.md", "docs/new.md"]:
         assert gate.is_protected(path), path
-    for path in ["data/items.jsonl", "issues/2026-W50/README.md", "docs/egress.md", "RADAR.md",
-                 "radar.yaml", "sources.yaml", "CONTEXT.md", "README.md"]:
+    for path in ["data/items.jsonl", "issues/2026-W50/README.md", "docs/superpowers/specs/x.md",
+                 "docs/superpowers/records/x.md", "RADAR.md", "radar.yaml", "sources.yaml", "CONTEXT.md", "README.md"]:
         assert not gate.is_protected(path), path
 
 
@@ -73,6 +74,23 @@ def test_deleted_tests_do_not_count():
 def test_deleted_record_does_not_count():
     changed = [("D", REC), ("M", "ax_radar/cli.py"), ("M", "tests/test_a.py")]
     assert run_check(changed) == ["개발 기록이 없음: 보호 경로가 바뀌었다 (ax_radar/cli.py 등 2개)"]
+
+
+def test_modified_record_does_not_count():
+    changed = [("M", REC), ("M", "ax_radar/cli.py"), ("M", "tests/test_a.py")]
+    lines = run_check(changed, {REC: GOOD_FIX})
+    assert lines == ["개발 기록이 없음: 보호 경로가 바뀌었다 (ax_radar/cli.py 등 2개)"]
+
+
+def test_added_record_counts():
+    changed = [("A", REC), ("M", "ax_radar/cli.py"), ("M", "tests/test_a.py")]
+    assert run_check(changed, {REC: GOOD_FIX}) == []
+
+
+def test_modified_record_with_broken_front_matter_is_reported():
+    changed = [("M", REC), ("M", "ax_radar/cli.py"), ("M", "tests/test_a.py")]
+    lines = run_check(changed, {REC: "nope"})
+    assert f"{REC}: 머리말을 읽을 수 없음" in lines
 
 
 def test_template_does_not_count():
@@ -173,6 +191,13 @@ def test_main_skips_without_base(repo, capsys):
     path, first = repo
     assert gate.main(["0" * 40, first]) == 0
     assert "절차 검사 건너뜀: 기준 커밋이 없음" in capsys.readouterr().out
+
+
+def test_main_fails_when_base_is_not_a_commit(repo, capsys):
+    path, first = repo
+    missing = "a" * 40
+    assert gate.main([missing, first]) == 1
+    assert f"절차 위반: 기준 커밋을 찾을 수 없음: {missing}" in capsys.readouterr().err
 
 
 def test_main_uses_merge_base_with_origin_main(repo, capsys):

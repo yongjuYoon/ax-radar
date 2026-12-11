@@ -7,7 +7,7 @@ import subprocess
 import sys
 from collections.abc import Callable
 
-OPERATIONAL_DIRS = ("data/", "issues/", "docs/")
+OPERATIONAL_DIRS = ("data/", "issues/", "docs/superpowers/")
 OPERATIONAL_FILES = ("RADAR.md", "radar.yaml", "sources.yaml", "CONTEXT.md", "README.md")
 RECORDS_DIR = "docs/superpowers/records/"
 LANES = ("feature", "fix")
@@ -42,11 +42,16 @@ def _is_record(status: str, path: str) -> bool:
             and path != RECORDS_DIR + "TEMPLATE.md" and status != "D")
 
 
+def _is_new_record(status: str, path: str) -> bool:
+    return status == "A" and _is_record(status, path)
+
+
 def check(changed: list[tuple[str, str]], read: Callable[[str], str | None]) -> list[str]:
     problems: list[str] = []
     protected = [path for _, path in changed if is_protected(path)]
     records = sorted(path for status, path in changed if _is_record(status, path))
-    if protected and not records:
+    new_records = [path for status, path in changed if _is_new_record(status, path)]
+    if protected and not new_records:
         problems.append(f"개발 기록이 없음: 보호 경로가 바뀌었다 ({_summary(protected)})")
     for path in records:
         front = parse_front(read(path) or "")
@@ -101,6 +106,9 @@ def main(argv: list[str]) -> int:
         print("사용법: process_gate.py <base> <head>", file=sys.stderr)
         return 2
     head = argv[1]
+    if argv[0].strip("0") and git("cat-file", "-e", f"{argv[0]}^{{commit}}").returncode != 0:
+        print(f"절차 위반: 기준 커밋을 찾을 수 없음: {argv[0]}", file=sys.stderr)
+        return 1
     base = resolve_base(argv[0], head)
     if base is None:
         print("절차 검사 건너뜀: 기준 커밋이 없음")
