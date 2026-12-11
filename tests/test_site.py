@@ -65,6 +65,7 @@ class Collector(HTMLParser):
         else:
             self.text.append(data)
 
+
 class Elements(HTMLParser):
     """Outer HTML and attributes of every element, by source position."""
 
@@ -110,7 +111,9 @@ def check_structure(page):
     collector = collect(page)
     assert set(collector.tags) <= ALLOWED_TAGS, set(collector.tags) - ALLOWED_TAGS
     assert set(collector.attrs) <= ALLOWED_ATTRS, set(collector.attrs) - ALLOWED_ATTRS
-    ids = {attrs["id"] for _, attrs, _ in Elements(page, strict=True).ordered() if "id" in attrs}
+    parsed = Elements(page, strict=True)
+    assert not parsed.stack
+    ids = {attrs["id"] for _, attrs, _ in parsed.ordered() if "id" in attrs}
     for anchor in collector.anchors:
         if anchor["href"].startswith(("http://", "https://")):
             assert anchor["rel"] == "noreferrer noopener" and anchor["target"] == "_blank"
@@ -135,6 +138,7 @@ def check_structure(page):
         if name == "role":
             assert value in ROLES
     return collector
+
 
 def esc(text):
     return html.escape(text)
@@ -214,8 +218,6 @@ def render(entries=(), issues=(), contact=""):
     page = render_site(list(entries), list(issues), TODAY, contact)
     check_structure(page)
     return page
-
-
 
 
 def contrast(a, b):
@@ -299,7 +301,9 @@ def test_render_site_is_safe_with_hostile_input():
     entries, issues = malicious_input()
     page = render(entries, issues)
     assert "<img" not in page and "<iframe" not in page and 'onmouseover="' not in page.replace("&quot;", "")
-    assert "<svg>" not in page and "&lt;svg&gt;" in page   # the hostile text is shown, not drawn
+    assert "&lt;svg&gt;" in page                  # the hostile text is shown, not drawn
+    clean = render([entry(name="n")], [week(cards=[card()], candidates=[candidate()])])
+    assert page.count("<svg") == clean.count("<svg")   # no raw <svg ...> came from the data
 
 
 def test_render_site_head_and_single_script():
@@ -454,6 +458,7 @@ def test_person_verdict_never_shows_the_computed_rule():
         assert "사람 판정" in shown and "badge v-보류" in shown and "규칙 9" not in shown
         assert RULES[8][2] not in shown
     assert "사람이 정한 판정이다." in item_html(page, "가")
+    assert 'data-verdict="보류"' in first_item(between(page, 'id="cards"', 'id="radar"'), "card")
 
 
 def test_verdict_entry_shows_everything_a_reader_needs():
@@ -515,6 +520,9 @@ def test_older_weeks_are_kept_apart():
     for text in ["지난 주간 브리핑", "2026년 49주차", "옛 카드", "옛 소식"]:
         assert text in older
     assert "새 카드" not in older and '<details class="week">' in older
+    three = render([], [week("2026-W50", [card("가")]), week("2026-W49", [card("나")]), week("2026-W48", [card("다")])])
+    kept = between(three, 'id="weeks"', 'id="request"')
+    assert kept.index("2026년 49주차") < kept.index("2026년 48주차") and "2026년 50주차" not in kept
     assert "옛 카드" not in between(two, 'id="cards"', 'id="radar"')
 
 
@@ -586,8 +594,8 @@ def test_style_keeps_the_floor():
 
 def test_script_contract():
     script = collect(render([entry()])).code["script"]
-    for name in ["data-filter-tag", "data-filter-verdict", "data-jump", "showModal", "textContent", "hidden",
-                 "aria-pressed", "disabled"]:
+    for name in ["data-filter-tag", "data-filter-verdict", "data-jump", "data-step", "focus", "showModal",
+                 "textContent", "hidden", "aria-pressed", "disabled", "공통", "toLowerCase", "close()"]:
         assert name in script, name
 
 
@@ -686,3 +694,26 @@ def test_build_site_on_real_repo():
     page, verdicts, issues = build_site(Context(root=ROOT, now=NOW, fetch=None))
     check_structure(page)
     assert verdicts > 0 and issues >= 1
+
+
+def test_hero_steps_link_to_their_sections():
+    page = render([entry()], [week("2026-W50", [card()])])
+    steps = between(page, '<ol class="steps">', "</ol>")
+    assert '<a href="#cards">소개 카드를 읽는다</a>' in steps and '<a href="#radar">써도 되는지 판정을 본다</a>' in steps
+    assert re.search(r"<[a-z]+[^>]*\bdata-step\b[^>]*>내 직군을 고른다<", steps) and "<a" not in steps.split("</li>")[0]
+    assert 'id="cards"' in page and 'id="radar"' in page
+    style = collect(page).code["style"]
+    assert re.search(r"\.steps a[^{]*\{[^}]*color: #ffffff", style) and contrast("#ffffff", tokens(style, False)["hero-c"]) >= 4.5
+
+
+def test_crowded_caption_counts_only_the_five_verdicts():
+    assert "자리가 모자라" not in render([entry("가", "기타"), entry("나")])
+
+
+def test_dots_are_all_in_by_two_seconds():
+    page = render([human(f"도구{i:02d}", v) for v in VERDICTS for i in range(site.scope_capacity(VERDICTS.index(v)))])
+    delays = [float(d) for d in re.findall(r"animation-delay:(\d+\.\d\d)s", page)]
+    assert len(delays) == sum(site.scope_capacity(r) for r in range(5))
+    assert max(delays) + site.BLIP_TIME <= 2.0
+    style = collect(page).code["style"]
+    assert f"blip {round(site.BLIP_TIME * 1000)}ms" in style and f"sweep {site.SWEEP_TIME}s" in style

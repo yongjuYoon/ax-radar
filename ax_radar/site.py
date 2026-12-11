@@ -22,7 +22,7 @@ LIST_EMPTY_NOTE = ('<p class="empty" id="no-match" hidden>고른 조건에 맞�
                    "직군이나 판정을 전체로 바꾸거나 찾는 낱말을 지워 본다.</p>")
 FILTER_TAGS = tuple(tag for tag in TAGS if tag != "공통")
 STATEMENT = ("우리 일에 쓸 만한 AI 도구를 매주 고르고,", "써도 되는지를 알려 준다.")
-STEPS = ("내 직군을 고른다", "소개 카드를 읽는다", "써도 되는지 판정을 본다")
+STEPS = (("내 직군을 고른다", ""), ("소개 카드를 읽는다", "#cards"), ("써도 되는지 판정을 본다", "#radar"))
 SCOPE_CAPTION = "점 하나가 판정 목록의 도구 하나다. 안쪽 고리일수록 바로 쓸 수 있다."
 SCOPE_CROWDED = "자리가 모자라 점을 다 그리지 못했다. 건수는 위 숫자가 맞다."
 
@@ -36,7 +36,8 @@ DOT_R = 6
 DOT_STEP = 15                                              # least arc distance between two dots on one track
 ARC_FROM, ARC_TO = 168.0, 12.0                             # dots run from the left end of the arc to the right end
 TICKS = ((4.5, 5, 1, 5), (6, 8, 1.6, 30))                  # (beyond the outer ring, length, thickness, every n degrees)
-SWEEP_START, SWEEP_TIME = 0.25, 1.6                        # seconds: the sweep waits, then crosses the half disc
+SWEEP_START, SWEEP_TIME = 0.25, 1.4                        # seconds: the sweep waits, then crosses the half disc
+BLIP_TIME = 0.42                                           # seconds a dot takes to appear (all in by 2 s)
 
 STYLE = """\
 :root {
@@ -144,6 +145,9 @@ button, input { font: inherit; color: inherit; }
   content: counter(step); display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; flex: none;
   border-radius: 50%; background: #ffffff; color: #0a1a3c; font-size: 0.8125rem; font-weight: 800;
 }
+.steps a, .steps [data-step] { color: #ffffff; text-decoration: none; }
+.steps a:hover, .steps [data-step].live:hover { text-decoration: underline; }
+.steps [data-step].live { cursor: pointer; }
 .updated { margin: 1.125rem 0 0; color: var(--hero-sub); font-size: 0.8125rem; }
 .scope-svg { display: block; width: 100%; height: auto; }
 .rings { filter: drop-shadow(0 0 3px rgba(110, 170, 255, 0.95)); }
@@ -430,8 +434,8 @@ dialog:modal .help-head { position: sticky; top: 0; z-index: 1; }
 @media (prefers-reduced-motion: no-preference) {
   html { scroll-behavior: smooth; }
   .blip { transition: opacity 200ms ease; }
-  .blip circle { animation: blip 420ms ease-out both; }
-  .sweep { animation: sweep 1.6s cubic-bezier(0.4, 0, 0.6, 1) 0.25s; }
+  .blip circle { animation: blip @BLIP@ease-out both; }
+  .sweep { animation: sweep @SWEEP@cubic-bezier(0.4, 0, 0.6, 1) @START@; }
   .card { transition: box-shadow 160ms ease, transform 160ms ease; }
   .more::after, .why > summary::after, .week > summary::after { transition: transform 160ms ease; }
   dialog:modal { animation: open-help 180ms ease-out; }
@@ -441,6 +445,8 @@ dialog:modal .help-head { position: sticky; top: 0; z-index: 1; }
 @keyframes open-help { from { opacity: 0; transform: translateY(0.5rem); } to { opacity: 1; transform: none; } }
 [hidden] { display: none; }"""
 
+STYLE = (STYLE.replace("@BLIP@", f"{round(BLIP_TIME * 1000)}ms ")
+         .replace("@SWEEP@", f"{SWEEP_TIME:g}s ").replace("@START@", f"{SWEEP_START:g}s"))
 SCRIPT = """\
 (function () {
   var help = document.getElementById("help");
@@ -564,6 +570,22 @@ SCRIPT = """\
   }
   filters.hidden = false;
   apply();
+  var step = document.querySelector("[data-step]");
+  if (step) {
+    step.classList.add("live");
+    step.setAttribute("tabindex", "0");
+    step.setAttribute("role", "button");
+    var toFilters = function () {
+      tagButtons[0].focus();
+    };
+    step.addEventListener("click", toFilters);
+    step.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        toFilters();
+      }
+    });
+  }
 
   if (help.open) {
     help.close();
@@ -757,7 +779,7 @@ def _scope(groups: list[tuple[str, list[dict]]], ids: dict[int, int]) -> list[st
 def _hero(groups: list[tuple[str, list[dict]]], ids: dict[int, int], latest: dict | None, today: date) -> list[str]:
     counts = {verdict: len(group) for verdict, group in groups}
     drawn = sum(min(counts.get(verdict, 0), scope_capacity(ring)) for ring, verdict in enumerate(VERDICTS))
-    crowded = f' <span class="crowded">{SCOPE_CROWDED}</span>' if drawn < sum(counts.values()) else ""
+    crowded = f' <span class="crowded">{SCOPE_CROWDED}</span>' if drawn < sum(counts.get(v, 0) for v in VERDICTS) else ""
     lines = ['<header class="hero">', '<div class="wrap">', '<div class="hero-top">',
              '<div class="brand"><svg class="mark" viewBox="0 0 28 28" aria-hidden="true" focusable="false">'
              '<path d="M3 22a11 11 0 0 1 22 0" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>'
@@ -773,7 +795,8 @@ def _hero(groups: list[tuple[str, list[dict]]], ids: dict[int, int], latest: dic
                      f'<span>{_e(week_span(latest["week"]))}</span></p>')
     lines += ['<p class="statement">' + " ".join(f"<span>{_e(part)}</span>" for part in STATEMENT) + "</p>",
               '<div class="start"><h2>처음이라면</h2><ol class="steps">'
-              + "".join(f"<li>{_e(step)}</li>" for step in STEPS) + "</ol></div>",
+              + "".join(f'<li><a href="{href}">{_e(step)}</a></li>' if href else f"<li><span data-step>{_e(step)}</span></li>"
+                          for step, href in STEPS) + "</ol></div>",
               f'<p class="updated">화면 갱신 {today.isoformat()}</p>', "</div>",
               '<figure class="scope">', *_scope(groups, ids),
               '<ul class="scope-legend">'

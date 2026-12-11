@@ -5,8 +5,18 @@ import pytest
 import yaml
 
 from ax_radar.cli import main
-from ax_radar.issue import (card_sections, iso_week, read_cards, render_digest, render_issue, split_card, week_candidates, week_label,
-                            week_range, week_span)
+from ax_radar.issue import (
+    card_sections,
+    iso_week,
+    read_cards,
+    render_digest,
+    render_issue,
+    split_card,
+    week_candidates,
+    week_label,
+    week_range,
+    week_span,
+)
 from ax_radar.render import human_verdicts
 from ax_radar.store import append_jsonl
 from helpers import NOW, ROOT
