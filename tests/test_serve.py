@@ -210,8 +210,8 @@ def test_date_follows_clock_per_request(running, tmp_path):
     app = running(lambda: build_site(replace(ctx, now=ctx.clock()))[0])
     first = app.request("GET", "/")[2].decode("utf-8")
     second = app.request("GET", "/")[2].decode("utf-8")
-    assert "만든 날 2026-12-11" in first
-    assert "만든 날 2026-12-12" in second
+    assert "화면 갱신 2026-12-11" in first
+    assert "화면 갱신 2026-12-12" in second
 
 
 def stop_immediately(self, *args, **kwargs):
