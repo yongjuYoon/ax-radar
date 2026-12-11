@@ -13,8 +13,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
       - run: pytest -q
+      - name: Process gate
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          gate="$RUNNER_TEMP/process_gate.py"
+          git show "$BASE:tools/process_gate.py" > "$gate" 2>/dev/null || cp tools/process_gate.py "$gate"
+          python "$gate" "$BASE" "$HEAD"

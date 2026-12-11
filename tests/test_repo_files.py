@@ -73,3 +73,9 @@ def test_workflows_parse_with_expected_triggers():
     assert len(with_switch) == 1 and with_switch[0]["run"] == "ax-radar collect"
     assert with_switch[0]["env"]["AX_RADAR_ALLOW_NETWORK"] == "1"
     assert "AX_RADAR_ALLOW_NETWORK" not in (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+
+    steps = ci["jobs"]["test"]["steps"]
+    checkout = next(s for s in steps if str(s.get("uses", "")).startswith("actions/checkout"))
+    assert checkout["with"]["fetch-depth"] == 0
+    pytest_at = next(i for i, s in enumerate(steps) if "pytest" in s.get("run", ""))
+    assert any("tools/process_gate.py" in s.get("run", "") for s in steps[pytest_at + 1:])
