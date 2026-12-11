@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ax-radar"
+version = "0.1.0"
+description = "공개 소스의 AI 도구와 사례를 모아 주간 카드와 판정표로 만드는 CLI"
+requires-python = ">=3.11"
+dependencies = ["feedparser>=6.0", "PyYAML>=6.0"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+ax-radar = "ax_radar.cli:main"
+
+[tool.setuptools]
+packages = ["ax_radar"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "tests"]

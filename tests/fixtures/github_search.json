@@ -1,0 +1,4 @@
+{"total_count": 2, "incomplete_results": false, "items": [
+  {"full_name": "example/agent-kit", "html_url": "https://github.com/example/agent-kit", "description": "Skills for coding agents", "stargazers_count": 512, "created_at": "2026-12-05T10:00:00Z"},
+  {"full_name": "example/no-desc", "html_url": "https://github.com/example/no-desc", "description": null, "stargazers_count": 80, "created_at": "2026-12-08T10:00:00Z"}
+]}

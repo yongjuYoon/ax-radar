@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel><title>Sample</title><link>https://blog.example.com/</link><description>d</description>
+<item><title>New agent skills for factories</title><link>https://blog.example.com/posts/agent-skills/?utm_source=rss#top</link><pubDate>Thu, 10 Dec 2026 08:00:00 GMT</pubDate><description><![CDATA[<p>How <b>agent</b> skills &amp; tools help.</p>]]></description></item>
+<item><title>Quarterly earnings</title><link>https://blog.example.com/posts/earnings</link><pubDate>Wed, 09 Dec 2026 08:00:00 GMT</pubDate><description>Revenue storage leverage.</description></item>
+<item><title>Old agent post</title><link>https://blog.example.com/posts/old</link><pubDate>Sun, 01 Nov 2026 08:00:00 GMT</pubDate><description>agent</description></item>
+<item><title>Undated MCP note</title><link>https://blog.example.com/posts/undated</link><description>About MCP servers.</description></item>
+<item><title>No link agent item</title><description>agent</description></item>
+</channel></rss>

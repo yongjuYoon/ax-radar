@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom"><title>Notes</title><id>tag:example.com,2026:notes</id><updated>2026-12-09T03:00:00Z</updated>
+<entry><id>tag:example.com,2026:n2</id><title>Planner notes</title><link rel="alternate" type="text/html" href="https://notes.example.com/2026/planner"/><updated>2026-12-09T03:00:00Z</updated><content type="html">&lt;p&gt;Adds a planner.&lt;/p&gt;</content></entry>
+<entry><id>tag:example.com,2026:n1</id><title>Small fixes</title><link rel="alternate" type="text/html" href="https://notes.example.com/2026/fixes"/><updated>2026-12-02T03:00:00Z</updated><content type="html">&lt;p&gt;Fixes.&lt;/p&gt;</content></entry>
+</feed>

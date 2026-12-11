@@ -1,0 +1,116 @@
+# AX 레이더 판정 목록
+#
+# 사람이 관리한다. 고친 뒤 `ax-radar render`로 RADAR.md를 다시 만든다.
+# verdict: 채택 | 시범 | 연구 | 참고 | 보류
+# tags:    기구 | 공정 | 설비 | 로봇 | SW | 공통
+# checked: 내용을 마지막으로 확인한 날. 180일이 지나면 판정표에 "재확인 필요"가 붙는다.
+#
+# 아래 12건은 0호로 넣어 둔 초안이다. 조직 사정에 맞게 고쳐 쓴다.
+
+- name: SkillSpector
+  url: https://github.com/NVIDIA/SkillSpector
+  what: 스킬과 MCP 서버를 설치하기 전에 검사하는 보안 스캐너
+  verdict: 채택
+  reason: 외부 스킬을 들이기 전 검사 단계로 쓴다. LLM 없이 정적 분석만 돌릴 수 있다. 의존성 취약점은 OSV.dev에 조회하므로 외부 전송이 막힌 곳에서는 오프라인 DB를 설정한다.
+  tags: [SW, 공통]
+  checked: 2026-12-11
+  issue: 0호
+
+- name: Langfuse
+  url: https://langfuse.com/
+  what: LLM 호출을 추적하고 평가하는 계측 도구. 자체 호스팅을 할 수 있다
+  verdict: 채택
+  reason: 토큰과 비용을 과제 단위로 재는 바탕이 된다. 보안 심의 통과가 전제다.
+  tags: [SW, 공통]
+  checked: 2026-12-11
+  issue: 0호
+
+- name: mattpocock/skills
+  url: https://github.com/mattpocock/skills
+  what: 작고 조합할 수 있는 엔지니어링 스킬 모음
+  verdict: 시범
+  reason: 스킬을 작게 쪼개 조합하는 설계 방식의 본보기로 삼는다.
+  tags: [SW]
+  checked: 2026-12-11
+  issue: 0호
+
+- name: AI-DLC
+  url: https://awslabs.github.io/aidlc-workflows/
+  what: 단계와 승인 게이트가 있는 AI 개발 방법론
+  verdict: 시범
+  reason: SW 과제 1건에 적용해 본다.
+  tags: [SW]
+  checked: 2026-12-11
+  issue: 0호
+
+- name: aidlc.sh
+  url: https://aidlc.sh/
+  what: AI 개발 워크플로를 비교하고 추천하는 사이트
+  verdict: 참고
+  reason: 개발 방법론을 고를 때 비교 자료로 쓴다. 이 저장소의 개발 방식도 여기서 골랐다.
+  tags: [SW]
+  checked: 2026-12-11
+  issue: 0호
+
+- name: claudeskills.info
+  url: https://claudeskills.info/ko/skills/
+  what: 공개 스킬의 랭킹 디렉터리
+  verdict: 참고
+  reason: 쓸 만한 스킬을 찾는 출발점이다. 설치는 보안 검사를 통과한 것만 한다.
+  tags: [공통]
+  checked: 2026-12-11
+  issue: 0호
+
+- name: CodeGraph
+  url: https://github.com/colbymchenry/codegraph
+  what: 코드베이스를 지식 그래프로 만들어 에이전트의 탐색 토큰을 줄이는 도구
+  verdict: 시범
+  reason: 절감 수치는 자체 보고다. 실제 저장소에서 전후를 재서 판정한다.
+  tags: [SW]
+  checked: 2026-12-11
+  issue: 0호
+
+- name: Graphify
+  url: https://github.com/Graphify-Labs/graphify
+  what: 코드, 문서, PDF를 지식 그래프로 바꾸는 도구
+  verdict: 시범
+  reason: 설비 매뉴얼과 표준 문서로 시험한다.
+  tags: [설비, SW]
+  checked: 2026-12-11
+  issue: 0호
+
+- name: caveman
+  url: https://github.com/juliusbrussee/caveman
+  what: 답변을 짧게 하고 도구 출력을 압축하는 스킬
+  verdict: 시범
+  reason: 출력 압축 기능만 시험한다.
+  tags: [SW, 공통]
+  checked: 2026-12-11
+  issue: 0호
+
+- name: jev-router
+  url: https://github.com/gargpratyush/jev-router
+  what: 턴마다 저가 모델로 보내는 라우터
+  verdict: 보류
+  reason: 프롬프트가 외부 서비스로 전송된다.
+  tags: [SW]
+  checked: 2026-12-11
+  issue: 0호
+
+- name: Kev
+  url: https://github.com/jaredpalmer/kev
+  what: 내부에서 돌릴 수 있는 소형 판정 모델
+  verdict: 연구
+  reason: 모델 라우팅 판정을 내부에서 돌릴 수 있는지 알아본다.
+  tags: [SW]
+  checked: 2026-12-11
+  issue: 0호
+
+- name: Strata
+  url: https://github.com/niko1221/strata
+  what: 소비자 하드웨어용 로컬 추론 엔진
+  verdict: 시범
+  reason: 성능 수치는 자체 벤치마크로 확인한다.
+  tags: [SW]
+  checked: 2026-12-11
+  issue: 0호

@@ -1,0 +1,141 @@
+# AX 레이더 수집 소스
+#
+# 공개 소스만 넣는다. 사내 자료나 로그인해야 보이는 자료는 넣지 않는다.
+#
+# type
+#   feed             RSS/Atom 주소(url)
+#   github_releases  저장소(repo)의 정식 릴리스. 프리릴리스와 초안은 건너뛴다
+#   github_search    저장소 검색어(query). 뒤에 created:>기준일이 자동으로 붙어 새 저장소만 찾는다
+# filter: false      키워드 거름을 끈다. 검색어나 저장소가 이미 주제를 좁힌 소스에 쓴다
+
+# 게시일이 이 일수보다 오래된 항목은 버린다.
+max_age_days: 14
+
+# 제목이나 요약에 하나라도 단어 첫머리에서 일치하면 받는다. 대소문자는 가리지 않는다.
+keywords:
+  - agent
+  - skill
+  - mcp
+  - llm
+  - rag
+  - prompt
+  - token
+  - claude
+  - codex
+  - copilot
+  - gemini
+  - chatgpt
+  - notebooklm
+  - manufactur
+  - factory
+  - robot
+  - industrial
+  - digital twin
+  - humanoid
+  - physical ai
+  - 에이전트
+  - 스킬
+  - 생성형
+  - 제조
+  - 로봇
+  - 공장
+  - 자동화
+
+sources:
+  # 공식 블로그와 연구 블로그. 2026-12-11에 접속과 피드 형식을 확인했다.
+  - name: OpenAI News
+    type: feed
+    url: https://openai.com/news/rss.xml
+  - name: Google Blog
+    type: feed
+    url: https://blog.google/rss/
+  - name: Google DeepMind
+    type: feed
+    url: https://deepmind.google/blog/rss.xml
+  - name: Google Developers Blog
+    type: feed
+    url: https://developers.googleblog.com/feeds/posts/default
+  - name: AWS Machine Learning Blog
+    type: feed
+    url: https://aws.amazon.com/blogs/machine-learning/feed/
+  - name: Amazon Science
+    type: feed
+    url: https://www.amazon.science/index.rss
+  - name: NVIDIA Blog
+    type: feed
+    url: https://blogs.nvidia.com/feed/
+  - name: Meta Engineering
+    type: feed
+    url: https://engineering.fb.com/feed/
+  - name: Microsoft Research
+    type: feed
+    url: https://www.microsoft.com/en-us/research/feed/
+  - name: Hugging Face Blog
+    type: feed
+    url: https://huggingface.co/blog/feed.xml
+  - name: GitHub Blog
+    type: feed
+    url: https://github.blog/feed/
+  - name: GitHub Changelog
+    type: feed
+    url: https://github.blog/changelog/feed/
+  - name: Thoughtworks Insights
+    type: feed
+    url: https://www.thoughtworks.com/rss/insights.xml
+  - name: Simon Willison
+    type: feed
+    url: https://simonwillison.net/atom/everything/
+  - name: GeekNews
+    type: feed
+    url: https://news.hada.io/rss/news
+
+  # 제조와 LLM을 함께 다룬 최신 논문. 만든 환경에서는 접속을 확인하지 못했다.
+  - name: arXiv 제조와 LLM
+    type: feed
+    url: https://export.arxiv.org/api/query?search_query=all:manufacturing+AND+all:%22large+language+model%22&sortBy=submittedDate&sortOrder=descending&max_results=20
+    filter: false
+
+  # 자주 쓰는 도구의 정식 릴리스. 저장소가 있는 것만 확인했다.
+  - name: Claude Code 릴리스
+    type: github_releases
+    repo: anthropics/claude-code
+    filter: false
+  - name: Codex 릴리스
+    type: github_releases
+    repo: openai/codex
+    filter: false
+  - name: Gemini CLI 릴리스
+    type: github_releases
+    repo: google-gemini/gemini-cli
+    filter: false
+  - name: Superpowers 릴리스
+    type: github_releases
+    repo: obra/superpowers
+    filter: false
+  - name: Spec Kit 릴리스
+    type: github_releases
+    repo: github/spec-kit
+    filter: false
+  - name: SkillSpector 릴리스
+    type: github_releases
+    repo: NVIDIA/SkillSpector
+    filter: false
+
+  # 최근 14일 안에 생긴 저장소. 2026-12-11에 검색 결과가 나오는 것을 확인했다.
+  # 별 수는 부풀릴 수 있다. 여기서 나온 저장소는 검사와 사람의 판정을 거친 뒤에만 쓴다.
+  - name: GitHub 신규 agent-skills
+    type: github_search
+    query: "topic:agent-skills stars:>30"
+    filter: false
+  - name: GitHub 신규 mcp-server
+    type: github_search
+    query: "topic:mcp-server stars:>100"
+    filter: false
+  - name: GitHub 신규 claude-code
+    type: github_search
+    query: "topic:claude-code stars:>100"
+    filter: false
+  - name: GitHub 신규 ai-agents
+    type: github_search
+    query: "topic:ai-agents stars:>300"
+    filter: false
