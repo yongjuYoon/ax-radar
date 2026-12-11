@@ -1,0 +1,10 @@
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.venv/
+build/
+dist/
+.superpowers/
+/inbox.json
+/triage.json
+/_handoff/
