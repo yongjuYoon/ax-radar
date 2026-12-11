@@ -1,6 +1,7 @@
 """Command line entry point. Each subcommand is a `(args, ctx) -> int` handler set via `set_defaults(run=...)`."""
 import argparse
 import json
+import os
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -10,6 +11,7 @@ from pathlib import Path
 import yaml
 
 from ax_radar.collect import collect, fetch_url, load_sources
+from ax_radar.egress import check_egress
 from ax_radar.issue import iso_week, read_cards, render_issue, week_candidates
 from ax_radar.render import load_radar, render_radar
 from ax_radar.store import append_jsonl, read_jsonl, utc_stamp, write_text
@@ -88,6 +90,23 @@ def _issue(args, ctx: Context) -> int:
     return 0
 
 
+def _egress_check(args, ctx: Context) -> int:
+    git_path = ctx.root / ".git"
+    config = None
+    if git_path.is_dir():
+        try:
+            config = (git_path / "config").read_text(encoding="utf-8")
+        except OSError:
+            config = None
+    lines = check_egress(dict(os.environ), config, git_path.exists())
+    for _, line in lines:
+        print(line)
+    print("확인하지 않은 것: 전역 git 설정, 자격 증명 도우미, 목록에 없는 호스트 (docs/egress.md)")
+    opened = sum(1 for is_open, _ in lines if is_open)
+    print(f"외부 전송 경로: 열림 {opened}개" if opened else "외부 전송 경로: 모두 막힘")
+    return 1 if opened else 0
+
+
 def main(argv=None, *, now=None, fetch=None) -> int:
     for stream in (sys.stdout, sys.stderr):
         reconfigure = getattr(stream, "reconfigure", None)
@@ -109,6 +128,7 @@ def main(argv=None, *, now=None, fetch=None) -> int:
     issue_parser.add_argument("--week", help="YYYY-Www (기본: 이번 주)")
     issue_parser.add_argument("--top", type=int, default=10, help="후보 최대 건수 (기본: 10)")
     issue_parser.set_defaults(run=_issue)
+    commands.add_parser("egress-check", help="밖으로 나가는 경로가 막혔는지 확인한다").set_defaults(run=_egress_check)
     args = parser.parse_args(argv)
     ctx = Context(root=args.root, now=now or datetime.now().astimezone(), fetch=fetch or fetch_url)
     try:

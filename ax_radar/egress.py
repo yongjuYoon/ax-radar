@@ -1,0 +1,78 @@
+"""Report whether a clone is sealed. Reads `.git/config` as text; never runs git."""
+import re
+from urllib.parse import urlparse
+
+from ax_radar.collect import NETWORK_ENV
+
+PUBLIC_GIT_HOSTS = ("github.com", "gitlab.com", "bitbucket.org")
+TOKEN_ENVS = ("GITHUB_TOKEN", "GH_TOKEN")
+
+_SCP_LIKE = re.compile(r"^(?:[^@/:]+@)?([^@/:]+):(?!//)")
+_SECTION = re.compile(r'^\[\s*([^\s"\]]+)(?:\s+"(.*)")?\s*\]')
+_KEY_VALUE = re.compile(r"^([A-Za-z][\w-]*)\s*=\s*(.*?)\s*$")
+
+
+def remote_host(url: str) -> str:
+    """Lowercase host of a git address, or "" when it has no readable host."""
+    url = url.strip()
+    if "://" in url:
+        try:
+            return (urlparse(url).hostname or "").lower()
+        except ValueError:
+            return ""
+    match = _SCP_LIKE.match(url)
+    if match and len(match.group(1)) > 1:  # one letter is a Windows drive
+        return match.group(1).lower()
+    return ""
+
+
+def is_public(host: str) -> bool:
+    return any(host == public or host.endswith("." + public) for public in PUBLIC_GIT_HOSTS)
+
+
+def git_sections(config_text: str) -> list[tuple[str, str, dict[str, str]]]:
+    sections: list[tuple[str, str, dict[str, str]]] = []
+    for raw in config_text.splitlines():
+        line = raw.strip()
+        if not line or line[0] in "#;":
+            continue
+        header = _SECTION.match(line)
+        if header:
+            sections.append((header.group(1).lower(), header.group(2) or "", {}))
+            continue
+        pair = _KEY_VALUE.match(line)
+        if pair and sections:
+            sections[-1][2][pair.group(1).lower()] = pair.group(2)
+    return sections
+
+
+def check_egress(env: dict[str, str], git_config: str | None, has_git: bool) -> list[tuple[bool, str]]:
+    lines: list[tuple[bool, str]] = []
+    if env.get(NETWORK_ENV) == "1":
+        lines.append((True, f"[열림] 외부 접속 허용 변수: {NETWORK_ENV}=1"))
+    else:
+        lines.append((False, f"[막힘] 외부 접속 허용 변수: {NETWORK_ENV} 꺼짐"))
+    tokens = [name for name in TOKEN_ENVS if env.get(name)]
+    lines.extend((True, f"[열림] 토큰 변수: {name} 있음") for name in tokens)
+    if not tokens:
+        lines.append((False, "[막힘] 토큰 변수: 없음"))
+    if not has_git:
+        lines.append((False, "[막힘] 원격 저장소 푸시: git 저장소가 아님"))
+        return lines
+    if git_config is None:
+        lines.append((True, "[열림] 원격 저장소 푸시: .git/config를 읽을 수 없어 확인하지 못함"))
+        return lines
+    opened: list[tuple[bool, str]] = []
+    sections = git_sections(git_config)
+    for kind, name, values in sorted((s for s in sections if s[0] == "remote"), key=lambda s: s[1]):
+        address = values.get("pushurl") or values.get("url")
+        if address is None:
+            continue
+        host = remote_host(address)
+        if is_public(host):
+            opened.append((True, f"[열림] 원격 저장소 푸시: {name} → {host}"))
+    for kind, name, values in sections:
+        if kind == "url" and is_public(remote_host(name)):
+            opened.append((True, f"[열림] 주소 바꿔 쓰기 규칙: {remote_host(name)}"))
+    lines.extend(opened or [(False, "[막힘] 원격 저장소 푸시: 공개 호스트로 가는 푸시 주소 없음")])
+    return lines

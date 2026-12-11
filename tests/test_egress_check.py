@@ -1,0 +1,146 @@
+import pytest
+
+from ax_radar.cli import main
+from ax_radar.egress import check_egress, git_sections, is_public, remote_host
+
+CONFIG = """\
+[core]
+\tbare = false
+# comment
+; other comment
+
+[remote "origin"]
+\turl = https://github.com/o/r.git
+\tfetch = +refs/heads/*:refs/remotes/origin/*
+\tpushurl = DISABLED
+[url "git@github.com:"]
+\tpushInsteadOf = https://internal.example/
+"""
+
+SEALED = "[remote \"origin\"]\n\turl = https://github.com/o/r.git\n\tpushurl = DISABLED\n"
+OPEN = "[remote \"origin\"]\n\turl = https://github.com/o/r.git\n"
+
+
+@pytest.mark.parametrize("url,host", [
+    ("https://github.com/o/r.git", "github.com"),
+    ("https://user@GitHub.com:443/o/r", "github.com"),
+    ("git@github.com:o/r.git", "github.com"),
+    ("ssh://git@gitlab.com:22/o/r.git", "gitlab.com"),
+    ("DISABLED", ""), ("", ""), ("../other", ""), ("/srv/git/r.git", ""),
+    ("C:/repos/r", ""), ("file:///srv/r.git", ""),
+])
+def test_remote_host(url, host):
+    assert remote_host(url) == host
+
+
+@pytest.mark.parametrize("host,expected", [
+    ("github.com", True), ("api.github.com", True), ("x.gitlab.com", True),
+    ("git.corp.example", False), ("notgithub.com", False), ("", False),
+])
+def test_is_public(host, expected):
+    assert is_public(host) is expected
+
+
+def test_git_sections():
+    assert git_sections(CONFIG) == [
+        ("core", "", {"bare": "false"}),
+        ("remote", "origin", {"url": "https://github.com/o/r.git",
+                              "fetch": "+refs/heads/*:refs/remotes/origin/*", "pushurl": "DISABLED"}),
+        ("url", "git@github.com:", {"pushinsteadof": "https://internal.example/"}),
+    ]
+
+
+def test_sealed_lines_exact():
+    assert check_egress({}, SEALED, True) == [
+        (False, "[막힘] 외부 접속 허용 변수: AX_RADAR_ALLOW_NETWORK 꺼짐"),
+        (False, "[막힘] 토큰 변수: 없음"),
+        (False, "[막힘] 원격 저장소 푸시: 공개 호스트로 가는 푸시 주소 없음"),
+    ]
+
+
+def test_url_public_without_pushurl_is_open():
+    lines = check_egress({}, OPEN, True)
+    assert (True, "[열림] 원격 저장소 푸시: origin → github.com") in lines
+
+
+def test_internal_pushurl_is_blocked():
+    config = OPEN + "\tpushurl = https://git.corp.example/r.git\n"
+    assert not any(opened for opened, _ in check_egress({}, config, True))
+
+
+def test_only_open_remote_reported():
+    config = SEALED + '[remote "backup"]\n\turl = git@bitbucket.org:o/r\n'
+    lines = check_egress({}, config, True)
+    assert [line for opened, line in lines if opened] == ["[열림] 원격 저장소 푸시: backup → bitbucket.org"]
+
+
+def test_remote_without_urls_ignored():
+    assert not any(o for o, _ in check_egress({}, '[remote "x"]\n\tfetch = a\n', True))
+
+
+def test_rewrite_rule_is_open():
+    config = '[url "git@github.com:"]\n\tpushInsteadOf = https://internal.example/\n'
+    lines = check_egress({}, config, True)
+    assert (True, "[열림] 주소 바꿔 쓰기 규칙: github.com") in lines
+
+
+def test_no_git_and_unreadable_config():
+    assert (False, "[막힘] 원격 저장소 푸시: git 저장소가 아님") in check_egress({}, None, False)
+    assert (True, "[열림] 원격 저장소 푸시: .git/config를 읽을 수 없어 확인하지 못함") in check_egress({}, None, True)
+
+
+def test_token_reported_without_value():
+    lines = check_egress({"GITHUB_TOKEN": "x", "GH_TOKEN": ""}, None, False)
+    assert [line for _, line in lines if "토큰" in line] == ["[열림] 토큰 변수: GITHUB_TOKEN 있음"]
+    assert lines[1] == (True, "[열림] 토큰 변수: GITHUB_TOKEN 있음")
+
+
+def test_network_switch_open():
+    lines = check_egress({"AX_RADAR_ALLOW_NETWORK": "1"}, None, False)
+    assert lines[0] == (True, "[열림] 외부 접속 허용 변수: AX_RADAR_ALLOW_NETWORK=1")
+
+
+@pytest.fixture
+def clean_env(monkeypatch):
+    for name in ("AX_RADAR_ALLOW_NETWORK", "GITHUB_TOKEN", "GH_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+
+
+def run(tmp_path, capsys):
+    code = main(["--root", str(tmp_path), "egress-check"])
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    return code, captured.out.splitlines()
+
+
+def write_config(tmp_path, text):
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "config").write_text(text, encoding="utf-8")
+
+
+def test_command_sealed(tmp_path, capsys, clean_env):
+    write_config(tmp_path, SEALED)
+    code, lines = run(tmp_path, capsys)
+    assert code == 0
+    assert lines[-2].startswith("확인하지 않은 것: 전역 git 설정")
+    assert lines[-1] == "외부 전송 경로: 모두 막힘"
+
+
+def test_command_open_remote(tmp_path, capsys, clean_env):
+    write_config(tmp_path, OPEN)
+    code, lines = run(tmp_path, capsys)
+    assert code == 1
+    assert lines[-1] == "외부 전송 경로: 열림 1개"
+
+
+def test_command_git_is_file(tmp_path, capsys, clean_env):
+    (tmp_path / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")
+    code, lines = run(tmp_path, capsys)
+    assert code == 1
+    assert any("확인하지 못함" in line for line in lines)
+
+
+def test_command_no_git(tmp_path, capsys, clean_env):
+    code, lines = run(tmp_path, capsys)
+    assert code == 0
+    assert lines[-1] == "외부 전송 경로: 모두 막힘"
