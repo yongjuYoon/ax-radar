@@ -89,13 +89,13 @@ sources:
     type: feed
     url: https://news.hada.io/rss/news
 
-  # 제조와 LLM을 함께 다룬 최신 논문. 만든 환경에서는 접속을 확인하지 못했다.
+  # 제조와 LLM을 함께 다룬 최신 논문. 2026-12-11 첫 수집에서 응답을 확인했다.
   - name: arXiv 제조와 LLM
     type: feed
     url: https://export.arxiv.org/api/query?search_query=all:manufacturing+AND+all:%22large+language+model%22&sortBy=submittedDate&sortOrder=descending&max_results=20
     filter: false
 
-  # 자주 쓰는 도구의 정식 릴리스. 저장소가 있는 것만 확인했다.
+  # 자주 쓰는 도구의 정식 릴리스. 2026-12-11 첫 수집에서 여섯 저장소 모두 응답을 확인했다.
   - name: Claude Code 릴리스
     type: github_releases
     repo: anthropics/claude-code

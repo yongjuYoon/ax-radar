@@ -75,7 +75,9 @@ AGENTS.md  CLAUDE.md  README.md  pyproject.toml
 
 ## 소스 확인 상태
 
-2026-12-11에 공식 블로그 피드 15개의 접속과 형식, GitHub 검색 4개의 결과를 확인했다. arXiv 질의와 GitHub 릴리스 6개는 만든 환경에서 접속을 확인하지 못했다. 첫 수집으로 확인한다.
+2026-12-11 첫 실제 수집에서 소스 26개(피드 16개, GitHub 릴리스 6개, GitHub 검색 4개)가 모두 응답했다. 그 뒤의 상태는 `data/runs.jsonl`의 `failed`로 확인한다.
+
+Windows에서 `CERTIFICATE_VERIFY_FAILED`로 실패하는 소스가 있으면 그 주소를 브라우저로 한 번 열고 다시 돌린다. Windows는 루트 인증서를 처음 쓸 때 내려받는데 Python은 그 과정을 시작하지 못한다.
 
 ## 스킬을 에이전트에 연결하기
 
