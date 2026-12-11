@@ -12,11 +12,13 @@ TABLE_HEAD = ["| 이름 | 무엇인가 | 직군 | 근거 | 확인일 | 이슈 |"
 
 
 def md_cell(value: object) -> str:
-    text = str(value).replace("|", "\\|")
+    text = str(value).replace("|", "\\|").replace("<", "&lt;").replace("![", "!&#91;")
     return text.replace("\r\n", " ").replace("\n", " ").replace("\r", " ").strip()
 
 
 def md_link(text: str, url: str) -> str:
+    if ":" in url and not url.startswith(("http://", "https://")):
+        return md_cell(text)
     label = md_cell(text).replace("[", "\\[").replace("]", "\\]")
     target = url.replace(" ", "%20").replace("(", "%28").replace(")", "%29").replace("|", "%7C")
     return f"[{label}]({target})"

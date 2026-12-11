@@ -115,6 +115,8 @@ def main(argv=None, *, now=None, fetch=None) -> int:
         return args.run(args, ctx)
     except FileNotFoundError as error:
         print(f"오류: 파일을 찾을 수 없음: {error.filename}", file=sys.stderr)
+    except PermissionError as error:
+        print(f"오류: {error}", file=sys.stderr)
     except ValueError as error:
         for line in str(error).splitlines():
             print(f"오류: {line}", file=sys.stderr)

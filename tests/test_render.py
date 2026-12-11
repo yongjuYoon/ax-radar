@@ -143,3 +143,15 @@ def test_render_command_rejects_bad_file_and_writes_nothing(tmp_path, capsys):
     assert main(["--root", str(tmp_path), "render"], now=NOW) == 1
     assert capsys.readouterr().err.startswith("오류: 1번 (Alpha): verdict:")
     assert not (tmp_path / "RADAR.md").exists()
+
+
+def test_md_cell_defuses_tags_and_images():
+    assert md_cell("<img src=https://x.example/a.png>") == "&lt;img src=https://x.example/a.png>"
+    assert md_cell("![a](https://x.example/a.png)") == "!&#91;a](https://x.example/a.png)"
+
+
+def test_md_link_escapes_image_syntax_and_drops_unsafe_schemes():
+    assert md_link("![a]", "https://x.example") == "[!&#91;a\\]](https://x.example)"
+    assert md_link("이름", "javascript:alert(1)") == "이름"
+    assert md_link("a|b", "data:text/html,x") == "a\\|b"
+    assert md_link("카드", "cards/a.md") == "[카드](cards/a.md)"

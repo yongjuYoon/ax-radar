@@ -1,6 +1,7 @@
 """Load sources.yaml, fetch each source and turn entries into new items."""
 import gzip
 import html
+import io
 import json
 import os
 import re
@@ -22,6 +23,12 @@ SUMMARY_MAX = 300
 TITLE_MAX = 200
 RELEASES_PER_PAGE = 10
 SOURCE_TYPES = ("feed", "github_releases", "github_search")
+NETWORK_ENV = "AX_RADAR_ALLOW_NETWORK"
+NETWORK_OFF = "외부 접속이 꺼져 있음: 공개 구역에서만 AX_RADAR_ALLOW_NETWORK=1로 켠다"
+
+
+def network_allowed() -> bool:
+    return os.environ.get(NETWORK_ENV) == "1"
 
 
 @dataclass(frozen=True)
@@ -67,7 +74,7 @@ def _day(parsed) -> str | None:
 
 
 def parse_feed(content: bytes) -> list[dict]:
-    feed = feedparser.parse(content)
+    feed = feedparser.parse(io.BytesIO(content))
     if not feed.version:
         raise ValueError("피드 형식이 아님")
     entries = []
@@ -134,6 +141,8 @@ def _decode_body(body: bytes, content_encoding: str | None) -> bytes:
 
 
 def fetch_url(url: str, headers: dict[str, str] | None = None, timeout: float = 20.0) -> bytes:
+    if not network_allowed():
+        raise PermissionError(NETWORK_OFF)
     request = urllib.request.Request(url, headers={"User-Agent": "ax-radar/0.1", **(headers or {})})
     with urllib.request.build_opener(_SameHostRedirect).open(request, timeout=timeout) as response:
         return _decode_body(response.read(), response.headers.get("Content-Encoding"))
@@ -224,6 +233,8 @@ def _fetch_entries(source: Source, cutoff: date, fetch: Callable[[str, dict[str,
 
 def collect(config: Config, known_ids: set[str], now: datetime,
             fetch: Callable[[str, dict[str, str]], bytes] = fetch_url) -> CollectResult:
+    if fetch is fetch_url and not network_allowed():
+        raise PermissionError(NETWORK_OFF)
     cutoff = now.date() - timedelta(days=config.max_age_days)
     seen = set(known_ids)
     result = CollectResult(items=[], fetched=0, failed=[])

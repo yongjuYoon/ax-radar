@@ -68,3 +68,8 @@ def test_workflows_parse_with_expected_triggers():
     collect, collect_on = load("collect.yml")
     assert collect_on["schedule"] == [{"cron": "17 21 * * *"}] and "workflow_dispatch" in collect_on
     assert collect["permissions"] == {"contents": "write"}
+    with_switch = [step for step in collect["jobs"]["collect"]["steps"]
+                   if "AX_RADAR_ALLOW_NETWORK" in step.get("env", {})]
+    assert len(with_switch) == 1 and with_switch[0]["run"] == "ax-radar collect"
+    assert with_switch[0]["env"]["AX_RADAR_ALLOW_NETWORK"] == "1"
+    assert "AX_RADAR_ALLOW_NETWORK" not in (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")

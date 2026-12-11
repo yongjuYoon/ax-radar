@@ -23,6 +23,7 @@ jobs:
         run: ax-radar collect
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          AX_RADAR_ALLOW_NETWORK: "1"
       - name: Commit data
         run: |
           git config user.name "github-actions[bot]"
