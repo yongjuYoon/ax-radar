@@ -28,7 +28,7 @@ def test_skill_front_matter(name):
 def test_triage_skill_names_its_commands_and_values():
     text = (ROOT / "skills" / "radar-triage" / "SKILL.md").read_text(encoding="utf-8")
     for expected in ["ax-radar inbox", "ax-radar triage-apply", "ax-radar issue", "summary_ko", "installable",
-                     "도구", "스킬", "사례", "기능", "연구", "기구", "공정", "설비", "로봇", "SW", "공통"]:
+                     "도구", "스킬", "사례", "기능", "연구", "기구", "공정", "설비", "로봇", "SW", "공통", "스태프", "마케팅"]:
         assert expected in text
 
 

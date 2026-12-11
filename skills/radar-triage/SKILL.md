@@ -9,6 +9,16 @@ description: Use when the AX radar inbox has untriaged items that need Korean su
 
 수집한 항목에 한국어 요약, 종류, 직군, 관련도를 붙인다. 채택이나 시범 같은 판정은 하지 않는다. 판정은 사람이 한다.
 
+독자는 셋이다. SW 개발자, SW 개발자가 아닌 엔지니어, 스태프(인사, 회계, 전략, 구매 같은 지원 업무)와 마케팅이다. 같은 항목이라도 독자에 따라 쓸모가 다르므로, 누가 바로 쓸 수 있는지를 기준으로 직군과 관련도를 정한다.
+
+## 구역
+
+이 저장소는 두 구역에서 쓴다. 공개 구역은 공개 저장소를 개인 PC에서 쓰는 경우로 웹을 열 수 있다. 사내 구역은 조직 안에 복제해 쓰는 경우로 웹을 열 수 없다. 분류는 두 구역 모두에서 같은 방식으로 한다.
+
+- 받은 항목(`inbox.json`)과 `CONTEXT.md`만 보고 분류한다. 웹을 열지 않는다.
+- 사내 구역에서는 조직이 승인한 모델만 쓴다.
+- 사내 정보는 요약과 근거에 쓰지 않는다. 이 저장소는 공개 자료만 다루기 때문이다.
+
 ## 순서
 
 1. `CONTEXT.md`를 읽는다. 직군과 관심사의 기준이 여기 있다.
@@ -16,7 +26,7 @@ description: Use when the AX radar inbox has untriaged items that need Korean su
 3. 항목마다 기록을 만들어 `triage.json`에 JSON 배열로 쓴다.
 4. `ax-radar triage-apply triage.json`을 실행한다. 오류가 나오면 그 기록을 고쳐 파일 전체를 다시 적용한다. 하나라도 틀리면 전체가 거부된다.
 5. 받은 항목이 0건이 될 때까지 2~4를 되풀이한다.
-6. `ax-radar issue`를 실행하고 후보 수를 알린다.
+6. `ax-radar issue`를 실행하고 후보 수를 알린다. 화면(웹 페이지)은 따로 만들 필요가 없다. `ax-radar serve`가 요청마다 만든다. 파일이 필요한 사람이 있으면 `ax-radar site`를 실행해 `site/index.html`을 만든다.
 
 ## 기록 형식
 
@@ -25,11 +35,20 @@ description: Use when the AX radar inbox has untriaged items that need Korean su
 | `id` | inbox의 값 그대로 |
 | `summary_ko` | 한국어 한두 문장, 200자 이내 |
 | `kind` | 도구, 스킬, 사례, 기능, 연구 중 하나 |
-| `tags` | 기구, 공정, 설비, 로봇, SW, 공통 중 하나 이상 |
+| `tags` | 기구, 공정, 설비, 로봇, SW, 스태프, 마케팅, 공통 중 하나 이상 |
 | `relevance` | 0~5 정수 |
 | `reason` | 관련도의 근거, 200자 이내 |
 | `installable` | 설치하거나 실행하는 것이면 true |
 | `model` | 선택. 분류에 쓴 모델 이름 |
+
+## 직군 고르는 기준
+
+- `스태프`: 인사, 회계, 전략, 구매 같은 지원 업무에 바로 쓰이는 것.
+- `마케팅`: 시장 조사, 콘텐츠, 고객 자료에 쓰이는 것.
+- `공통`: 문서, 표, 발표 자료, 번역, 회의록처럼 누구나 쓰는 것.
+- 개발 도구에는 `스태프`나 `마케팅`을 붙이지 않는다.
+
+`reason`에는 "설치나 코딩 없이 쓸 수 있음" 또는 "설치와 개발 환경이 필요함" 중 하나를 적는다. 비개발 독자는 이것으로 써 볼 수 있는지 가른다.
 
 ## 관련도 기준
 
@@ -44,7 +63,7 @@ description: Use when the AX radar inbox has untriaged items that need Korean su
 
 ## 규칙
 
-- 제목과 요약만으로 판단한다. 관련도 4 이상으로 보이는데 정보가 모자랄 때만 원문을 연다. 토큰을 아낀다.
+- 제목과 요약만으로 판단한다. 토큰을 아낀다. 정보가 모자라면 관련도를 보수적으로 매기고 `reason`에 "정보 부족"이라고 적는다.
 - 과장 문구를 옮기지 않는다.
 - 자체 보고 수치는 "자체 보고"라고 적는다.
 - 별 수는 부풀릴 수 있다. 별 수만으로 관련도를 올리지 않는다. 새로 생긴 저장소는 `reason`에 "신생 저장소"라고 적는다.
@@ -88,5 +107,30 @@ inbox 항목 하나다.
   "relevance": 4,
   "reason": "외부 스킬을 들이기 전 검사 단계로 쓸 수 있으나 보안 검토가 필요하다.",
   "installable": true
+}
+```
+
+스태프 독자용 항목과 기록의 예다. 제목은 일반적인 사무 도구 글을 가정한 것이다.
+
+```json
+{
+  "id": "fedcba987654",
+  "source": "Example Blog",
+  "title": "Summarizing meeting notes into action items in a spreadsheet",
+  "url": "https://example.com/meeting-notes-to-actions",
+  "published": "2026-12-09",
+  "summary": "A how-to on turning meeting notes into an action item table."
+}
+```
+
+```json
+{
+  "id": "fedcba987654",
+  "summary_ko": "회의록을 실행 항목 표로 정리하는 방법을 소개한다.",
+  "kind": "사례",
+  "tags": ["스태프", "공통"],
+  "relevance": 3,
+  "reason": "설치나 코딩 없이 쓸 수 있음. 방향은 맞지만 우리 업무에 맞는 양식은 확인이 필요하다.",
+  "installable": false
 }
 ```

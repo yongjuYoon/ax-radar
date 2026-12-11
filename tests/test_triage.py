@@ -52,7 +52,7 @@ def test_validate_accepts_good_records():
     ({"id": "z" * 12}, "1번 (zzzzzzzzzzzz): id: 알 수 없는 id"),
     ({"kind": "뉴스"}, "1번 (aaaaaaaaaaaa): kind:"),
     ({"tags": []}, "1번 (aaaaaaaaaaaa): tags:"),
-    ({"tags": ["SW", "마케팅"]}, "1번 (aaaaaaaaaaaa): tags:"),
+    ({"tags": ["SW", "영업"]}, "1번 (aaaaaaaaaaaa): tags:"),
     ({"relevance": 6}, "1번 (aaaaaaaaaaaa): relevance:"),
     ({"relevance": True}, "1번 (aaaaaaaaaaaa): relevance:"),
     ({"relevance": 3.5}, "1번 (aaaaaaaaaaaa): relevance:"),

@@ -55,7 +55,7 @@ BAD_RADAR = """\
   url: ftp://example.com/b
   what: 둘째
   verdict: 보류
-  tags: [SW, 마케팅]
+  tags: [SW, 영업]
   checked: 12월 1일
   owner: me
 """
