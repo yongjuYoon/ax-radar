@@ -12,7 +12,7 @@
 
 ## 목표
 
-1. `collect`: 공개 소스(RSS/Atom 피드, GitHub 저장소 검색)에서 항목을 모아 새 항목만 저장한다. LLM을 쓰지 않는다.
+1. `collect`: 공개 소스(RSS/Atom 피드, GitHub 릴리스, GitHub 저장소 검색)에서 항목을 모아 새 항목만 저장한다. LLM을 쓰지 않는다.
 2. `inbox`: 아직 분류하지 않은 항목을 에이전트가 읽을 JSON으로 내준다.
 3. `triage-apply`: 에이전트가 만든 분류 결과를 검증해 저장한다.
 4. `issue`: 주차별 폴더에 카드 목록과 후보 표를 만든다.
@@ -83,7 +83,7 @@ AGENTS.md  CLAUDE.md  README.md  pyproject.toml
 
 ### 수집 규칙
 
-- 소스 종류는 `feed`(RSS/Atom, GitHub 릴리스·커밋 피드 포함)와 `github_search` 둘이다.
+- 소스 종류는 `feed`(RSS/Atom), `github_releases`(GitHub API로 받는 정식 릴리스. 프리릴리스와 초안은 건너뛴다), `github_search` 셋이다.
 - 소스 하나가 실패해도 나머지는 계속 모은다. 모든 소스가 실패했을 때만 종료 코드 1.
 - 게시일이 14일보다 오래된 항목은 버린다. 게시일이 없으면 받는다.
 - 키워드 거름: 소스에 `filter: false`가 없으면 제목+요약에 키워드가 하나라도 단어 첫머리에서 일치해야 한다.
