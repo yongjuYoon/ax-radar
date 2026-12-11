@@ -1,0 +1,2 @@
+{"ts": "2026-12-11T10:58:35Z", "cmd": "collect", "sources": 26, "failed": ["Google DeepMind", "arXiv 제조와 LLM"], "fetched": 409, "new": 180}
+{"ts": "2026-12-11T10:59:43Z", "cmd": "collect", "sources": 26, "failed": [], "fetched": 459, "new": 5}
