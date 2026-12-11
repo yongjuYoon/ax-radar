@@ -4,6 +4,7 @@ import json
 import os
 import sys
 from collections.abc import Callable
+import dataclasses
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -14,6 +15,7 @@ from ax_radar.collect import collect, fetch_url, load_sources
 from ax_radar.egress import check_egress
 from ax_radar.issue import iso_week, read_cards, render_issue, week_candidates
 from ax_radar.render import load_radar, render_radar
+from ax_radar.serve import make_server
 from ax_radar.site import load_issues, render_site
 from ax_radar.store import append_jsonl, read_jsonl, utc_stamp, write_text
 from ax_radar.triage import inbox, validate_triage
@@ -24,6 +26,7 @@ class Context:
     root: Path
     now: datetime
     fetch: Callable[[str, dict[str, str]], bytes]
+    clock: Callable[[], datetime] | None = None
 
 
 def _collect(args, ctx: Context) -> int:
@@ -105,6 +108,24 @@ def _site(args, ctx: Context) -> int:
     return 0
 
 
+def _serve(args, ctx: Context) -> int:
+    clock = ctx.clock or (lambda: ctx.now)
+    try:
+        server = make_server(args.host, args.port, lambda: build_site(dataclasses.replace(ctx, now=clock()))[0])
+    except OSError as error:
+        raise ValueError(f"서버를 열 수 없음: {args.host}:{args.port} ({str(error).splitlines()[0] if str(error) else ''})") from None
+    print(f"화면 제공: http://{args.host}:{server.server_address[1]}/ (멈추려면 Ctrl+C)", flush=True)
+    if args.host not in ("127.0.0.1", "localhost"):
+        print("이 컴퓨터에 닿을 수 있는 누구나 화면을 볼 수 있다", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
 def _egress_check(args, ctx: Context) -> int:
     git_path = ctx.root / ".git"
     config = None
@@ -144,9 +165,14 @@ def main(argv=None, *, now=None, fetch=None) -> int:
     issue_parser.add_argument("--top", type=int, default=10, help="후보 최대 건수 (기본: 10)")
     issue_parser.set_defaults(run=_issue)
     commands.add_parser("site", help="읽는 화면을 site/index.html로 만든다").set_defaults(run=_site)
+    serve_parser = commands.add_parser("serve", help="읽는 화면을 브라우저로 볼 수 있게 제공한다")
+    serve_parser.add_argument("--host", default="127.0.0.1", help="묶을 주소 (기본: 127.0.0.1)")
+    serve_parser.add_argument("--port", type=int, default=8000, help="포트 (기본: 8000)")
+    serve_parser.set_defaults(run=_serve)
     commands.add_parser("egress-check", help="밖으로 나가는 경로가 막혔는지 확인한다").set_defaults(run=_egress_check)
     args = parser.parse_args(argv)
-    ctx = Context(root=args.root, now=now or datetime.now().astimezone(), fetch=fetch or fetch_url)
+    clock = (lambda: now) if now else (lambda: datetime.now().astimezone())
+    ctx = Context(root=args.root, now=clock(), fetch=fetch or fetch_url, clock=clock)
     try:
         return args.run(args, ctx)
     except FileNotFoundError as error:
