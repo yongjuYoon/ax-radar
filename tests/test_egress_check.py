@@ -142,9 +142,39 @@ def test_command_git_is_file(tmp_path, capsys, clean_env):
 
 
 def test_command_no_git(tmp_path, capsys, clean_env):
+    if any((parent / ".git").exists() for parent in [tmp_path, *tmp_path.resolve().parents]):
+        pytest.skip("temp folder is inside a git repository, so this is not a no-repository case")
     code, lines = run(tmp_path, capsys)
     assert code == 0
     assert lines[-1] == "외부 전송 경로: 모두 막힘"
+
+
+def make_sub(tmp_path):
+    sub = tmp_path / "sub" / "deeper"
+    sub.mkdir(parents=True)
+    return sub
+
+
+def test_command_from_subfolder_open(tmp_path, capsys, clean_env):
+    write_config(tmp_path, OPEN)
+    code, lines = run(make_sub(tmp_path), capsys)
+    assert code == 1
+    assert "[열림] 원격 저장소 푸시: origin → github.com" in lines
+    assert lines[-1] == "외부 전송 경로: 열림 1개"
+
+
+def test_command_from_subfolder_sealed(tmp_path, capsys, clean_env):
+    write_config(tmp_path, SEALED)
+    code, lines = run(make_sub(tmp_path), capsys)
+    assert code == 0
+    assert "[막힘] 원격 저장소 푸시: 공개 호스트로 가는 푸시 주소 없음" in lines
+
+
+def test_command_from_subfolder_git_is_file(tmp_path, capsys, clean_env):
+    (tmp_path / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")
+    code, lines = run(make_sub(tmp_path), capsys)
+    assert code == 1
+    assert any("확인하지 못함" in line for line in lines)
 
 
 PUBLIC = "https://github.com/o/r.git"

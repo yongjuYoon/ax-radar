@@ -127,15 +127,23 @@ def _serve(args, ctx: Context) -> int:
     return 0
 
 
+def _find_git(start):
+    for folder in (start, *start.parents):
+        candidate = folder / ".git"
+        if candidate.exists():
+            return candidate
+    return None
+
+
 def _egress_check(args, ctx: Context) -> int:
-    git_path = ctx.root / ".git"
+    git_path = _find_git(ctx.root.resolve())
     config = None
-    if git_path.is_dir():
+    if git_path is not None and git_path.is_dir():
         try:
             config = (git_path / "config").read_text(encoding="utf-8-sig")
         except (OSError, UnicodeDecodeError):
             config = None
-    lines = check_egress(dict(os.environ), config, git_path.exists())
+    lines = check_egress(dict(os.environ), config, git_path is not None)
     for _, line in lines:
         print(line)
     print("확인하지 않은 것: 전역 git 설정, 자격 증명 도우미, 목록에 없는 호스트 (docs/egress.md)")
