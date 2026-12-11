@@ -24,7 +24,7 @@ def test_is_protected():
                  "docs/process/DEVELOPMENT.md", "docs/new.md"]:
         assert gate.is_protected(path), path
     for path in ["data/items.jsonl", "issues/2026-W50/README.md", "docs/superpowers/specs/x.md",
-                 "docs/superpowers/records/x.md", "RADAR.md", "radar.yaml", "sources.yaml", "CONTEXT.md", "README.md"]:
+                 "docs/superpowers/records/x.md", "docs/tool-log/README.md", "docs/tool-log/tools/x.md", "RADAR.md", "radar.yaml", "sources.yaml", "CONTEXT.md", "README.md"]:
         assert not gate.is_protected(path), path
 
 
@@ -249,6 +249,8 @@ def test_main_judges_only_branch_changes_when_base_moved(repo, capsys):
 
 def test_gate_imports_only_standard_modules():
     for path in python_files(ROOT / "tools"):
+        if path.name == "clone_setup.py":  # has its own import test in test_clone_setup.py
+            continue
         assert imports_of(path) <= {"collections.abc", "re", "subprocess", "sys"}, path
 
 
@@ -304,4 +306,4 @@ def test_existing_records_pass_the_gate():
 
 def test_claude_settings_keys():
     data = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
-    assert set(data) == {"extraKnownMarketplaces", "enabledPlugins"}
+    assert set(data) == {"extraKnownMarketplaces", "enabledPlugins", "hooks"}

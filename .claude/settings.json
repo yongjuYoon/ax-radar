@@ -9,5 +9,19 @@
   },
   "enabledPlugins": {
     "superpowers@claude-plugins-official": true
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh tools/session_start.sh",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
   }
 }

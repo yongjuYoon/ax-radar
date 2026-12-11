@@ -7,7 +7,7 @@ import subprocess
 import sys
 from collections.abc import Callable
 
-OPERATIONAL_DIRS = ("data/", "issues/", "docs/superpowers/")
+OPERATIONAL_DIRS = ("data/", "issues/", "docs/superpowers/", "docs/tool-log/")
 OPERATIONAL_FILES = ("RADAR.md", "radar.yaml", "sources.yaml", "CONTEXT.md", "README.md")
 RECORDS_DIR = "docs/superpowers/records/"
 LANES = ("feature", "fix")

@@ -71,7 +71,7 @@ Superpowers 플러그인은 github.com에 닿아야 설치된다. 닿지 않는 
 
 `python tools/process_gate.py <base> <head>`는 두 커밋 사이에 바뀐 파일을 본다. 통과하면 `절차 검사 통과`, 어기면 `절차 위반: ...` 줄을 내고 1로 끝난다. 기준 커밋이 아예 없을 때(빈 값이거나 0만 있을 때)만 `절차 검사 건너뜀: 기준 커밋이 없음`을 내고 0으로 끝난다. 기준 커밋이 있다고 주어졌는데 저장소에서 찾을 수 없으면 건너뛰지 않고 `절차 위반: 기준 커밋을 찾을 수 없음`을 내고 1로 끝난다. 강제 푸시 뒤에 이렇게 되면 사람이 직접 본다.
 
-- 운영 경로(`data/`, `issues/`, `docs/superpowers/`, `RADAR.md`, `radar.yaml`, `sources.yaml`, `CONTEXT.md`, `README.md`)만 바뀌면 기록이 없어도 통과한다. 그 밖의 경로는 모두 보호 경로다. `docs/` 아래에서는 `docs/superpowers/`만 운영 경로이고 `docs/process/DEVELOPMENT.md`, `docs/egress.md` 같은 나머지 문서는 보호 경로다. 목록에 없는 새 폴더도 보호 경로다.
+- 운영 경로(`data/`, `issues/`, `docs/superpowers/`, `docs/tool-log/`, `RADAR.md`, `radar.yaml`, `sources.yaml`, `CONTEXT.md`, `README.md`)만 바뀌면 기록이 없어도 통과한다. 그 밖의 경로는 모두 보호 경로다. `docs/` 아래에서는 `docs/superpowers/`와 `docs/tool-log/`만 운영 경로이고 `docs/process/DEVELOPMENT.md`, `docs/egress.md` 같은 나머지 문서는 보호 경로다. 목록에 없는 새 폴더도 보호 경로다.
 - 보호 경로가 바뀌면 같은 범위에서 개발 기록(`docs/superpowers/records/*.md`, `TEMPLATE.md` 제외)이 하나 이상 새로 더해져야 한다. 오래된 기록을 고치는 것은 치지 않으므로 보호 경로를 바꿔 푸시할 때마다 기록 파일을 새로 만든다. 지운 파일도 기록으로 치지 않는다. 고친 기록의 머리말은 아래 규칙대로 검사한다.
 - 기록의 머리말은 맞아야 한다. `lane`은 `feature`나 `fix`, `review`와 `tests`는 비어 있지 않은 글이다. `feature`면 `spec`과 `plan`이 있고 그 파일이 실제로 있어야 한다.
 - `ax_radar/`나 `tools/`의 `.py`가 바뀌면 `tests/`에 더하거나 고친 파일이 있어야 한다.
