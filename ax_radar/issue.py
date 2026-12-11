@@ -5,12 +5,11 @@ from pathlib import Path
 
 import yaml
 
-from ax_radar.render import md_cell, md_link
+from ax_radar.render import INSTALL, md_cell, md_link
+from ax_radar.rubric import check_criteria, decide
 
 MIN_RELEVANCE = 3
 CARD_HEAD = ["| 카드 | 한 줄 | 직군 | 판정 |", "| --- | --- | --- | --- |"]
-CANDIDATE_HEAD = ["| 관련도 | 제목 | 종류 | 직군 | 요약 | 근거 | 설치형 | id |",
-                  "| --- | --- | --- | --- | --- | --- | --- | --- |"]
 
 
 def iso_week(day: date) -> str:
@@ -26,6 +25,16 @@ def week_range(week: str) -> tuple[date, date]:
     except ValueError:
         raise ValueError(f"주차 형식이 잘못됨: {week} (예: 2026-W50)") from None
     return monday, monday + timedelta(days=6)
+
+
+def week_label(week: str) -> str:
+    week_range(week)
+    return f"{week[:4]}년 {int(week[6:])}주차"
+
+
+def week_span(week: str) -> str:
+    first, last = week_range(week)
+    return f"{first.month}.{first.day} ~ {last.month}.{last.day}"
 
 
 def week_candidates(items: list[dict], triage: list[dict], week: str, top: int) -> list[dict]:
@@ -60,6 +69,15 @@ def split_card(path: Path) -> tuple[dict, str]:
     if (not isinstance(title, str) or not title.strip() or not isinstance(tags, list)
             or not all(isinstance(tag, str) for tag in tags)):
         raise ValueError(f"{path.name}: 머리말을 읽을 수 없음")
+    if "verdict" in front or "status" in front:
+        raise ValueError(f"{path.name}: verdict와 status는 쓰지 않음 (판정은 criteria에서 계산한다)")
+    problems = check_criteria(front.get("criteria"))
+    if problems:
+        raise ValueError(f"{path.name}: 판정 기준 답이 잘못됨: " + "; ".join(problems))
+    if not isinstance(front.get("reason"), str) or not front["reason"].strip():
+        raise ValueError(f"{path.name}: reason이 비어 있음")
+    if front.get("install") is not None and front["install"] not in INSTALL:
+        raise ValueError(f"{path.name}: install은 {', '.join(INSTALL)} 중 하나여야 함")
     if CARD_BAN.search(text):
         raise ValueError(f"{path.name}: 카드에 그림이나 HTML을 넣을 수 없음")
     return front, "\n".join(lines[end + 1:]).strip()
@@ -67,10 +85,12 @@ def split_card(path: Path) -> tuple[dict, str]:
 
 def _read_card(path: Path) -> dict:
     front, body = split_card(path)
+    verdict, rule, rule_text = decide(front["criteria"])
     return {"file": path.name, "title": front["title"].strip(), "one_liner": str(front.get("one_liner") or ""),
-            "tags": front.get("tags", []), "verdict": str(front.get("verdict") or ""),
-            "status": str(front.get("status") or "잠정"), "url": str(front.get("url") or ""),
-            "scan": str(front.get("scan") or ""), "checked": str(front.get("checked") or ""), "body": body}
+            "tags": front.get("tags", []), "url": str(front.get("url") or ""), "scan": str(front.get("scan") or ""),
+            "checked": str(front.get("checked") or ""), "body": body, "install": front.get("install") or "",
+            "time": str(front.get("time") or ""), "criteria": dict(front["criteria"]),
+            "reason": front["reason"].strip(), "verdict": verdict, "rule": rule, "rule_text": rule_text}
 
 
 def read_cards(cards_dir: Path) -> list[dict]:
@@ -79,32 +99,29 @@ def read_cards(cards_dir: Path) -> list[dict]:
     return [_read_card(path) for path in sorted(cards_dir.glob("*.md"))]
 
 
-def _verdict_cell(card: dict) -> str:
-    if not card["verdict"]:
-        return "미정"
-    return card["verdict"] if card["status"] == "확정" else f"{card['verdict']} (잠정)"
+def _candidate_block(number: int, c: dict) -> list[str]:
+    facts = ", ".join([str(c["relevance"]), c["kind"], *c["tags"], "설치 필요" if c["installable"] else "설치 없이 사용"])
+    return [f"### {number}. {md_link(c['title'], c['url'])}", "", f"- 관련도 {facts}",
+            f"- 요약: {md_cell(c['summary_ko'])}", f"- 우리와의 관련: {md_cell(c['reason'])}", f"- id: `{c['id']}`"]
 
 
 def render_issue(week: str, candidates: list[dict], cards: list[dict]) -> str:
     first, last = week_range(week)
-    lines = [f"# AX 레이더 {week}", "", f"기간: {first.isoformat()} ~ {last.isoformat()}", "", "## 이번 주 카드", ""]
+    lines = [f"# AX 레이더 주간 브리핑: {week_label(week)}", "", f"기간: {first.isoformat()} ~ {last.isoformat()}", "",
+             "## 이번 주 카드", ""]
     if cards:
         lines += CARD_HEAD
         for card in cards:
             cells = [md_link(card["title"], "cards/" + card["file"]), md_cell(card["one_liner"]),
-                     md_cell(", ".join(card["tags"])), md_cell(_verdict_cell(card))]
+                     md_cell(", ".join(card["tags"])), md_cell(card["verdict"])]
             lines.append("| " + " | ".join(cells) + " |")
     else:
         lines.append("아직 카드가 없다.")
     lines += ["", "## 후보", "",
               "그 주에 분류한 항목 가운데 관련도 3 이상을 높은 순으로 보여 준다. 여기서 3~5건을 골라 카드를 쓴다.", ""]
     if candidates:
-        lines += CANDIDATE_HEAD
-        for c in candidates:
-            cells = [str(c["relevance"]), md_link(c["title"], c["url"]), md_cell(c["kind"]),
-                     md_cell(", ".join(c["tags"])), md_cell(c["summary_ko"]), md_cell(c["reason"]),
-                     "예" if c["installable"] else "아니오", f"`{c['id']}`"]
-            lines.append("| " + " | ".join(cells) + " |")
+        for number, c in enumerate(candidates, start=1):
+            lines += [*([""] if number > 1 else []), *_candidate_block(number, c)]
     else:
         lines.append("관련도 3 이상인 항목이 없다.")
     return "\n".join(lines) + "\n"

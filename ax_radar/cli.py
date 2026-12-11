@@ -5,19 +5,33 @@ import os
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 import yaml
 
 from ax_radar.collect import collect, fetch_url, load_sources
 from ax_radar.egress import check_egress
-from ax_radar.issue import iso_week, read_cards, render_issue, week_candidates
-from ax_radar.render import load_radar, render_radar
+from ax_radar.issue import iso_week, read_cards, render_issue, week_candidates, week_range
+from ax_radar.render import check_entries, load_radar, render_radar
+from ax_radar.rubric import CRITERIA_IDS
 from ax_radar.serve import make_server
 from ax_radar.site import load_issues, render_site
 from ax_radar.store import append_jsonl, read_jsonl, utc_stamp, write_text
 from ax_radar.triage import inbox, validate_triage
+
+
+RADAR_HEADER = """\
+# AX 레이더 판정 목록
+#
+# `ax-radar judge`가 쓰는 파일이다. 고친 뒤 `ax-radar render`로 RADAR.md를 다시 만든다.
+# criteria: 여섯 질문의 답(예 | 아니오 | 모름). 질문과 규칙은 ax_radar/rubric.py에 있다.
+# verdict:  criteria에서 계산된 값(채택 | 시범 | 연구 | 참고 | 보류).
+# judged_by: AI | 사람. 사람이 판정을 바꾸면 사람으로 적는다. 그 항목은 judge가 덮어쓰지 않는다.
+# tags:    기구 | 공정 | 설비 | 로봇 | SW | 스태프 | 마케팅 | 공통
+# checked: 내용을 마지막으로 확인한 날. 180일이 지나면 "확인한 지 오래됨"이 붙는다.
+# week:    들어온 주차(예: 2026-W50). 없으면 초기 목록이다.
+"""
 
 
 @dataclass
@@ -47,7 +61,7 @@ def _collect(args, ctx: Context) -> int:
 def _render(args, ctx: Context) -> int:
     entries = load_radar(ctx.root / "radar.yaml")
     write_text(ctx.root / "RADAR.md", render_radar(entries, ctx.now.date()))
-    print(f"판정표 생성: RADAR.md ({len(entries)}건)")
+    print(f"판정 목록 생성: RADAR.md ({len(entries)}건)")
     return 0
 
 
@@ -89,7 +103,71 @@ def _issue(args, ctx: Context) -> int:
                                  read_jsonl(ctx.root / "data" / "triage.jsonl"), week, args.top)
     cards = read_cards(ctx.root / "issues" / week / "cards")
     write_text(ctx.root / "issues" / week / "README.md", render_issue(week, candidates, cards))
-    print(f"이슈 생성: issues/{week}/README.md (후보 {len(candidates)}건, 카드 {len(cards)}건)")
+    print(f"주간 브리핑 생성: issues/{week}/README.md (후보 {len(candidates)}건, 카드 {len(cards)}건)")
+    return 0
+
+
+def _checked_value(text: str) -> object:
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        return text  # check_entries reports it
+
+
+def _entry_from_card(card: dict, week: str | None) -> dict:
+    entry = {"name": card["title"], "url": card["url"], "what": card["one_liner"], "tags": card["tags"]}
+    if card["install"]:
+        entry["install"] = card["install"]
+    entry |= {"criteria": {key: card["criteria"][key] for key in CRITERIA_IDS}, "verdict": card["verdict"],
+              "reason": card["reason"], "judged_by": "AI", "checked": _checked_value(card["checked"])}
+    if week is not None:
+        entry["week"] = week
+    return entry
+
+
+def _judge(args, ctx: Context) -> int:
+    week = args.week or iso_week(ctx.now.date())
+    week_range(week)
+    cards = read_cards(ctx.root / "issues" / week / "cards")
+    if not cards:
+        raise ValueError(f"카드가 없음: issues/{week}/cards")
+    radar_path = ctx.root / "radar.yaml"
+    data = yaml.safe_load(radar_path.read_text(encoding="utf-8"))
+    if not isinstance(data, list):
+        raise ValueError("radar.yaml: 최상위는 목록이어야 함")
+    data = [dict(raw) if isinstance(raw, dict) else raw for raw in data]
+    position = {str(raw.get("name", "")).strip().casefold(): index
+                for index, raw in enumerate(data) if isinstance(raw, dict)}
+    lines: list[str] = []
+    applied = kept = 0
+    for card in cards:
+        index = position.get(card["title"].casefold())
+        previous = data[index] if index is not None else None
+        if previous is not None and previous.get("judged_by") == "사람":
+            lines.append(f"사람 판정 유지: {previous['name']}")
+            kept += 1
+            continue
+        entry = _entry_from_card(card, week if previous is None else previous.get("week"))
+        if previous is None:
+            position[card["title"].casefold()] = len(data)
+            data.append(entry)
+        else:
+            entry["name"] = previous["name"]
+            data[index] = entry
+        lines.append(f"판정: {card['title']}: {card['verdict']} (규칙 {card['rule']}: {card['rule_text']})")
+        if previous is not None and previous.get("verdict") != card["verdict"]:
+            lines.append(f"  바뀜: {previous.get('verdict')} → {card['verdict']}")
+        applied += 1
+    _, problems = check_entries(data)
+    if problems:
+        raise ValueError("\n".join(problems))
+    body = yaml.safe_dump(data, allow_unicode=True, sort_keys=False, width=1000)
+    write_text(radar_path, RADAR_HEADER + "\n" + body)
+    append_jsonl(ctx.root / "data" / "runs.jsonl", [{
+        "ts": utc_stamp(ctx.now), "cmd": "judge", "week": week, "applied": applied, "kept": kept}])
+    for line in lines:
+        print(line)
+    print(f"판정 저장: radar.yaml (반영 {applied}건, 사람 판정 유지 {kept}건)")
     return 0
 
 
@@ -103,7 +181,7 @@ def build_site(ctx: Context) -> tuple[str, int, int]:
 def _site(args, ctx: Context) -> int:
     page, verdicts, issues = build_site(ctx)
     write_text(ctx.root / "site" / "index.html", page)
-    print(f"화면 생성: site/index.html (판정 {verdicts}건, 호 {issues}개)")
+    print(f"화면 생성: site/index.html (판정 {verdicts}건, 주간 브리핑 {issues}개)")
     return 0
 
 
@@ -157,7 +235,7 @@ def main(argv=None, *, now=None, fetch=None) -> int:
         reconfigure = getattr(stream, "reconfigure", None)
         if reconfigure:
             reconfigure(encoding="utf-8")
-    parser = argparse.ArgumentParser(prog="ax-radar", description="공개 소스의 AI 도구와 사례를 모아 주간 카드와 판정표로 만든다.")
+    parser = argparse.ArgumentParser(prog="ax-radar", description="공개 소스의 AI 도구와 사례를 모아 주간 카드와 판정 목록으로 만든다.")
     parser.add_argument("--root", type=Path, default=Path("."), help="저장소 루트 (기본: 현재 폴더)")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("collect", help="소스에서 새 항목을 모은다").set_defaults(run=_collect)
@@ -169,10 +247,13 @@ def main(argv=None, *, now=None, fetch=None) -> int:
     apply_parser = commands.add_parser("triage-apply", help="분류 JSON을 검증하고 저장한다")
     apply_parser.add_argument("file", help="분류 JSON 파일")
     apply_parser.set_defaults(run=_triage_apply)
-    issue_parser = commands.add_parser("issue", help="주간 이슈 README를 만든다")
+    issue_parser = commands.add_parser("issue", help="주간 브리핑 README를 만든다")
     issue_parser.add_argument("--week", help="YYYY-Www (기본: 이번 주)")
     issue_parser.add_argument("--top", type=int, default=10, help="후보 최대 건수 (기본: 10)")
     issue_parser.set_defaults(run=_issue)
+    judge_parser = commands.add_parser("judge", help="그 주의 카드를 판정해 radar.yaml에 반영한다")
+    judge_parser.add_argument("--week", help="YYYY-Www (기본: 이번 주)")
+    judge_parser.set_defaults(run=_judge)
     commands.add_parser("site", help="읽는 화면을 site/index.html로 만든다").set_defaults(run=_site)
     serve_parser = commands.add_parser("serve", help="읽는 화면을 브라우저로 볼 수 있게 제공한다")
     serve_parser.add_argument("--host", default="127.0.0.1", help="묶을 주소 (기본: 127.0.0.1)")

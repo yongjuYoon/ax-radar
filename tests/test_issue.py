@@ -1,9 +1,12 @@
+import re
 from datetime import date
 
 import pytest
+import yaml
 
 from ax_radar.cli import main
-from ax_radar.issue import iso_week, read_cards, render_issue, split_card, week_candidates, week_range
+from ax_radar.issue import (iso_week, read_cards, render_issue, split_card, week_candidates, week_label, week_range,
+                            week_span)
 from ax_radar.store import append_jsonl
 from helpers import NOW, ROOT
 
@@ -27,23 +30,36 @@ TRIAGE = [
     triage("d", 5, "2026-12-06"),  # previous week
     triage("e", 2, "2026-12-11"),  # below MIN_RELEVANCE
 ]
-CARD = """\
----
-title: {title}
-url: https://example.com/tool
-one_liner: 문서를 지식 그래프로 만든다
-tags: [설비, SW]
-verdict: 시범
-status: 잠정
----
-
-## 무엇인가
-
-본문
-"""
-ISSUE_HEAD = ["# AX 레이더 2026-W50", "", "기간: 2026-12-07 ~ 2026-12-13", "", "## 이번 주 카드", ""]
+ANSWERS = {"usable": "예", "fit": "예", "data": "예", "source": "예", "clean": "예", "proof": "모름"}
+BODY = "## 무엇인가\n\n본문\n"
+ISSUE_HEAD = ["# AX 레이더 주간 브리핑: 2026년 50주차", "", "기간: 2026-12-07 ~ 2026-12-13", "", "## 이번 주 카드", ""]
 CANDIDATE_INTRO = ["", "## 후보", "",
                    "그 주에 분류한 항목 가운데 관련도 3 이상을 높은 순으로 보여 준다. 여기서 3~5건을 골라 카드를 쓴다.", ""]
+
+
+def card_text(body=BODY, **front):
+    """A valid card; a front matter value of None leaves that key out."""
+    values = {"title": "예시", "url": "https://example.com/tool", "one_liner": "문서를 지식 그래프로 만든다",
+              "tags": ["설비", "SW"], "install": "필요", "time": "10분", "criteria": dict(ANSWERS),
+              "reason": "쓸 조건은 갖췄지만 써 본 결과가 없다.", "scan": "미검사", "checked": "2026-12-11"}
+    values.update(front)
+    head = yaml.safe_dump({k: v for k, v in values.items() if v is not None}, allow_unicode=True, sort_keys=False)
+    return f"---\n{head}---\n\n{body}"
+
+
+def read_one(tmp_path, text, name="example.md"):
+    (tmp_path / name).write_text(text, encoding="utf-8")
+    return read_cards(tmp_path)[0]
+
+
+def candidate(**changes):
+    return {**item("b", "Beta [new]", None), **triage("b", 4, "2026-12-07"), "summary_ko": "요약 | 하나",
+            "installable": True, **changes}
+
+
+def card(**changes):
+    return {"file": "graphify.md", "title": "Graphify", "one_liner": "문서를 지식 그래프로 만든다",
+            "tags": ["설비", "SW"], "verdict": "시범", **changes}
 
 
 def letters(candidates):
@@ -61,10 +77,17 @@ def test_iso_week_and_range():
     assert week_range("2026-W50") == (date(2026, 12, 7), date(2026, 12, 13))
 
 
+def test_week_label_and_span():
+    assert week_label("2026-W50") == "2026년 50주차" and week_span("2026-W50") == "12.7 ~ 12.13"
+    assert week_span("2026-W01") == "12.29 ~ 1.4"
+
+
 @pytest.mark.parametrize("week", ["2026-50", "2026-W54", "W50"])
 def test_week_range_rejects_bad_weeks(week):
     with pytest.raises(ValueError, match="주차 형식이 잘못됨"):
         week_range(week)
+    with pytest.raises(ValueError, match="주차 형식이 잘못됨"):
+        week_span(week)
 
 
 def test_week_candidates_filters_sorts_and_limits():
@@ -79,17 +102,45 @@ def test_week_candidates_ignores_triage_without_item():
     assert week_candidates([], TRIAGE, "2026-W50", 10) == []
 
 
-def test_read_cards_sorted_with_defaults(tmp_path):
-    (tmp_path / "b-tool.md").write_text(CARD.format(title="B tool"), encoding="utf-8")
-    (tmp_path / "a-tool.md").write_text("---\ntitle: A tool\n---\n", encoding="utf-8")
+def test_read_cards_sorted_and_complete(tmp_path):
+    (tmp_path / "b-tool.md").write_text(card_text(title="B tool"), encoding="utf-8")
+    (tmp_path / "a-tool.md").write_text(card_text(title="A tool", install=None, time=None), encoding="utf-8")
     (tmp_path / "notes.txt").write_text("not a card", encoding="utf-8")
-    assert read_cards(tmp_path) == [
-        {"file": "a-tool.md", "title": "A tool", "one_liner": "", "tags": [], "verdict": "", "status": "잠정",
-         "url": "", "scan": "", "checked": "", "body": ""},
-        {"file": "b-tool.md", "title": "B tool", "one_liner": "문서를 지식 그래프로 만든다",
-         "tags": ["설비", "SW"], "verdict": "시범", "status": "잠정",
-         "url": "https://example.com/tool", "scan": "", "checked": "", "body": "## 무엇인가\n\n본문"},
-    ]
+    first, second = read_cards(tmp_path)
+    assert (first["file"], first["title"], first["install"], first["time"]) == ("a-tool.md", "A tool", "", "")
+    assert second == {
+        "file": "b-tool.md", "title": "B tool", "one_liner": "문서를 지식 그래프로 만든다", "tags": ["설비", "SW"],
+        "url": "https://example.com/tool", "scan": "미검사", "checked": "2026-12-11", "body": "## 무엇인가\n\n본문",
+        "install": "필요", "time": "10분", "criteria": ANSWERS, "reason": "쓸 조건은 갖췄지만 써 본 결과가 없다.",
+        "verdict": "시범", "rule": 9, "rule_text": "쓸 조건을 갖췄다. 작게 써 보고 결과를 기록한다"}
+
+
+def test_card_verdict_is_computed(tmp_path):
+    card = read_one(tmp_path, card_text())
+    assert (card["verdict"], card["rule"], "status" in card) == ("시범", 9, False)
+
+
+@pytest.mark.parametrize("front, message", [
+    ({"criteria": None}, "example.md: 판정 기준 답이 잘못됨: criteria가 없음"),
+    ({"criteria": {"usable": "예"}}, "example.md: 판정 기준 답이 잘못됨: 빠진 질문"),
+    ({"reason": ""}, "example.md: reason이 비어 있음"),
+    ({"install": "예"}, "example.md: install은 필요, 불필요 중 하나여야 함"),
+    ({"verdict": "시범"}, "example.md: verdict와 status는 쓰지 않음 (판정은 criteria에서 계산한다)"),
+    ({"status": "잠정"}, "example.md: verdict와 status는 쓰지 않음 (판정은 criteria에서 계산한다)"),
+])
+def test_card_problems(tmp_path, front, message):
+    with pytest.raises(ValueError, match=re.escape(message)):
+        read_one(tmp_path, card_text(**front))
+
+
+def test_card_reports_leftover_verdict_before_other_problems(tmp_path):
+    text = card_text(verdict="시범", criteria=None, reason="")
+    with pytest.raises(ValueError, match="verdict와 status는 쓰지 않음"):
+        read_one(tmp_path, text)
+
+
+def test_card_time_is_read_as_text(tmp_path):
+    assert read_one(tmp_path, card_text(time=10))["time"] == "10"
 
 
 def test_read_cards_missing_dir_is_empty(tmp_path):
@@ -106,25 +157,33 @@ def test_read_cards_names_the_broken_file(tmp_path, text):
 
 
 def test_render_issue_with_cards_and_candidates():
-    cards = [
-        {"file": "graphify.md", "title": "Graphify", "one_liner": "문서를 지식 그래프로 만든다",
-         "tags": ["설비", "SW"], "verdict": "시범", "status": "잠정"},
-        {"file": "kev.md", "title": "Kev", "one_liner": "", "tags": [], "verdict": "", "status": "확정"},
-    ]
-    candidate = {**item("b", "Beta [new]", None), **triage("b", 5, "2026-12-07"),
-                 "summary_ko": "요약 | 하나", "installable": True}
+    cards = [card(), card(file="kev.md", title="Kev", one_liner="", tags=[], verdict="연구")]
     expected = "\n".join([
         *ISSUE_HEAD,
         "| 카드 | 한 줄 | 직군 | 판정 |",
         "| --- | --- | --- | --- |",
-        "| [Graphify](cards/graphify.md) | 문서를 지식 그래프로 만든다 | 설비, SW | 시범 (잠정) |",
-        "| [Kev](cards/kev.md) |  |  | 미정 |",
+        "| [Graphify](cards/graphify.md) | 문서를 지식 그래프로 만든다 | 설비, SW | 시범 |",
+        "| [Kev](cards/kev.md) |  |  | 연구 |",
         *CANDIDATE_INTRO,
-        "| 관련도 | 제목 | 종류 | 직군 | 요약 | 근거 | 설치형 | id |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- |",
-        "| 5 | [Beta \\[new\\]](https://example.com/b) | 도구 | 공통 | 요약 \\| 하나 | 근거 | 예 | `bbbbbbbbbbbb` |",
+        "### 1. [Beta \\[new\\]](https://example.com/b)",
+        "",
+        "- 관련도 4, 도구, 공통, 설치 필요",
+        "- 요약: 요약 \\| 하나",
+        "- 우리와의 관련: 근거",
+        "- id: `bbbbbbbbbbbb`",
     ]) + "\n"
-    assert render_issue("2026-W50", [candidate], cards) == expected
+    assert render_issue("2026-W50", [candidate()], cards) == expected
+
+
+def test_issue_readme_new_shape():
+    text = render_issue("2026-W50", [candidate(installable=True), candidate(title="둘", installable=False)], [card()])
+    assert text.startswith("# AX 레이더 주간 브리핑: 2026년 50주차\n")
+    assert "기간: 2026-12-07 ~ 2026-12-13" in text
+    assert "| 카드 | 한 줄 | 직군 | 판정 |" in text and "| 시범 |" in text and "잠정" not in text
+    assert "### 1. [" in text and "### 2. [둘](" in text
+    assert "- 관련도 4, 도구, 공통, 설치 필요" in text and "설치 없이 사용" in text
+    assert "- 요약: " in text and "- 우리와의 관련: " in text and "- id: `" in text
+    assert "| 관련도 |" not in text
 
 
 def test_render_issue_empty():
@@ -136,9 +195,9 @@ def test_issue_command_writes_readme_and_is_repeatable(tmp_path, capsys):
     seed(tmp_path)
     cards = tmp_path / "issues" / "2026-W50" / "cards"
     cards.mkdir(parents=True)
-    (cards / "b-tool.md").write_text(CARD.format(title="B tool"), encoding="utf-8")
+    (cards / "b-tool.md").write_text(card_text(title="B tool"), encoding="utf-8")
     assert main(["--root", str(tmp_path), "issue"], now=NOW) == 0
-    assert capsys.readouterr().out == "이슈 생성: issues/2026-W50/README.md (후보 3건, 카드 1건)\n"
+    assert capsys.readouterr().out == "주간 브리핑 생성: issues/2026-W50/README.md (후보 3건, 카드 1건)\n"
     readme = tmp_path / "issues" / "2026-W50" / "README.md"
     first = readme.read_text(encoding="utf-8")
     assert first == render_issue("2026-W50", week_candidates(ITEMS, TRIAGE, "2026-W50", 10), read_cards(cards))
@@ -149,7 +208,7 @@ def test_issue_command_writes_readme_and_is_repeatable(tmp_path, capsys):
 def test_issue_command_takes_week_and_top(tmp_path, capsys):
     seed(tmp_path)
     assert main(["--root", str(tmp_path), "issue", "--week", "2026-W49", "--top", "1"], now=NOW) == 0
-    assert capsys.readouterr().out == "이슈 생성: issues/2026-W49/README.md (후보 1건, 카드 0건)\n"
+    assert capsys.readouterr().out == "주간 브리핑 생성: issues/2026-W49/README.md (후보 1건, 카드 0건)\n"
 
 
 def test_issue_command_rejects_bad_week(tmp_path, capsys):
@@ -169,7 +228,7 @@ def test_read_cards_adds_url_scan_checked_body(tmp_path):
     cards.mkdir()
     (cards / "t.md").write_text((ROOT / "skills" / "radar-card" / "card-template.md").read_text(encoding="utf-8"),
                                 encoding="utf-8")
-    (cards / "u.md").write_text(CARD.format(title="없음"), encoding="utf-8")
+    (cards / "u.md").write_text(card_text(title="없음", scan=None, checked=None), encoding="utf-8")
     template, bare = read_cards(cards)
     assert bare["title"] == "없음" and (bare["url"], bare["scan"], bare["checked"]) == ("https://example.com/tool", "", "")
     assert (template["url"], template["scan"], template["checked"]) == ("https://example.com", "미검사", "2026-01-01")
@@ -179,7 +238,7 @@ def test_read_cards_adds_url_scan_checked_body(tmp_path):
 @pytest.mark.parametrize("bad", ["![그림](https://x.example/a.png)", "<img src=x>", "<IFRAME src=x>", "< script>"])
 def test_card_rejects_images_and_html(tmp_path, bad):
     path = tmp_path / "bad.md"
-    path.write_text(CARD.format(title="t") + f"\n{bad}\n", encoding="utf-8")
+    path.write_text(card_text(body=BODY + f"\n{bad}\n"), encoding="utf-8")
     with pytest.raises(ValueError, match="bad.md: 카드에 그림이나 HTML을 넣을 수 없음"):
         split_card(path)
 
@@ -187,13 +246,13 @@ def test_card_rejects_images_and_html(tmp_path, bad):
 @pytest.mark.parametrize("fine", ["a < b", "x<y", "<표>"])
 def test_card_allows_plain_angle_brackets(tmp_path, fine):
     path = tmp_path / "ok.md"
-    path.write_text(CARD.format(title="t") + f"\n{fine}\n", encoding="utf-8")
+    path.write_text(card_text(body=BODY + f"\n{fine}\n"), encoding="utf-8")
     assert fine in split_card(path)[1]
 
 
 def test_card_rejects_html_in_front_matter(tmp_path):
     path = tmp_path / "bad.md"
-    path.write_text(CARD.format(title="<img src=x>"), encoding="utf-8")
+    path.write_text(card_text(title="<img src=x>"), encoding="utf-8")
     with pytest.raises(ValueError, match="bad.md: 카드에 그림이나 HTML을 넣을 수 없음"):
         split_card(path)
 

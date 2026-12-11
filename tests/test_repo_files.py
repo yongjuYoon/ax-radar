@@ -8,7 +8,7 @@ from helpers import ROOT
 
 SKILLS = ["radar-triage", "radar-card"]
 COMMANDS = ["ax-radar collect", "ax-radar inbox", "ax-radar triage-apply", "ax-radar issue", "ax-radar render",
-            "ax-radar egress-check", "ax-radar site", "ax-radar serve"]
+            "ax-radar egress-check", "ax-radar site", "ax-radar serve", "ax-radar judge"]
 
 
 def front_matter(path):
@@ -33,20 +33,25 @@ def test_triage_skill_names_its_commands_and_values():
         assert expected in text
 
 
-def test_card_skill_names_template_scan_and_status():
+def test_card_skill_names_template_and_scan():
     text = (ROOT / "skills" / "radar-card" / "SKILL.md").read_text(encoding="utf-8")
-    for expected in ["card-template.md", "skillspector scan", "--no-llm", "미검사", "잠정", "ax-radar issue", "radar.yaml"]:
+    for expected in ["card-template.md", "skillspector scan", "--no-llm", "미검사", "ax-radar issue", "radar.yaml"]:
         assert expected in text
 
 
 def test_card_template_is_a_readable_card(tmp_path):
     template = ROOT / "skills" / "radar-card" / "card-template.md"
     shutil.copy(template, tmp_path / "example.md")
-    assert read_cards(tmp_path)[0]["status"] == "잠정"
+    assert read_cards(tmp_path)[0]["verdict"] == "연구"
     text = template.read_text(encoding="utf-8")
     positions = [text.index(heading) for heading in
                  ["## 무엇인가", "## 우리 일의 어디에", "## 써 보려면", "## 판정과 근거", "## 주의", "## 출처"]]
     assert positions == sorted(positions)
+
+
+def test_repo_cards_are_all_readable():
+    cards = read_cards(ROOT / "issues" / "2026-W50" / "cards")
+    assert cards and {card["verdict"] for card in cards} <= {"보류", "연구"}
 
 
 def test_docs_cover_every_command_and_both_skills():

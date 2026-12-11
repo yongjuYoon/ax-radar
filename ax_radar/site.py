@@ -132,14 +132,8 @@ def _radar_section(entries: list[dict], today: date) -> list[str]:
     return lines + ["</section>"]
 
 
-def _verdict_text(card: dict) -> str:
-    if not card["verdict"]:
-        return "미정"
-    return card["verdict"] if card["status"] == "확정" else f"{card['verdict']} (잠정)"
-
-
 def _card(card: dict) -> list[str]:
-    summary = " · ".join(_e(part) for part in (card["title"], card["one_liner"], _verdict_text(card)) if part)
+    summary = " · ".join(_e(part) for part in (card["title"], card["one_liner"], card["verdict"]) if part)
     lines = [f'<details class="card" data-tags="{_tags_attr(card["tags"])}">', f"<summary>{summary}</summary>"]
     if card["url"]:
         lines.append(f"<p>출처: {link(card['url'], card['url'])}</p>")
@@ -179,10 +173,10 @@ def render_site(entries: list[dict], issues: list[dict], today: date) -> str:
              "<title>AX 레이더</title>", "<style>", STYLE, "</style>", "</head>", "<body>",
              "<h1>AX 레이더</h1>", f'<p class="made">만든 날 {today.isoformat()}</p>',
              "<nav>", *buttons, "</nav>", *_radar_section(entries, today),
-             '<section id="issues">', "<h2>호</h2>"]
+             '<section id="issues">', "<h2>주간 브리핑</h2>"]
     for issue in issues:
         lines += _issue_section(issue)
     if not issues:
-        lines.append("<p>아직 호가 없다.</p>")
+        lines.append("<p>아직 주간 브리핑이 없다.</p>")
     lines += ["</section>", "<script>", SCRIPT, "</script>", "</body>", "</html>"]
     return "\n".join(lines) + "\n"

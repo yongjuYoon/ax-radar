@@ -3,8 +3,15 @@ title: Datasette에서 로컬 LLM 돌리기 (Qwen)
 url: https://simonwillison.net/2026/Dec/9/running-local-llms
 one_liner: SQLite 데이터를 Datasette 안에서 로컬 모델에 묻고 분석 화면까지 만드는 방법
 tags: [SW, 설비, 공정]
-verdict: 연구
-status: 잠정
+install: 필요
+criteria:
+  usable: 예
+  fit: 예
+  data: 예
+  source: 모름
+  clean: 모름
+  proof: 모름
+reason: "모델을 받은 뒤에는 인터넷 없이 내 PC에서 돈다. Windows는 지원하지 않는다. 함께 쓰는 Agent와 모델의 라이선스, 플러그인의 보안 검사는 확인하지 못했다."
 scan: 미검사
 checked: 2026-12-11
 ---
@@ -23,7 +30,14 @@ Datasette 제작자가 쓴 글이다. datasette-llama-server 플러그인이 lla
 
 ## 판정과 근거
 
-잠정 판정은 연구다. 데이터가 밖으로 나가지 않는 구성이라는 점은 맞지만, 우리 데이터에서 답의 정확도가 어떤지는 알려진 바가 없다. 작은 모델로 비식별 샘플 한 건을 돌려 보고 정한다.
+여섯 질문의 답이다. 판정은 이 답에서 규칙으로 나온다.
+
+- 지금 쓸 수 있는 물건인가: 예. 글이 가리키는 datasette-llama-server 플러그인을 macOS·Linux에서 지금 쓸 수 있다. https://github.com/datasette/datasette-llama-server
+- 우리 업무에 쓸 곳이 있는가: 예. 설비 로그나 검사 결과를 SQLite로 옮겨 질문하는 SW·데이터 분석 업무에 댈 수 있다. https://simonwillison.net/2026/Dec/9/running-local-llms
+- 사내 자료를 밖으로 보내지 않고 쓸 수 있는가: 예. 글이 모델을 받은 뒤에는 완전히 오프라인으로 돈다고 하고 llama-server는 127.0.0.1에서만 받는다. https://simonwillison.net/2026/Dec/9/running-local-llms
+- 출처와 이용 조건이 확인되는가: 모름. 플러그인은 Apache-2.0이나 Datasette Agent와 Qwen 모델의 라이선스는 출처에서 확인하지 못했다. https://agent.datasette.io/
+- 알려진 결격 사유가 없는가: 모름. 플러그인인데 보안 검사를 아직 하지 않았다.
+- 우리 조직에서 써 보고 효과를 확인했는가: 모름. 아직 써 보지 않았다.
 
 ## 주의
 

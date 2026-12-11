@@ -170,7 +170,7 @@ def test_committed_radar_md_lists_every_entry():
 def test_render_command_writes_radar_md(tmp_path, capsys):
     write_entries(tmp_path, [entry(name="가"), entry(name="나")])
     assert main(["--root", str(tmp_path), "render"], now=NOW) == 0
-    assert capsys.readouterr().out == "판정표 생성: RADAR.md (2건)\n"
+    assert capsys.readouterr().out == "판정 목록 생성: RADAR.md (2건)\n"
     expected = render_radar(load_radar(tmp_path / "radar.yaml"), NOW.date())
     assert (tmp_path / "RADAR.md").read_text(encoding="utf-8") == expected
 

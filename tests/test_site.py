@@ -104,7 +104,7 @@ def malicious_input():
     entries = [entry(name="n", verdict="<img src=https://x.example/a.png>", reason='"><script>alert(1)</script>',
                      url='https://x.example/?q="onmouseover="alert(1)')]
     card = {"file": "c.md", "title": "</summary><iframe src=https://x.example>", "one_liner": "<b>x</b>",
-            "tags": ["SW"], "verdict": "", "status": "잠정", "url": "javascript:alert(1)", "scan": "<svg>",
+            "tags": ["SW"], "verdict": "", "url": "javascript:alert(1)", "scan": "<svg>",
             "checked": "2026-01-01", "body": "<script>x</script>\n\n![a](https://x.example/a.png)"}
     cand = {"id": "a" * 12, "relevance": 4, "title": "![a](https://x.example/a.png)", "url": "javascript:alert(1)",
             "kind": "도구", "tags": ["SW"], "summary_ko": "<img src=x>", "reason": "r", "installable": True}
@@ -141,7 +141,7 @@ def test_render_site_date_and_issue_cells_do_not_wrap():
 
 def test_render_site_empty():
     page = render_site([], [], TODAY)
-    for text in ("아직 판정이 없다.", "아직 호가 없다.", "만든 날 2026-12-11"):
+    for text in ("아직 판정이 없다.", "아직 주간 브리핑이 없다.", "만든 날 2026-12-11"):
         assert text in page
 
 
@@ -158,7 +158,7 @@ def test_render_site_verdict_order_and_sorting():
 
 def test_render_site_cards_and_candidates():
     _, issues = malicious_input()
-    issues[0]["cards"][0].update(title="카드", url="https://x.example/c", verdict="시범", status="확정")
+    issues[0]["cards"][0].update(title="카드", url="https://x.example/c", verdict="시범")
     issues[0]["candidates"][0].update(title="후보", url="https://x.example/k")
     page = render_site([], issues, TODAY)
     assert '<details class="card" data-tags="SW">' in page
@@ -184,7 +184,7 @@ def test_site_command(repo, capsys):
     assert main(["--root", str(repo), "site"], now=NOW) == 0
     out = capsys.readouterr().out
     count = len(__import__("ax_radar.render", fromlist=["x"]).load_radar(repo / "radar.yaml"))
-    assert out == f"화면 생성: site/index.html (판정 {count}건, 호 1개)\n"
+    assert out == f"화면 생성: site/index.html (판정 {count}건, 주간 브리핑 1개)\n"
     first = (repo / "site" / "index.html").read_bytes()
     assert b"\r\n" not in first
     assert main(["--root", str(repo), "site"], now=NOW) == 0

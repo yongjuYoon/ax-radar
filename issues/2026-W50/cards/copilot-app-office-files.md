@@ -3,8 +3,15 @@ title: GitHub Copilot 앱의 Office 파일 작업
 url: https://blog.github.com/changelog/2026-12-09-create-and-edit-word-excel-and-powerpoint-files-in-the-github-copilot-app
 one_liner: Copilot 앱 안에서 Word, Excel, PowerPoint 파일을 만들고 고치는 공개 프리뷰 기능
 tags: [공통]
-verdict: 보류
-status: 잠정
+install: 필요
+criteria:
+  usable: 예
+  fit: 예
+  data: 아니오
+  source: 예
+  clean: 모름
+  proof: 모름
+reason: "파일을 OneDrive와 Microsoft 365 Copilot으로 보내야 쓸 수 있다. 공개 프리뷰이고 Microsoft 365 Copilot 라이선스가 필요하다."
 scan: 미검사
 checked: 2026-12-11
 ---
@@ -23,7 +30,14 @@ Copilot 정책 "Built-in Office plugins"를 켜고 앱에서 Microsoft 계정으
 
 ## 판정과 근거
 
-잠정 판정은 보류다. 파일을 외부 서비스로 보내야만 쓸 수 있어 CONTEXT.md의 기준에 걸린다. 보안 검토가 끝나면 다시 본다.
+여섯 질문의 답이다. 판정은 이 답에서 규칙으로 나온다.
+
+- 지금 쓸 수 있는 물건인가: 예. 공개 프리뷰로 정책에서 켜면 쓴다. 개인은 기본 켜짐, Business·Enterprise는 기본 꺼짐. https://blog.github.com/changelog/2026-12-09-create-and-edit-word-excel-and-powerpoint-files-in-the-github-copilot-app
+- 우리 업무에 쓸 곳이 있는가: 예. 보고서와 발표 자료 초안 작성 같은 공통 업무에 댈 수 있다. 같은 URL
+- 사내 자료를 밖으로 보내지 않고 쓸 수 있는가: 아니오. 새 파일은 OneDrive에 저장되고 Microsoft 계정으로 로그인해 쓴다. 문서가 외부 서비스로 간다. 같은 URL
+- 출처와 이용 조건이 확인되는가: 예. 만든 곳은 GitHub이고 Microsoft 365 Copilot 라이선스가 필요하다고 changelog에 있다. 기능 전용 약관은 없고 일반 약관만 링크된다. 같은 URL
+- 알려진 결격 사유가 없는가: 모름. 보안 사고 보고가 있는지 확인하지 못했다.
+- 우리 조직에서 써 보고 효과를 확인했는가: 모름. 아직 써 보지 않았다.
 
 ## 주의
 

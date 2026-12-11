@@ -31,7 +31,8 @@ flowchart LR
 | `ax-radar collect` | 소스에서 새 항목을 모은다 | |
 | `ax-radar inbox` | 분류하지 않은 항목을 JSON으로 낸다 | `--limit`(기본 50), `--out` |
 | `ax-radar triage-apply` | 분류 JSON을 검증하고 저장한다 | 인자: 분류 JSON 파일 |
-| `ax-radar issue` | 주간 이슈 README를 만든다 | `--week`(YYYY-Www), `--top`(기본 10) |
+| `ax-radar issue` | 주간 브리핑 README를 만든다 | `--week`(YYYY-Www), `--top`(기본 10) |
+| `ax-radar judge` | 그 주의 카드를 읽어 `radar.yaml`에 판정을 반영한다 | `--week`(YYYY-Www) |
 | `ax-radar render` | `radar.yaml`로 `RADAR.md`를 만든다 | |
 | `ax-radar site` | 읽는 화면을 `site/index.html` 한 파일로 쓴다 | |
 | `ax-radar serve` | 읽는 화면을 HTTP로 내준다 | `--host`(기본 `127.0.0.1`), `--port`(기본 8000) |
