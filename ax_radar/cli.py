@@ -4,8 +4,7 @@ import json
 import os
 import sys
 from collections.abc import Callable
-import dataclasses
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -111,9 +110,11 @@ def _site(args, ctx: Context) -> int:
 def _serve(args, ctx: Context) -> int:
     clock = ctx.clock or (lambda: ctx.now)
     try:
-        server = make_server(args.host, args.port, lambda: build_site(dataclasses.replace(ctx, now=clock()))[0])
+        server = make_server(args.host, args.port, lambda: build_site(replace(ctx, now=clock()))[0])
     except OSError as error:
-        raise ValueError(f"서버를 열 수 없음: {args.host}:{args.port} ({str(error).splitlines()[0] if str(error) else ''})") from None
+        lines = str(error).strip().splitlines()
+        reason = lines[0] if lines else type(error).__name__
+        raise ValueError(f"서버를 열 수 없음: {args.host}:{args.port} ({reason})") from None
     print(f"화면 제공: http://{args.host}:{server.server_address[1]}/ (멈추려면 Ctrl+C)", flush=True)
     if args.host not in ("127.0.0.1", "localhost"):
         print("이 컴퓨터에 닿을 수 있는 누구나 화면을 볼 수 있다", flush=True)

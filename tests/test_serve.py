@@ -1,3 +1,4 @@
+from dataclasses import replace
 import http.client
 import shutil
 import socket
@@ -18,7 +19,8 @@ class Running:
     def __init__(self, build):
         self.server = serve.make_server("127.0.0.1", 0, build)
         self.port = self.server.server_address[1]
-        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01},
+                                       daemon=True)
         self.thread.start()
 
     def request(self, method, path):
@@ -82,8 +84,68 @@ def test_other_paths_are_404(running, path):
 
 
 def test_post_is_refused(running):
-    status, _, _ = running().request("POST", "/")
+    status, response, _ = running().request("POST", "/")
     assert status in (501, 405)
+    check_headers(response)
+    assert response.getheader("Server") == "ax-radar"
+
+
+def test_headers_appear_once(running):
+    _, response, _ = running().request("GET", "/")
+    names = [name.lower() for name, _ in response.getheaders()]
+    for name, _ in serve.HEADERS:
+        assert names.count(name.lower()) == 1
+
+
+def test_handler_has_timeout(running):
+    assert serve.make_handler(lambda: PAGE).timeout == 10
+
+
+def test_unexpected_error_is_500_with_fixed_body(running, capsys):
+    state = {"fail": True}
+
+    def build():
+        if state["fail"]:
+            raise KeyError("x")
+        return PAGE
+
+    app = running(build)
+    status, _, body = app.request("GET", "/")
+    assert status == 500
+    assert body.decode("utf-8") == "오류: 화면을 만들 수 없음\n"
+    assert capsys.readouterr().err == "오류: 화면을 만들 수 없음: KeyError: 'x'\n"
+    state["fail"] = False
+    assert app.request("GET", "/")[0] == 200
+
+
+def test_os_error_does_not_leak_path(running, capsys):
+    def build():
+        raise FileNotFoundError(2, "No such file or directory", "C:/secret/path/radar.yaml")
+
+    status, _, body = running(build).request("GET", "/")
+    assert status == 500
+    assert "secret" not in body.decode("utf-8")
+    assert body.decode("utf-8") == "오류: 화면을 만들 수 없음\n"
+    assert capsys.readouterr().err.startswith("오류: 화면을 만들 수 없음: FileNotFoundError:")
+
+
+def test_handle_error_is_silent(running, capsys):
+    app = running()
+    try:
+        raise BrokenPipeError("gone")
+    except BrokenPipeError:
+        app.server.handle_error(None, ("203.0.113.5", 4242))
+    assert capsys.readouterr().err == ""
+
+
+def test_client_disconnect_leaves_no_trace(running, capsys):
+    app = running(lambda: "x" * 5_000_000)
+    with socket.create_connection(("127.0.0.1", app.port), timeout=5) as sock:
+        sock.sendall(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n")
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, b"\x01\x00\x00\x00\x00\x00\x00\x00")
+    assert app.request("GET", "/nope")[0] == 404
+    err = capsys.readouterr().err
+    assert "Traceback" not in err and "127.0.0.1" not in err
 
 
 def test_build_error_is_500_and_server_survives(running):
@@ -110,7 +172,7 @@ def test_os_error_is_500(running):
 
     status, _, body = running(build).request("GET", "/")
     assert status == 500
-    assert body.decode("utf-8") == "오류: 읽을 수 없음\n"
+    assert body.decode("utf-8") == "오류: 화면을 만들 수 없음\n"
 
 
 def test_build_runs_per_request(running):
@@ -145,8 +207,7 @@ def test_date_follows_clock_per_request(running, tmp_path):
     shutil.copytree(ROOT / "issues", tmp_path / "issues")
     days = iter([NOW, NOW + timedelta(days=1)])
     ctx = Context(root=tmp_path, now=NOW, fetch=None, clock=lambda: next(days))
-    import dataclasses
-    app = running(lambda: build_site(dataclasses.replace(ctx, now=ctx.clock()))[0])
+    app = running(lambda: build_site(replace(ctx, now=ctx.clock()))[0])
     first = app.request("GET", "/")[2].decode("utf-8")
     second = app.request("GET", "/")[2].decode("utf-8")
     assert "만든 날 2026-12-11" in first
@@ -166,9 +227,19 @@ def test_command_runs_and_stops(tmp_path, monkeypatch, capsys):
     assert len(lines) == 1
 
 
+class FakeServer:
+    server_address = ("0.0.0.0", 8000)
+
+    def serve_forever(self):
+        raise KeyboardInterrupt
+
+    def server_close(self):
+        pass
+
+
 def test_command_warns_on_open_host(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("AX_RADAR_ALLOW_NETWORK", raising=False)
-    monkeypatch.setattr(ThreadingHTTPServer, "serve_forever", stop_immediately)
+    monkeypatch.setattr("ax_radar.cli.make_server", lambda host, port, build: FakeServer())
     assert main(["--root", str(tmp_path), "serve", "--host", "0.0.0.0", "--port", "0"], now=NOW) == 0
     lines = capsys.readouterr().out.splitlines()
     assert lines[1] == "이 컴퓨터에 닿을 수 있는 누구나 화면을 볼 수 있다"

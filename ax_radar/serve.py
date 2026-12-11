@@ -1,4 +1,5 @@
 """Read-only page server: answers `/` and `/index.html`, never maps a path to a file, keeps no access log."""
+import sys
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -19,17 +20,22 @@ def make_handler(build: Callable[[], str]) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         server_version = "ax-radar"
         sys_version = ""
+        timeout = 10  # seconds; a silent client must not hold a thread forever
 
         def version_string(self) -> str:
             return self.server_version
+
+        def end_headers(self) -> None:
+            # Also covers responses built by http.server itself (send_error: 501, 400, ...).
+            for name, value in HEADERS:
+                self.send_header(name, value)
+            super().end_headers()
 
         def _send(self, status: int, content_type: str, body: str) -> None:
             data = body.encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(data)))
-            for name, value in HEADERS:
-                self.send_header(name, value)
             self.end_headers()
             if self.command != "HEAD":
                 self.wfile.write(data)
@@ -43,9 +49,13 @@ def make_handler(build: Callable[[], str]) -> type[BaseHTTPRequestHandler]:
                 return
             try:
                 page = build()
-            except (ValueError, OSError, yaml.YAMLError) as error:
-                lines = str(error).splitlines()
-                self._send(500, "text/plain; charset=utf-8", f"오류: {lines[0] if lines else ''}\n")
+            except Exception as error:
+                lines = str(error).strip().splitlines()
+                first = lines[0] if lines else ""
+                print(f"오류: 화면을 만들 수 없음: {type(error).__name__}: {first}", file=sys.stderr)
+                # Only the messages of our own errors are safe to show; others may hold file paths.
+                shown = f"오류: {first}" if isinstance(error, (ValueError, yaml.YAMLError)) else "오류: 화면을 만들 수 없음"
+                self._send(500, "text/plain; charset=utf-8", shown + "\n")
                 return
             self._send(200, "text/html; charset=utf-8", page)
 
@@ -58,6 +68,11 @@ def make_handler(build: Callable[[], str]) -> type[BaseHTTPRequestHandler]:
     return Handler
 
 
+class QuietServer(ThreadingHTTPServer):
+    def handle_error(self, request, client_address) -> None:
+        """Write nothing: no client address and no traceback (disconnects are routine)."""
+
+
 def make_server(host: str, port: int, build: Callable[[], str]) -> ThreadingHTTPServer:
     """Bind only; the caller runs `serve_forever`."""
-    return ThreadingHTTPServer((host, port), make_handler(build))
+    return QuietServer((host, port), make_handler(build))
