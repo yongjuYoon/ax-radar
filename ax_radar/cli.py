@@ -14,6 +14,7 @@ from ax_radar.collect import collect, fetch_url, load_sources
 from ax_radar.egress import check_egress
 from ax_radar.issue import iso_week, read_cards, render_issue, week_candidates
 from ax_radar.render import load_radar, render_radar
+from ax_radar.site import load_issues, render_site
 from ax_radar.store import append_jsonl, read_jsonl, utc_stamp, write_text
 from ax_radar.triage import inbox, validate_triage
 
@@ -90,6 +91,20 @@ def _issue(args, ctx: Context) -> int:
     return 0
 
 
+def build_site(ctx: Context) -> tuple[str, int, int]:
+    entries = load_radar(ctx.root / "radar.yaml")
+    issues = load_issues(ctx.root, read_jsonl(ctx.root / "data" / "items.jsonl"),
+                         read_jsonl(ctx.root / "data" / "triage.jsonl"))
+    return render_site(entries, issues, ctx.now.date()), len(entries), len(issues)
+
+
+def _site(args, ctx: Context) -> int:
+    page, verdicts, issues = build_site(ctx)
+    write_text(ctx.root / "site" / "index.html", page)
+    print(f"화면 생성: site/index.html (판정 {verdicts}건, 호 {issues}개)")
+    return 0
+
+
 def _egress_check(args, ctx: Context) -> int:
     git_path = ctx.root / ".git"
     config = None
@@ -128,6 +143,7 @@ def main(argv=None, *, now=None, fetch=None) -> int:
     issue_parser.add_argument("--week", help="YYYY-Www (기본: 이번 주)")
     issue_parser.add_argument("--top", type=int, default=10, help="후보 최대 건수 (기본: 10)")
     issue_parser.set_defaults(run=_issue)
+    commands.add_parser("site", help="읽는 화면을 site/index.html로 만든다").set_defaults(run=_site)
     commands.add_parser("egress-check", help="밖으로 나가는 경로가 막혔는지 확인한다").set_defaults(run=_egress_check)
     args = parser.parse_args(argv)
     ctx = Context(root=args.root, now=now or datetime.now().astimezone(), fetch=fetch or fetch_url)

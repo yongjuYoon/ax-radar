@@ -31,7 +31,8 @@ def week_range(week: str) -> tuple[date, date]:
 def week_candidates(items: list[dict], triage: list[dict], week: str, top: int) -> list[dict]:
     first, last = week_range(week)
     by_id = {item["id"]: item for item in items}
-    merged = [{**by_id[record["id"]], **record} for record in triage
+    last_record = {record["id"]: record for record in triage}.values()
+    merged = [{**by_id[record["id"]], **record} for record in last_record
               if record["id"] in by_id and record["relevance"] >= MIN_RELEVANCE
               and first <= date.fromisoformat(record["triaged_at"]) <= last]
     merged.sort(key=lambda c: c["title"])
@@ -40,20 +41,34 @@ def week_candidates(items: list[dict], triage: list[dict], week: str, top: int) 
     return merged[:top]
 
 
-def _read_card(path: Path) -> dict:
-    lines = path.read_text(encoding="utf-8").splitlines()
+CARD_BAN = re.compile(r"!\[|<\s*(img|iframe|script|link|object|embed|video|audio|source|style|svg|meta|base|form|picture)\b",
+                      re.IGNORECASE)
+
+
+def split_card(path: Path) -> tuple[dict, str]:
+    text = path.read_text(encoding="utf-8")
+    lines = text.splitlines()
     if not lines or lines[0] != "---" or "---" not in lines[1:]:
         raise ValueError(f"{path.name}: 머리말을 읽을 수 없음")
+    end = lines.index("---", 1)
     try:
-        front = yaml.safe_load("\n".join(lines[1:lines.index("---", 1)]))
+        front = yaml.safe_load("\n".join(lines[1:end]))
     except yaml.YAMLError:
         raise ValueError(f"{path.name}: 머리말을 읽을 수 없음") from None
     title = front.get("title") if isinstance(front, dict) else None
     if not isinstance(title, str) or not title.strip() or not isinstance(front.get("tags", []), list):
         raise ValueError(f"{path.name}: 머리말을 읽을 수 없음")
-    return {"file": path.name, "title": title.strip(), "one_liner": str(front.get("one_liner") or ""),
+    if CARD_BAN.search(text):
+        raise ValueError(f"{path.name}: 카드에 그림이나 HTML을 넣을 수 없음")
+    return front, "\n".join(lines[end + 1:]).strip()
+
+
+def _read_card(path: Path) -> dict:
+    front, body = split_card(path)
+    return {"file": path.name, "title": front["title"].strip(), "one_liner": str(front.get("one_liner") or ""),
             "tags": front.get("tags", []), "verdict": str(front.get("verdict") or ""),
-            "status": str(front.get("status") or "잠정")}
+            "status": str(front.get("status") or "잠정"), "url": str(front.get("url") or ""),
+            "scan": str(front.get("scan") or ""), "checked": str(front.get("checked") or ""), "body": body}
 
 
 def read_cards(cards_dir: Path) -> list[dict]:
