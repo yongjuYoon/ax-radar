@@ -6,3 +6,4 @@
 {"ts": "2026-12-11T11:05:32Z", "cmd": "triage-apply", "applied": 35}
 {"ts": "2026-12-11T12:44:21Z", "cmd": "collect", "sources": 30, "failed": [], "fetched": 549, "new": 64}
 {"ts": "2026-12-11T12:48:30Z", "cmd": "triage-apply", "applied": 64}
+{"ts": "2026-12-11T17:28:03Z", "cmd": "judge", "week": "2026-W50", "applied": 3, "kept": 0}

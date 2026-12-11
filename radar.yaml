@@ -11,7 +11,9 @@
 - name: SkillSpector
   url: https://github.com/NVIDIA/SkillSpector
   what: 스킬과 MCP 서버를 설치하기 전에 검사하는 보안 스캐너
-  tags: [SW, 공통]
+  tags:
+  - SW
+  - 공통
   install: 필요
   criteria:
     usable: 예
@@ -21,14 +23,15 @@
     clean: 예
     proof: 모름
   verdict: 시범
-  reason: "NVIDIA가 Apache-2.0으로 공개했다. 정적 분석만 돌리면 검사 대상이 밖으로 나가지 않는다. 의존성 이름은 OSV.dev에 조회하므로 외부 접속이 막힌 곳에서는 오프라인 DB를 설정한다."
+  reason: NVIDIA가 Apache-2.0으로 공개했다. 정적 분석만 돌리면 검사 대상이 밖으로 나가지 않는다. 의존성 이름은 OSV.dev에 조회하므로 외부 접속이 막힌 곳에서는 오프라인 DB를 설정한다.
   judged_by: AI
   checked: 2026-12-11
-
 - name: Langfuse
   url: https://langfuse.com/
   what: LLM 호출을 추적하고 평가하는 계측 도구. 자체 호스팅을 할 수 있다
-  tags: [SW, 공통]
+  tags:
+  - SW
+  - 공통
   install: 필요
   criteria:
     usable: 예
@@ -38,14 +41,14 @@
     clean: 예
     proof: 모름
   verdict: 시범
-  reason: "자체 호스팅하면 자료가 밖으로 나가지 않는다. 핵심 부분은 MIT 라이선스다. 보고된 보안 권고 4건은 모두 고쳐졌다."
+  reason: 자체 호스팅하면 자료가 밖으로 나가지 않는다. 핵심 부분은 MIT 라이선스다. 보고된 보안 권고 4건은 모두 고쳐졌다.
   judged_by: AI
   checked: 2026-12-11
-
 - name: mattpocock/skills
   url: https://github.com/mattpocock/skills
   what: 작고 조합할 수 있는 엔지니어링 스킬 모음
-  tags: [SW]
+  tags:
+  - SW
   install: 필요
   criteria:
     usable: 예
@@ -55,14 +58,14 @@
     clean: 모름
     proof: 모름
   verdict: 연구
-  reason: "MIT로 공개된 개발 스킬 모음이다. 자료가 어디로 가는지는 쓰는 에이전트에 달렸고, 보안 검사는 아직 하지 않았다."
+  reason: MIT로 공개된 개발 스킬 모음이다. 자료가 어디로 가는지는 쓰는 에이전트에 달렸고, 보안 검사는 아직 하지 않았다.
   judged_by: AI
   checked: 2026-12-11
-
 - name: AI-DLC
   url: https://awslabs.github.io/aidlc-workflows/
   what: 단계와 승인 게이트가 있는 AI 개발 방법론
-  tags: [SW]
+  tags:
+  - SW
   install: 필요
   criteria:
     usable: 예
@@ -72,14 +75,14 @@
     clean: 모름
     proof: 모름
   verdict: 연구
-  reason: "AWS Labs가 MIT-0으로 공개한 개발 방법론과 규칙 파일이다. 자료 흐름은 쓰는 에이전트에 달렸고, 규칙 파일의 보안 검사는 아직 하지 않았다."
+  reason: AWS Labs가 MIT-0으로 공개한 개발 방법론과 규칙 파일이다. 자료 흐름은 쓰는 에이전트에 달렸고, 규칙 파일의 보안 검사는 아직 하지 않았다.
   judged_by: AI
   checked: 2026-12-11
-
 - name: aidlc.sh
   url: https://aidlc.sh/
   what: AI 개발 워크플로를 비교하고 추천하는 사이트
-  tags: [SW]
+  tags:
+  - SW
   install: 불필요
   criteria:
     usable: 아니오
@@ -89,14 +92,14 @@
     clean: 모름
     proof: 모름
   verdict: 참고
-  reason: "브라우저에서 읽는 비교 자료다. 개발 방법론을 고를 때 견주어 볼 수 있다. 운영 주체의 이용 조건은 확인하지 못했다."
+  reason: 브라우저에서 읽는 비교 자료다. 개발 방법론을 고를 때 견주어 볼 수 있다. 운영 주체의 이용 조건은 확인하지 못했다.
   judged_by: AI
   checked: 2026-12-11
-
 - name: claudeskills.info
   url: https://claudeskills.info/ko/skills/
   what: 공개 스킬의 랭킹 디렉터리
-  tags: [공통]
+  tags:
+  - 공통
   install: 불필요
   criteria:
     usable: 아니오
@@ -106,14 +109,14 @@
     clean: 모름
     proof: 모름
   verdict: 참고
-  reason: "공개 스킬을 모아 둔 목록 자료다. 쓸 만한 스킬을 찾는 출발점이다. 목록에 있다고 검사된 것은 아니다."
+  reason: 공개 스킬을 모아 둔 목록 자료다. 쓸 만한 스킬을 찾는 출발점이다. 목록에 있다고 검사된 것은 아니다.
   judged_by: AI
   checked: 2026-12-11
-
 - name: CodeGraph
   url: https://github.com/colbymchenry/codegraph
   what: 코드베이스를 지식 그래프로 만들어 에이전트의 탐색 토큰을 줄이는 도구
-  tags: [SW]
+  tags:
+  - SW
   install: 필요
   criteria:
     usable: 예
@@ -123,14 +126,15 @@
     clean: 모름
     proof: 모름
   verdict: 연구
-  reason: "코드를 내 PC에서 색인하는 MIT 도구다. 절감 수치는 만든 쪽의 보고다. MCP 서버라 보안 검사를 거쳐야 하는데 아직 하지 않았다."
+  reason: 코드를 내 PC에서 색인하는 MIT 도구다. 절감 수치는 만든 쪽의 보고다. MCP 서버라 보안 검사를 거쳐야 하는데 아직 하지 않았다.
   judged_by: AI
   checked: 2026-12-11
-
 - name: Graphify
   url: https://github.com/Graphify-Labs/graphify
   what: 코드, 문서, PDF를 지식 그래프로 바꾸는 도구
-  tags: [설비, SW]
+  tags:
+  - 설비
+  - SW
   install: 필요
   criteria:
     usable: 예
@@ -140,14 +144,15 @@
     clean: 모름
     proof: 모름
   verdict: 연구
-  reason: "코드는 내 PC에서 분석한다. 문서와 PDF는 쓰는 모델을 거치므로 사내 문서에는 사내 모델로만 쓴다. 보안 검사는 아직 하지 않았다."
+  reason: 코드는 내 PC에서 분석한다. 문서와 PDF는 쓰는 모델을 거치므로 사내 문서에는 사내 모델로만 쓴다. 보안 검사는 아직 하지 않았다.
   judged_by: AI
   checked: 2026-12-11
-
 - name: caveman
   url: https://github.com/juliusbrussee/caveman
   what: 답변을 짧게 하고 도구 출력을 압축하는 스킬
-  tags: [SW, 공통]
+  tags:
+  - SW
+  - 공통
   install: 필요
   criteria:
     usable: 예
@@ -157,14 +162,14 @@
     clean: 모름
     proof: 모름
   verdict: 연구
-  reason: "스킬 자체는 내용을 밖으로 보내지 않는다. 사용 통계가 기본으로 켜져 있어 꺼야 한다. 보안 검사는 아직 하지 않았다."
+  reason: 스킬 자체는 내용을 밖으로 보내지 않는다. 사용 통계가 기본으로 켜져 있어 꺼야 한다. 보안 검사는 아직 하지 않았다.
   judged_by: AI
   checked: 2026-12-11
-
 - name: jev-router
   url: https://github.com/gargpratyush/jev-router
   what: 턴마다 저가 모델로 보내는 라우터
-  tags: [SW]
+  tags:
+  - SW
   install: 필요
   criteria:
     usable: 예
@@ -174,14 +179,14 @@
     clean: 예
     proof: 모름
   verdict: 보류
-  reason: "어느 모델로 보낼지 정하려고 프롬프트 글을 외부 서비스로 보낸다."
+  reason: 어느 모델로 보낼지 정하려고 프롬프트 글을 외부 서비스로 보낸다.
   judged_by: AI
   checked: 2026-12-11
-
 - name: Kev
   url: https://github.com/jaredpalmer/kev
   what: 내부에서 돌릴 수 있는 소형 판정 모델
-  tags: [SW]
+  tags:
+  - SW
   install: 필요
   criteria:
     usable: 예
@@ -191,14 +196,15 @@
     clean: 예
     proof: 모름
   verdict: 시범
-  reason: "내 PC에서 돌리는 Apache-2.0 소형 모델이다. 최근까지 갱신되고 보고된 보안 문제는 찾지 못했다. 판정 정확도는 우리 자료로 재 봐야 한다."
+  reason: 내 PC에서 돌리는 Apache-2.0 소형 모델이다. 최근까지 갱신되고 보고된 보안 문제는 찾지 못했다. 판정 정확도는 우리 자료로 재 봐야 한다.
   judged_by: AI
   checked: 2026-12-11
-
 - name: Strata
   url: https://github.com/niko1221/strata
   what: 소비자 하드웨어용 로컬 추론 엔진
-  tags: [SW, 공통]
+  tags:
+  - SW
+  - 공통
   install: 필요
   criteria:
     usable: 예
@@ -208,6 +214,63 @@
     clean: 예
     proof: 모름
   verdict: 시범
-  reason: "계정 없이 내 PC에서 모델을 돌리는 MIT 앱이다. 만든 곳이 개인이고 외부 보안 감사는 없다. 성능 수치는 만든 쪽의 보고다."
+  reason: 계정 없이 내 PC에서 모델을 돌리는 MIT 앱이다. 만든 곳이 개인이고 외부 보안 감사는 없다. 성능 수치는 만든 쪽의 보고다.
   judged_by: AI
   checked: 2026-12-11
+- name: GitHub Copilot 앱의 Office 파일 작업
+  url: https://blog.github.com/changelog/2026-12-09-create-and-edit-word-excel-and-powerpoint-files-in-the-github-copilot-app
+  what: Copilot 앱 안에서 Word, Excel, PowerPoint 파일을 만들고 고치는 공개 프리뷰 기능
+  tags:
+  - 공통
+  install: 필요
+  criteria:
+    usable: 예
+    fit: 예
+    data: 아니오
+    source: 예
+    clean: 모름
+    proof: 모름
+  verdict: 보류
+  reason: 파일을 OneDrive와 Microsoft 365 Copilot으로 보내야 쓸 수 있다. 공개 프리뷰이고 Microsoft 365 Copilot 라이선스가 필요하다.
+  judged_by: AI
+  checked: 2026-12-11
+  week: 2026-W50
+- name: Datasette에서 로컬 LLM 돌리기 (Qwen)
+  url: https://simonwillison.net/2026/Dec/9/running-local-llms
+  what: SQLite 데이터를 Datasette 안에서 로컬 모델에 묻고 분석 화면까지 만드는 방법
+  tags:
+  - SW
+  - 설비
+  - 공정
+  install: 필요
+  criteria:
+    usable: 예
+    fit: 예
+    data: 예
+    source: 모름
+    clean: 모름
+    proof: 모름
+  verdict: 연구
+  reason: 모델을 받은 뒤에는 인터넷 없이 내 PC에서 돈다. Windows는 지원하지 않는다. 함께 쓰는 Agent와 모델의 라이선스, 플러그인의 보안 검사는 확인하지 못했다.
+  judged_by: AI
+  checked: 2026-12-11
+  week: 2026-W50
+- name: STAFF AI MES
+  url: https://news.hada.io/topic?id=38796
+  what: 말로 묻고 시키는 소규모 공장용 MES를 가입 없이 써 보는 웹 시연
+  tags:
+  - 공정
+  - SW
+  install: 불필요
+  criteria:
+    usable: 모름
+    fit: 예
+    data: 모름
+    source: 모름
+    clean: 모름
+    proof: 모름
+  verdict: 연구
+  reason: 가입 없이 쓰는 웹 시연이라고 소개하지만 확인할 때 시연 주소가 열리지 않았다. 쓰는 모델과 대화 내용이 가는 곳은 밝혀져 있지 않다.
+  judged_by: AI
+  checked: 2026-12-11
+  week: 2026-W50
