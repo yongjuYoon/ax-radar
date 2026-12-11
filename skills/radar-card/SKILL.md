@@ -17,7 +17,7 @@ description: Use when the weekly AX radar briefing has candidates that need one-
 2. 후보의 위에서부터 카드가 아직 없는 것 3건을 고른다. 사람이 따로 고르면 그것을 쓴다.
 3. 1차 출처(공식 저장소, 공식 문서, 공식 블로그)를 읽는다. 기사나 2차 자료만으로 쓰지 않는다. 사내 구역에서는 웹을 열지 않고, 브리핑과 `data/`에 이미 있는 내용만으로 쓰며 확인하지 못한 것은 `모름`으로 답한다.
 4. `skills/radar-card/card-template.md`를 `issues/<주차>/cards/<slug>.md`로 복사해 채운다. slug는 영문 소문자, 숫자, 하이픈만 쓴다. 머리말의 `install`(필요 또는 불필요)과 `time`(처음 써 보는 데 걸리는 시간. 모르면 비운다)도 채운다. 여섯 질문에 답하고 근거와 출처를 "판정과 근거"에 질문마다 한 줄씩 적는다. 판정 낱말을 쓰지 않는다.
-5. 설치형이면 공개 구역에서만 보안 검사를 돌리고 결과를 읽는다. SkillSpector가 깔려 있으면 `skillspector scan <저장소 주소나 경로> --no-llm --format json`을 실행하고, `scan`에 권고와 점수를 `SAFE (12점)`처럼 적는다. 깔려 있지 않으면 `미검사`로 두고 `clean`은 `모름`으로 답한다. 이 검사는 의존성 이름을 OSV.dev에 조회한다. 사내 구역에서는 실행하지 않는다.
+5. `install`이 `필요`이면 공개 구역에서만 보안 검사를 돌리고 결과를 읽는다. SkillSpector가 깔려 있으면 `skillspector scan <저장소 주소나 경로> --no-llm --format json`을 실행하고, `scan`에 권고와 점수를 `SAFE (12점)`처럼 적는다. 깔려 있지 않으면 `미검사`로 두고 `clean`은 `모름`으로 답한다. 이 검사는 의존성 이름을 OSV.dev에 조회한다. 사내 구역에서는 실행하지 않는다.
 6. `ax-radar judge --week <주차>`로 판정을 `radar.yaml`에 반영하고, `ax-radar render`로 `RADAR.md`를, `ax-radar issue --week <주차>`로 주간 브리핑을 다시 만든다.
 7. 같은 도구를 다시 판정할 때는 새 근거가 있는 질문의 답만 바꾸고, 무엇이 바뀌었는지 "판정과 근거"에 적는다.
 

@@ -17,7 +17,7 @@ flowchart LR
 
 ## 빠른 시작
 
-1. 복제한 폴더에서 `python tools/clone_setup.py`를 돌린다. Claude Code 세션이 시작될 때 자동으로 돌지만 조직이나 사용자 설정에서 훅이 꺼져 있으면 돌지 않으므로 직접 돌린다. 푸시 전 훅을 켜고, 사내 구역이면 공개 원격의 푸시를 막고, 끝에 `ax-radar egress-check`를 돌린다. 출력의 뜻은 `docs/egress.md`에 있다. 공개 구역(개인 PC)에서 쓰려면 `python tools/clone_setup.py --zone public`을 한 번 돌린다.
+1. 복제한 폴더에서 `python tools/clone_setup.py`를 돌린다. Claude Code 세션이 시작될 때 자동으로 돌지만 조직이나 사용자 설정에서 훅이 꺼져 있으면 돌지 않으므로 직접 돌린다. 푸시 전 훅을 켜고, 사내 구역이면 공개 원격의 푸시를 막고, 끝에 `ax-radar egress-check`를 돌린다. 패키지는 다음 단계에서 설치하므로 이 단계의 마지막 줄은 `점검을 돌리지 못함 …`이다. 2단계 뒤에 같은 명령을 다시 돌리거나 `ax-radar egress-check`를 돌리면 사라진다. 출력의 뜻은 `docs/egress.md`에 있다. 공개 구역(개인 PC)에서 쓰려면 `python tools/clone_setup.py --zone public`을 한 번 돌린다.
 2. Python 3.11 이상을 준비하고 `pip install -e ".[dev]"`로 설치한다.
 3. 항목을 모은다. 외부 접속은 기본으로 꺼져 있으므로 환경 변수를 주고 돌린다. PowerShell은 `$env:AX_RADAR_ALLOW_NETWORK = "1"; ax-radar collect`, bash는 `AX_RADAR_ALLOW_NETWORK=1 ax-radar collect`다. 변수 없이 `ax-radar collect`를 돌리면 `오류: 외부 접속이 꺼져 있음`으로 끝나고 아무것도 쓰지 않는다. 사내 구역에서는 이 단계를 하지 않는다(아래 "두 구역과 외부 전송").
 4. 에이전트에게 "skills/radar-triage/SKILL.md를 따라 이번 주 항목을 분류해 줘"라고 시킨다.
@@ -131,7 +131,8 @@ issues/<주차>/        README.md  cards/<slug>.md
 docs/process/       DEVELOPMENT.md  (개발 절차)
 docs/egress.md       외부 전송 점검표와 사내 설치 절차
 docs/tool-log/       README.md  (오픈소스 AI 도구 사용 기록. 도구를 쓰기 전에 docs/tool-log/README.md의 목록을 읽는다)
-tools/               process_gate.py  clone_setup.py  (절차 검사, 복제 후 설정)
+tools/               process_gate.py  clone_setup.py  session_start.sh  (절차 검사, 복제 후 설정, 세션 시작 훅이 부르는 스크립트)
+.claude/settings.json  세션 시작 훅(tools/session_start.sh를 부른다)
 LICENSE              MIT 라이선스
 AGENTS.md  CLAUDE.md  README.md  pyproject.toml
 ```

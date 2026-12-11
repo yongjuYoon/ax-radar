@@ -4,7 +4,7 @@ import pytest
 import yaml
 
 from ax_radar.issue import read_cards
-from ax_radar.rubric import CRITERIA, RULES
+from ax_radar.rubric import CRITERIA, RULE_CONDITIONS, RULES
 from helpers import ROOT
 
 SKILLS = ["radar-triage", "radar-card"]
@@ -47,6 +47,8 @@ def test_card_skill_carries_the_rubric_verbatim():
             assert c[key] in text
     for number, verdict, sentence in RULES:
         assert sentence in text
+        assert RULE_CONDITIONS[number] in text
+        assert f"| {number} | {RULE_CONDITIONS[number]} | {verdict} | {sentence} |" in text
     for phrase in ["ax-radar judge", "ax-radar render", "ax-radar issue", "card-template.md", "skillspector scan",
                    "--no-llm", "판정 낱말을 쓰지 않는다", "모름", "위에서부터", "3건", "judged_by: 사람", "써 본 결과",
                    "install", "time", "주석은 남지 않는다"]:

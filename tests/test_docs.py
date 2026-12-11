@@ -18,7 +18,7 @@ REQUIRED = {
         "docs/process/DEVELOPMENT.md", "git config core.hooksPath .githooks", "스태프", "마케팅",
         "ax-radar judge", "ax-radar digest", "--contact", "python tools/clone_setup.py --zone public", "판정 기준",
         "주간 브리핑", "MIT", "LICENSE", "훅이 꺼져 있으면", "이번 주 소개 카드", "판정 기준 보기",
-        "docs/tool-log/README.md",
+        "docs/tool-log/README.md", "tools/session_start.sh", ".claude/settings.json", "점검을 돌리지 못함",
     ],
     "docs/process/DEVELOPMENT.md": [
         "feature", "fix", "docs/superpowers/specs/", "docs/superpowers/plans/",
@@ -35,6 +35,8 @@ REQUIRED = {
         "설정 포함 규칙", "허용 목록 경고망", "워크트리나 서브모듈",
         "python tools/clone_setup.py", "axradar.zone", "주소를 직접 적는 푸시", "다른 이름의 원격",
         "푸시 막음", "푸시 막기 실패", "푸시 주소 확인 실패", "점검을 돌리지 못함",
+        "푸시 풂", "구역 기록", "git 저장소가 아님: 설정을 바꾸지 않음", "git을 찾지 못함", "설정 스크립트 오류",
+        "`env`와 `permissions`를 더하지 않는다", "tools/session_start.sh",
     ],
 }
 
