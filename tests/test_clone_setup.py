@@ -60,7 +60,7 @@ def pushes(where, name="origin"):
 def test_host_rules_match_package():
     assert clone_setup.PUBLIC_GIT_HOSTS == egress.PUBLIC_GIT_HOSTS
     for url in ["https://github.com/a/b.git", "git@github.com:a/b.git", "ssh://git@gitlab.com/a/b", "https://git.corp.example/a/b",
-                "C:/repos/x", "DISABLED", "https://api.github.com./x", "git@bitbucket.org:a/b.git", ""]:
+                "C:/repos/x", "DISABLED", "https://api.github.com./x", "git@bitbucket.org:a/b.git", "a@b@github.com:o/r", ""]:
         assert clone_setup.remote_host(url) == egress.remote_host(url)
         assert clone_setup.is_public(clone_setup.remote_host(url)) == egress.is_public(egress.remote_host(url))
 

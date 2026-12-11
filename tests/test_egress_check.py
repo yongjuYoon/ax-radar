@@ -29,6 +29,7 @@ OPEN = "[remote \"origin\"]\n\turl = https://github.com/o/r.git\n"
     ("DISABLED", ""), ("", ""), ("../other", ""), ("/srv/git/r.git", ""),
     ("C:/repos/r", ""), ("file:///srv/r.git", ""),
     ("https://github.com./o/r", "github.com"),
+    ("a@b@github.com:o/r", "github.com"),
 ])
 def test_remote_host(url, host):
     assert remote_host(url) == host

@@ -7,7 +7,6 @@ from ax_radar.collect import NETWORK_ENV
 PUBLIC_GIT_HOSTS = ("github.com", "gitlab.com", "bitbucket.org")
 TOKEN_ENVS = ("GITHUB_TOKEN", "GH_TOKEN")
 
-_SCP_LIKE = re.compile(r"^(?:[^@/:]+@)?([^@/:]+):(?!//)")
 _SECTION = re.compile(r'^\[\s*([^\s".\]]+)(?:\s+"(.*)"|\.([^\]]*))?\s*\]')
 _KEY_VALUE = re.compile(r"^([A-Za-z][\w-]*)\s*=\s*(.*?)\s*$")
 
@@ -20,9 +19,10 @@ def remote_host(url: str) -> str:
             return (urlparse(url).hostname or "").lower().rstrip(".")
         except ValueError:
             return ""
-    match = _SCP_LIKE.match(url)
-    if match and len(match.group(1)) > 1:  # one letter is a Windows drive
-        return match.group(1).lower().rstrip(".")
+    head, colon, _ = url.partition(":")
+    host = head.rpartition("@")[2]  # the text after the last @ before the first colon
+    if colon and "/" not in head and len(host) > 1 and not url[len(head) + 1:].startswith("//"):
+        return host.lower().rstrip(".")  # one letter would be a Windows drive
     return ""
 
 
