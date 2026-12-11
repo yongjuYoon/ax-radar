@@ -154,3 +154,31 @@ def test_judge_defaults_to_this_week(tmp_path, capsys):
     assert run(tmp_path) == 0
     assert "판정 저장: radar.yaml (반영 1건" in capsys.readouterr().out
     assert read_jsonl(tmp_path / "data" / "runs.jsonl")[-1]["week"] == "2026-W50"
+
+
+def test_judge_refuses_duplicate_card_titles(tmp_path, capsys):
+    write_radar(tmp_path, [entry("가")])
+    write_card(tmp_path, "a.md", title="New Tool")
+    write_card(tmp_path, "b.md", title="new tool")
+    before = (tmp_path / "radar.yaml").read_bytes()
+    assert run_week(tmp_path) == 1
+    captured = capsys.readouterr()
+    assert "오류: 카드 제목이 겹침: New Tool (a.md, b.md)" in captured.err
+    assert captured.out == ""
+    assert (tmp_path / "radar.yaml").read_bytes() == before and not (tmp_path / "data" / "runs.jsonl").exists()
+
+
+def test_judge_reports_a_changed_url(tmp_path, capsys):
+    write_radar(tmp_path, [entry("새 도구", verdict="연구", criteria={**ANSWERS, "clean": "모름"})])
+    write_card(tmp_path)
+    assert run_week(tmp_path) == 0
+    lines = capsys.readouterr().out.splitlines()
+    verdict_at = lines.index("  바뀜: 연구 → 시범")
+    assert lines[verdict_at + 1] == "  바뀜: 주소 https://example.com/old → https://example.com/new"
+
+
+def test_judge_prints_no_url_line_when_the_url_is_the_same(tmp_path, capsys):
+    write_radar(tmp_path, [entry("새 도구", url="https://example.com/new")])
+    write_card(tmp_path)
+    assert run_week(tmp_path) == 0
+    assert "바뀜: 주소" not in capsys.readouterr().out

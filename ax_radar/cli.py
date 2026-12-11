@@ -139,8 +139,14 @@ def _judge(args, ctx: Context) -> int:
     position = {str(raw.get("name", "")).strip().casefold(): index
                 for index, raw in enumerate(data) if isinstance(raw, dict)}
     lines: list[str] = []
+    problems: list[str] = []
     applied = kept = 0
+    first_card: dict[str, dict] = {}
     for card in cards:
+        earlier = first_card.setdefault(card["title"].casefold(), card)
+        if earlier is not card:
+            problems.append(f"카드 제목이 겹침: {earlier['title']} ({earlier['file']}, {card['file']})")
+            continue
         index = position.get(card["title"].casefold())
         previous = data[index] if index is not None else None
         if previous is not None and previous.get("judged_by") == "사람":
@@ -157,8 +163,10 @@ def _judge(args, ctx: Context) -> int:
         lines.append(f"판정: {card['title']}: {card['verdict']} (규칙 {card['rule']}: {card['rule_text']})")
         if previous is not None and previous.get("verdict") != card["verdict"]:
             lines.append(f"  바뀜: {previous.get('verdict')} → {card['verdict']}")
+        if previous is not None and previous.get("url") != card["url"]:
+            lines.append(f"  바뀜: 주소 {previous.get('url')} → {card['url']}")
         applied += 1
-    _, problems = check_entries(data)
+    problems += check_entries(data)[1]
     if problems:
         raise ValueError("\n".join(problems))
     body = yaml.safe_dump(data, allow_unicode=True, sort_keys=False, width=1000)

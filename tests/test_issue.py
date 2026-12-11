@@ -139,8 +139,18 @@ def test_card_reports_leftover_verdict_before_other_problems(tmp_path):
         read_one(tmp_path, text)
 
 
-def test_card_time_is_read_as_text(tmp_path):
-    assert read_one(tmp_path, card_text(time=10))["time"] == "10"
+@pytest.mark.parametrize("raw, expected", [
+    ("1:30", "1:30"), ("10", "10"), ("0", "0"), ('"10분"', "10분"), ("10분", "10분"), ("", ""), (None, "")])
+def test_card_time_is_read_as_source_text(tmp_path, raw, expected):
+    text = card_text(time=None).replace("---\n\n", ("time: " + raw + "\n" if raw is not None else "") + "---\n\n", 1)
+    assert read_one(tmp_path, text)["time"] == expected
+
+
+@pytest.mark.parametrize("value", ["[1, 2]", "{a: 1}"])
+def test_card_time_must_be_a_scalar(tmp_path, value):
+    text = card_text(time=None).replace("---\n\n", f"time: {value}\n---\n\n", 1)
+    with pytest.raises(ValueError, match="example.md: time은 글자여야 함"):
+        read_one(tmp_path, text)
 
 
 def test_read_cards_missing_dir_is_empty(tmp_path):

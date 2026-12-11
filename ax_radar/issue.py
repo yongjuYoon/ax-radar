@@ -54,6 +54,17 @@ CARD_BAN = re.compile(r"!\[|<\s*(img|iframe|script|link|object|embed|video|audio
                       re.IGNORECASE)
 
 
+def _time_text(header: str, name: str) -> str:
+    """The `time` value as written, so `1:30` and `0` are not turned into numbers by YAML."""
+    root = yaml.compose(header, Loader=yaml.SafeLoader)
+    for key, value in root.value:
+        if key.value == "time":
+            if not isinstance(value, yaml.ScalarNode):
+                raise ValueError(f"{name}: time은 글자여야 함")
+            return value.value
+    return ""
+
+
 def split_card(path: Path) -> tuple[dict, str]:
     text = path.read_text(encoding="utf-8")
     lines = text.splitlines()
@@ -78,6 +89,7 @@ def split_card(path: Path) -> tuple[dict, str]:
         raise ValueError(f"{path.name}: reason이 비어 있음")
     if front.get("install") is not None and front["install"] not in INSTALL:
         raise ValueError(f"{path.name}: install은 {', '.join(INSTALL)} 중 하나여야 함")
+    front["time"] = _time_text("\n".join(lines[1:end]), path.name)
     if CARD_BAN.search(text):
         raise ValueError(f"{path.name}: 카드에 그림이나 HTML을 넣을 수 없음")
     return front, "\n".join(lines[end + 1:]).strip()
@@ -89,7 +101,7 @@ def _read_card(path: Path) -> dict:
     return {"file": path.name, "title": front["title"].strip(), "one_liner": str(front.get("one_liner") or ""),
             "tags": front.get("tags", []), "url": str(front.get("url") or ""), "scan": str(front.get("scan") or ""),
             "checked": str(front.get("checked") or ""), "body": body, "install": front.get("install") or "",
-            "time": str(front.get("time") or ""), "criteria": dict(front["criteria"]),
+            "time": front["time"], "criteria": dict(front["criteria"]),
             "reason": front["reason"].strip(), "verdict": verdict, "rule": rule, "rule_text": rule_text}
 
 
