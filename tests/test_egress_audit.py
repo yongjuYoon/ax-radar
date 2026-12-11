@@ -38,7 +38,7 @@ def test_restricted_modules_are_imported_plainly():
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
-                    assert not (alias.name in ONLY_IN and alias.asname), f"{path.name}: {alias.name} as"
+                    assert not alias.asname, f"{path.name}: import {alias.name} as {alias.asname}"
             if isinstance(node, ast.ImportFrom):
                 assert node.module not in {"urllib.request", "feedparser", "os", "urllib"}, f"{path.name}: {node.module}"
 

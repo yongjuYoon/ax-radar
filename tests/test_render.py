@@ -155,3 +155,4 @@ def test_md_link_escapes_image_syntax_and_drops_unsafe_schemes():
     assert md_link("이름", "javascript:alert(1)") == "이름"
     assert md_link("a|b", "data:text/html,x") == "a\\|b"
     assert md_link("카드", "cards/a.md") == "[카드](cards/a.md)"
+    assert md_link("이름", "//x.example/a") == "이름"

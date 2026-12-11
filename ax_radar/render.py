@@ -17,7 +17,7 @@ def md_cell(value: object) -> str:
 
 
 def md_link(text: str, url: str) -> str:
-    if ":" in url and not url.startswith(("http://", "https://")):
+    if url.startswith("//") or (":" in url and not url.startswith(("http://", "https://"))):
         return md_cell(text)
     label = md_cell(text).replace("[", "\\[").replace("]", "\\]")
     target = url.replace(" ", "%20").replace("(", "%28").replace(")", "%29").replace("|", "%7C")

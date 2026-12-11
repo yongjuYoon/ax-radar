@@ -97,7 +97,8 @@ def test_read_cards_missing_dir_is_empty(tmp_path):
 
 
 @pytest.mark.parametrize("text", [
-    "no front matter", "---\ntitle: [unclosed\n---\n", "---\nurl: https://example.com\n---\n", "---\ntitle: X\n"])
+    "no front matter", "---\ntitle: [unclosed\n---\n", "---\nurl: https://example.com\n---\n", "---\ntitle: X\n",
+    "---\ntitle: X\ntags: [1]\n---\n", "---\ntitle: X\ntags: [a, [b]]\n---\n"])
 def test_read_cards_names_the_broken_file(tmp_path, text):
     (tmp_path / "broken.md").write_text(text, encoding="utf-8")
     with pytest.raises(ValueError, match="broken.md"):

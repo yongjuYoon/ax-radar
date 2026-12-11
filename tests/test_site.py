@@ -1,3 +1,4 @@
+import re
 import shutil
 from datetime import date, timedelta
 from html.parser import HTMLParser
@@ -128,6 +129,14 @@ def test_render_site_layout():
     assert '<button type="button" data-filter="전체">전체</button>' in page
     collector = check_structure(page)
     assert collector.tags.count("script") == 1 and collector.tags.count("style") == 1
+
+
+def test_render_site_date_and_issue_cells_do_not_wrap():
+    page = render_site([entry(checked=TODAY)], [], TODAY)
+    assert '<td class="nowrap">2026-12-11</td>' in page
+    assert re.search(r'<td class="nowrap">[^<]*</td></tr>', page)
+    assert ".nowrap { white-space: nowrap; }" in page
+    check_structure(page)
 
 
 def test_render_site_empty():

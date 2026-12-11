@@ -56,7 +56,9 @@ def split_card(path: Path) -> tuple[dict, str]:
     except yaml.YAMLError:
         raise ValueError(f"{path.name}: 머리말을 읽을 수 없음") from None
     title = front.get("title") if isinstance(front, dict) else None
-    if not isinstance(title, str) or not title.strip() or not isinstance(front.get("tags", []), list):
+    tags = front.get("tags", []) if isinstance(front, dict) else []
+    if (not isinstance(title, str) or not title.strip() or not isinstance(tags, list)
+            or not all(isinstance(tag, str) for tag in tags)):
         raise ValueError(f"{path.name}: 머리말을 읽을 수 없음")
     if CARD_BAN.search(text):
         raise ValueError(f"{path.name}: 카드에 그림이나 HTML을 넣을 수 없음")

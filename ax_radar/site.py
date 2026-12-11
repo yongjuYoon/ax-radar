@@ -19,6 +19,7 @@ th, td { border: 1px solid #bbbbbb; padding: 0.3rem 0.5rem; text-align: left; ve
 th { background: #eeeeee; }
 details.card { border: 1px solid #bbbbbb; padding: 0.4rem 0.8rem; margin: 0.5rem 0; }
 summary { cursor: pointer; font-weight: bold; }
+.nowrap { white-space: nowrap; }
 [hidden] { display: none; }"""
 SCRIPT = """\
 (function () {
@@ -99,8 +100,10 @@ def _tags_attr(tags: list) -> str:
     return _e(" ".join(str(tag) for tag in tags))
 
 
-def _row(cells: list[str], tags: list) -> str:
-    return f'<tr data-tags="{_tags_attr(tags)}">' + "".join(f"<td>{cell}</td>" for cell in cells) + "</tr>"
+def _row(cells: list[str], tags: list, nowrap: tuple[int, ...] = ()) -> str:
+    tds = "".join(f'<td class="nowrap">{cell}</td>' if i in nowrap else f"<td>{cell}</td>"
+                  for i, cell in enumerate(cells))
+    return f'<tr data-tags="{_tags_attr(tags)}">' + tds + "</tr>"
 
 
 def _table(head: list[str], rows: list[str]) -> list[str]:
@@ -123,7 +126,7 @@ def _radar_section(entries: list[dict], today: date) -> list[str]:
             if (today - entry["checked"]).days > STALE_DAYS:
                 checked += " (재확인 필요)"
             rows.append(_row([link(entry["name"], entry["url"]), _e(entry["what"]), _e(", ".join(entry["tags"])),
-                              _e(entry["reason"]), _e(checked), _e(entry["issue"])], entry["tags"]))
+                              _e(entry["reason"]), _e(checked), _e(entry["issue"])], entry["tags"], nowrap=(4, 5)))
         lines += [f"<h3>{_e(verdict)} ({len(group)})</h3>",
                   *_table(["이름", "무엇인가", "직군", "근거", "확인일", "이슈"], rows)]
     return lines + ["</section>"]
