@@ -27,6 +27,7 @@ AI에게: 작업을 시작하기 전에 아래 표에서 작업 종류가 맞는
 | Claude Code 보안 리뷰 | 보안 검사 | 조건부로 쓴다 | 서버, HTML 생성, 경로 처리가 새로 생긴 브랜치의 병합 전 | 문서만 바뀐 변경, 변경 내용을 외부 모델로 보낼 수 없는 환경 | 변경 내용이 모델로 감 | [tools/claude-code-security-review.md](tools/claude-code-security-review.md) |
 | frontend-design 스킬 | 화면 디자인 안내 | 조건부로 쓴다 | 새 화면을 만들거나 크게 고칠 때, 부품 모음을 못 쓰는 프로젝트 | 기존 디자인 시스템을 그대로 따라야 할 때, 문구나 여백만 고칠 때, 화면을 띄워 볼 수단이 없을 때 | 없음(글 한 파일) | [tools/frontend-design.md](tools/frontend-design.md) |
 | dataviz 스킬의 색 검사기 | 색 검증 | 쓴다 | 배지, 상태 표시, 차트처럼 색이 뜻을 나르는 화면의 색을 정하기 전 | 색이 꾸밈일 뿐인 화면, 글자 대비만 보면 될 때 | 없음(로컬 계산) | [tools/dataviz-palette-validator.md](tools/dataviz-palette-validator.md) |
+| GitHub CLI (gh) 2.106.1 | GitHub 조작 | 조건부로 쓴다 | 공개 구역에서 푸시 뒤 CI 확인, 저장소 설정 변경 | 외부 접속이 막힌 사내 구역, git만으로 되는 일 | GitHub API로 요청이 감 | [tools/gh.md](tools/gh.md) |
 | UI UX Pro Max 2.15.0 | 화면 디자인 안내 | 쓰지 않는다 | 확인한 경우 없음(영어 랜딩 페이지에 웹 글꼴과 Tailwind를 쓸 수 있을 때 다시 본다) | 한글이 본문인 화면, 외부 자원을 부르면 안 되는 화면, 랜딩 페이지가 아닌 화면 | 스크립트는 없음. 권하는 글꼴이 Google Fonts 주소 | [tools/ui-ux-pro-max.md](tools/ui-ux-pro-max.md) |
 
 ## 검토했지만 쓰지 않은 도구
