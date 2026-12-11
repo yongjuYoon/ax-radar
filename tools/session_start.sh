@@ -1,5 +1,6 @@
 #!/bin/sh
 # Claude Code SessionStart hook: sets this clone up. Never fails the session.
+cd "$(dirname "$0")/.." || exit 0
 py=""
 for candidate in python python3 py; do
   if "$candidate" -c "" >/dev/null 2>&1; then

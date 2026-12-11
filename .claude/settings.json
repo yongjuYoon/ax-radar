@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh tools/session_start.sh",
+            "command": "sh \"$(git rev-parse --show-toplevel)/tools/session_start.sh\"",
             "timeout": 30
           }
         ]

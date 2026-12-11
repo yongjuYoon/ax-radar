@@ -149,7 +149,7 @@ def test_script_imports_only_stdlib():
 def test_settings_json_has_session_hook_and_nothing_else_new():
     data = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
     assert set(data) == {"extraKnownMarketplaces", "enabledPlugins", "hooks"}
-    assert data["hooks"] == {"SessionStart": [{"matcher": "startup", "hooks": [{"type": "command", "command": "sh tools/session_start.sh", "timeout": 30}]}]}
+    assert data["hooks"] == {"SessionStart": [{"matcher": "startup", "hooks": [{"type": "command", "command": 'sh "$(git rev-parse --show-toplevel)/tools/session_start.sh"', "timeout": 30}]}]}
 
 
 def test_session_script_is_executable_and_probes_python():
@@ -168,3 +168,110 @@ def test_license_and_tool_log_exist():
     assert (ROOT / "LICENSE").read_text(encoding="utf-8").startswith("MIT License\n")
     for name in ["README.md", "TEMPLATE.md", "tools/superpowers.md"]:
         assert (ROOT / "docs" / "tool-log" / name).is_file()
+
+
+# --- review fixes ---
+
+def test_unseal_prints_its_line(repo):
+    git(repo, "remote", "add", "origin", "https://github.com/a/b.git")
+    run(repo)
+    assert "푸시 풂: origin" in run(repo, "--zone", "public")
+
+
+@pytest.mark.parametrize("url", ["https://ssh.github.com/a/b.git", "git@github.com:a/b.git"])
+def test_subdomain_and_scp_like_addresses_are_sealed(repo, url):
+    git(repo, "remote", "add", "origin", url)
+    out = run(repo)
+    assert pushes(repo) == ["DISABLED"]
+    assert "푸시 막음: origin → " in out
+
+
+def test_already_disabled_remote_stays_and_reports_nothing(repo):
+    git(repo, "remote", "add", "origin", "https://github.com/a/b.git")
+    run(repo)
+    out = run(repo)
+    assert pushes(repo) == ["DISABLED"]
+    assert "푸시 막음" not in out and "설정 확인: 바꿀 것 없음 (구역 internal)" in out
+
+
+FALLBACK = '점검을 돌리지 못함: pip install -e ".[dev]" 뒤에 ax-radar egress-check'
+
+
+def fake_run(returncode, stdout):
+    def runner(*args, **kwargs):
+        return subprocess.CompletedProcess(args, returncode, stdout, "")
+    return runner
+
+
+def test_egress_exit_one_with_empty_output_falls_back(tmp_path, monkeypatch):
+    monkeypatch.setattr(clone_setup.subprocess, "run", fake_run(1, ""))
+    assert clone_setup._run_egress_check(tmp_path) == FALLBACK
+    monkeypatch.setattr(clone_setup.subprocess, "run", fake_run(0, "  \n"))
+    assert clone_setup._run_egress_check(tmp_path) == FALLBACK
+    monkeypatch.setattr(clone_setup.subprocess, "run", fake_run(2, "text"))
+    assert clone_setup._run_egress_check(tmp_path) == FALLBACK
+
+
+def test_egress_exit_one_with_output_is_passed_through(tmp_path, monkeypatch):
+    monkeypatch.setattr(clone_setup.subprocess, "run", fake_run(1, "[열림] x\n"))
+    assert clone_setup._run_egress_check(tmp_path) == "[열림] x"
+
+
+def test_failed_seal_is_reported_not_claimed(repo, monkeypatch, capsys):
+    git(repo, "remote", "add", "origin", "https://github.com/a/b.git")
+    monkeypatch.setattr(clone_setup, "_seal", lambda root, name: None)
+    assert clone_setup.main([], root=repo) == 0
+    out = capsys.readouterr().out
+    assert "푸시 막기 실패: origin (git 설정을 쓰지 못함)" in out
+    assert "푸시 막음" not in out
+
+
+def test_unreadable_push_address_is_reported(repo, monkeypatch, capsys):
+    git(repo, "remote", "add", "origin", "https://github.com/a/b.git")
+    monkeypatch.setattr(clone_setup, "_push_urls", lambda root, name: None)
+    assert clone_setup.main([], root=repo) == 0
+    assert "푸시 주소 확인 실패: origin" in capsys.readouterr().out
+
+
+def test_global_zone_value_does_not_unseal(repo, empty_config):
+    with open(empty_config, "w", encoding="utf-8") as handle:
+        handle.write("[axradar]\n\tzone = public\n")
+    git(repo, "remote", "add", "origin", "https://github.com/a/b.git")
+    out = run(repo)
+    assert pushes(repo) == ["DISABLED"]
+    assert "푸시 막음: origin" in out
+
+
+def test_rev_parse_failure_shows_git_line(tmp_path, monkeypatch, capsys):
+    def failing(root, *args):
+        return subprocess.CompletedProcess(args, 128, "", "fatal: detected dubious ownership\nhint: more")
+    monkeypatch.setattr(clone_setup, "_git", failing)
+    assert clone_setup.main([], root=tmp_path) == 0
+    assert "git 저장소가 아님: 설정을 바꾸지 않음 (fatal: detected dubious ownership)" in capsys.readouterr().out
+
+
+def test_git_that_cannot_run(tmp_path, monkeypatch, capsys):
+    def missing(*args, **kwargs):
+        raise FileNotFoundError("git")
+    monkeypatch.setattr(clone_setup.subprocess, "run", missing)
+    assert clone_setup.main([], root=tmp_path) == 0
+    assert "git을 찾지 못함: 설정을 바꾸지 않음" in capsys.readouterr().out
+
+
+def test_unexpected_error_still_exits_zero(tmp_path, monkeypatch, capsys):
+    def boom(root):
+        raise RuntimeError("boom\nsecond line")
+    monkeypatch.setattr(clone_setup, "_own_repo", boom)
+    assert clone_setup.main([], root=tmp_path) == 0
+    assert "설정 스크립트 오류: RuntimeError: boom" in capsys.readouterr().out
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="sh not on PATH")
+def test_session_script_works_from_a_subfolder(repo):
+    shutil.copy(ROOT / "tools" / "session_start.sh", repo / "tools" / "session_start.sh")
+    sub = repo / "a" / "b"
+    sub.mkdir(parents=True)
+    done = subprocess.run(["sh", (repo / "tools" / "session_start.sh").as_posix()], cwd=sub,
+                          capture_output=True, text=True, encoding="utf-8", env=os.environ.copy())
+    assert done.returncode == 0, done.stderr
+    assert "개발 절차: docs/process/DEVELOPMENT.md" in done.stdout
