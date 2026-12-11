@@ -26,7 +26,7 @@ description: Use when the AX radar inbox has untriaged items that need Korean su
 3. 항목마다 기록을 만들어 `triage.json`에 JSON 배열로 쓴다.
 4. `ax-radar triage-apply triage.json`을 실행한다. 오류가 나오면 그 기록을 고쳐 파일 전체를 다시 적용한다. 하나라도 틀리면 전체가 거부된다.
 5. 받은 항목이 0건이 될 때까지 2~4를 되풀이한다.
-6. `ax-radar issue`를 실행하고 후보 수를 알린다. 화면(웹 페이지)은 따로 만들 필요가 없다. `ax-radar serve`가 요청마다 만든다. 파일이 필요한 사람이 있으면 `ax-radar site`를 실행해 `site/index.html`을 만든다.
+6. `ax-radar issue`를 실행해 주간 브리핑을 만들고 후보 수를 알린다. 화면(웹 페이지)은 따로 만들 필요가 없다. `ax-radar serve`가 요청마다 만든다. 파일이 필요한 사람이 있으면 `ax-radar site`를 실행해 `site/index.html`을 만든다.
 
 ## 기록 형식
 

@@ -1,6 +1,6 @@
 # AX 레이더
 
-공개 소스의 AI 도구와 사례를 매일 모은다. 에이전트가 분류하고, 사람이 판정해 주간 카드와 판정표로 남긴다.
+공개 소스의 AI 도구와 사례를 매일 모은다. 에이전트가 분류하고 카드를 쓰며, 카드의 여섯 질문 답에서 판정이 계산된다. 사람은 판정을 바꿀 수 있다. 결과는 주간 브리핑의 소개 카드와 판정 목록으로 남는다.
 
 읽는 사람은 세 무리다. SW 개발자, SW 개발자가 아닌 엔지니어(기구, 공정, 설비, 로봇), 스태프(인사, 회계, 전략, 구매 같은 지원 업무)와 마케팅(시장 조사, 콘텐츠, 고객 자료)이다. 개발자가 아니면 아래 "화면으로 보기"만 읽으면 된다.
 
@@ -11,18 +11,19 @@ flowchart LR
     A["수집<br/>(매일, 코드)"] --> B["분류<br/>(주 1회, 에이전트)"]
     B --> C[후보]
     C --> D["카드<br/>(에이전트 초안, 사람 편집)"]
-    D --> E["판정<br/>(사람)"]
-    E --> F[판정표]
+    D --> E["판정<br/>(질문 답에서 계산, 사람이 바꿀 수 있음)"]
+    E --> F[판정 목록]
 ```
 
 ## 빠른 시작
 
-1. Python 3.11 이상을 준비하고 `pip install -e ".[dev]"`로 설치한다.
-2. 항목을 모은다. 외부 접속은 기본으로 꺼져 있으므로 환경 변수를 주고 돌린다. PowerShell은 `$env:AX_RADAR_ALLOW_NETWORK = "1"; ax-radar collect`, bash는 `AX_RADAR_ALLOW_NETWORK=1 ax-radar collect`다. 변수 없이 `ax-radar collect`를 돌리면 `오류: 외부 접속이 꺼져 있음`으로 끝나고 아무것도 쓰지 않는다. 사내 구역에서는 이 단계를 하지 않는다(아래 "두 구역과 외부 전송").
-3. 에이전트에게 "skills/radar-triage/SKILL.md를 따라 이번 주 항목을 분류해 줘"라고 시킨다.
-4. `ax-radar issue`로 주간 후보 목록을 만든다.
-5. 후보 중 고른 것의 카드를 쓴다. `skills/radar-card/SKILL.md`를 따른다.
-6. `radar.yaml`을 고치고 `ax-radar render`로 판정표를 만든다.
+1. 복제한 폴더에서 `python tools/clone_setup.py`를 돌린다. Claude Code 세션이 시작될 때 자동으로 돌지만 조직이나 사용자 설정에서 훅이 꺼져 있으면 돌지 않으므로 직접 돌린다. 푸시 전 훅을 켜고, 사내 구역이면 공개 원격의 푸시를 막고, 끝에 `ax-radar egress-check`를 돌린다. 출력의 뜻은 `docs/egress.md`에 있다. 공개 구역(개인 PC)에서 쓰려면 `python tools/clone_setup.py --zone public`을 한 번 돌린다.
+2. Python 3.11 이상을 준비하고 `pip install -e ".[dev]"`로 설치한다.
+3. 항목을 모은다. 외부 접속은 기본으로 꺼져 있으므로 환경 변수를 주고 돌린다. PowerShell은 `$env:AX_RADAR_ALLOW_NETWORK = "1"; ax-radar collect`, bash는 `AX_RADAR_ALLOW_NETWORK=1 ax-radar collect`다. 변수 없이 `ax-radar collect`를 돌리면 `오류: 외부 접속이 꺼져 있음`으로 끝나고 아무것도 쓰지 않는다. 사내 구역에서는 이 단계를 하지 않는다(아래 "두 구역과 외부 전송").
+4. 에이전트에게 "skills/radar-triage/SKILL.md를 따라 이번 주 항목을 분류해 줘"라고 시킨다.
+5. `ax-radar issue`로 주간 브리핑을 만든다.
+6. 후보의 위에서부터 카드가 없는 3건의 카드를 쓴다. `skills/radar-card/SKILL.md`를 따른다.
+7. `ax-radar judge`로 카드의 답에서 판정을 계산해 `radar.yaml`에 반영하고, `ax-radar render`로 판정 목록(`RADAR.md`)을 만든다. 메신저나 메일로 알리려면 `ax-radar digest`가 붙여 넣을 글을 낸다.
 
 ## 명령
 
@@ -35,8 +36,8 @@ flowchart LR
 | `ax-radar judge` | 그 주의 카드를 읽어 `radar.yaml`에 판정을 반영한다 | `--week`(YYYY-Www) |
 | `ax-radar digest` | 그 주의 소개 카드를 메신저나 메일에 붙여 넣을 글로 화면에 낸다(파일을 쓰지 않는다) | `--week`(YYYY-Www), `--url`(화면 주소) |
 | `ax-radar render` | `radar.yaml`로 `RADAR.md`를 만든다 | |
-| `ax-radar site` | 읽는 화면을 `site/index.html` 한 파일로 쓴다 | |
-| `ax-radar serve` | 읽는 화면을 HTTP로 내준다 | `--host`(기본 `127.0.0.1`), `--port`(기본 8000) |
+| `ax-radar site` | 읽는 화면을 `site/index.html` 한 파일로 쓴다 | `--contact`(검토 요청을 받을 곳. 기본 `운영자`) |
+| `ax-radar serve` | 읽는 화면을 HTTP로 내준다 | `--host`(기본 `127.0.0.1`), `--port`(기본 8000), `--contact` |
 | `ax-radar egress-check` | 이 복제본에서 밖으로 나가는 경로가 막혀 있는지 본다 | 모든 명령 공통의 `--root`는 하위 명령 앞에 쓴다(`ax-radar --root DIR egress-check`) |
 
 모든 명령은 `--root`로 저장소 루트를 받는다. 기본은 현재 폴더다. `--root`는 하위 명령 앞에 쓴다(`ax-radar --root DIR collect`). `--out FILE`과 `triage-apply`의 파일 경로는 `--root`가 아니라 현재 폴더 기준이다.
@@ -48,14 +49,35 @@ flowchart LR
 | 매일 | 수집 | 자동 |
 | 주 1회 | 분류와 후보 만들기 | 에이전트 |
 | 주 1회 | 카드 3~5건 | 에이전트가 초안을 쓰고 사람이 고친다 |
-| 주 1회 | 판정과 판정표 | 사람 |
+| 주 1회 | 판정 계산과 판정 목록. 사람은 판정을 바꿀 수 있다 | `ax-radar judge`와 사람 |
 | 월 1회 | 시연 | 사람 |
 
-판정표의 현재 상태는 [RADAR.md](RADAR.md)에 있다.
+판정 목록의 현재 상태는 [RADAR.md](RADAR.md)에 있다.
+
+## 판정 기준
+
+판정은 여섯 질문에 `예`, `아니오`, `모름`으로 답하고, 규칙 아홉 개를 위에서부터 맞춰 처음 맞는 것으로 정한다. 질문은 이렇다.
+
+1. 지금 쓸 수 있는 물건인가
+2. 우리 업무에 쓸 곳이 있는가
+3. 사내 자료를 밖으로 보내지 않고 쓸 수 있는가
+4. 출처와 이용 조건이 확인되는가
+5. 알려진 결격 사유가 없는가
+6. 우리 조직에서 써 보고 효과를 확인했는가
+
+판정은 다섯이다.
+
+- 채택: 우리 조직에서 써 보고 효과를 확인했다. 해당 업무에 바로 쓴다.
+- 시범: 쓸 조건은 갖췄지만 우리 조직의 결과는 아직 없다. 작은 일 하나에 써 보고 결과를 운영자에게 알린다.
+- 연구: 쓰기 전에 확인할 것이 남았다. 아직 쓰지 않는다. 확인이 끝나면 판정이 바뀐다.
+- 참고: 지금 쓸 물건이 아니거나 우리 업무에 쓸 곳을 찾지 못했다. 이런 것이 있다는 것만 알아 둔다.
+- 보류: 사내 자료를 밖으로 보내야 하거나 결격 사유가 있다. 쓰지 않는다. 이유가 풀리면 다시 본다.
+
+써 본 기록이 없으면 AI는 마지막 질문에 언제나 `모름`으로 답하므로, AI 판정은 시범을 넘지 않는다. 채택은 우리 조직에서 써 보고 효과를 확인한 것에만 붙는다. 질문의 전문과 규칙은 `skills/radar-card/SKILL.md`와 화면의 `판정 기준 보기` 단추에 있다. 같은 자료가 `ax_radar/rubric.py`에 있다.
 
 ## 화면으로 보기
 
-판정표와 호별 카드와 후보를 직군으로 걸러 볼 수 있는 한 쪽짜리 화면이 있다. 읽기 전용이고 외부 자원을 부르지 않는다.
+한 쪽짜리 화면이 있다. 위에서 아래로, 머리에 레이더 그림(고리가 판정이고 점이 도구 하나)과 `판정 기준 보기` 단추가 있고, 그 아래에 직군으로 거르는 단추와 찾기 칸, `이번 주 소개 카드`, 판정 타일이 붙은 판정 목록, `눈여겨볼 소식`, `지난 주간 브리핑`(지난 주차가 있을 때만), `검토 요청`이 이어진다. 읽기 전용이고 외부 자원을 부르지 않는다. 검토 요청을 받을 곳은 `--contact 글`로 정한다.
 
 ```
 ax-radar serve
@@ -76,7 +98,7 @@ ax-radar serve
 
 데이터는 공개 구역에서 사내 구역으로만 흐른다. 반대 방향은 없다. 막는 것은 나가는 방향뿐이다. 화면 서버에 들어오는 접속은 막지 않는다.
 
-구역별로 하는 일은 잠정이다. 사내로 옮기기 전에는 공개 구역에서 수집, 분류, 카드, 판정을 모두 한다. 옮긴 뒤에는 공개 구역은 수집만 하고, 분류와 카드와 판정은 사내 구역에서만 한다.
+구역별로 하는 일은 아직 정해지지 않았다(잠정). 사내로 옮기기 전에는 공개 구역에서 수집, 분류, 카드, 판정을 모두 한다. 옮긴 뒤에는 공개 구역은 수집만 하고, 분류와 카드와 판정은 사내 구역에서만 한다.
 
 네트워크는 기본으로 막혀 있다. 환경 변수 `AX_RADAR_ALLOW_NETWORK=1`이 있을 때만 `ax-radar collect`가 밖으로 접속한다. 공개 구역에서 로컬로 수집하려면 이 변수가 필요하다. 사내 구역에서는 이 변수를 두지 않는다.
 
@@ -87,35 +109,37 @@ ax-radar serve
 코드, 테스트, 스킬, 설정을 바꾸려면 `docs/process/DEVELOPMENT.md`의 절차를 따른다. `tools/process_gate.py`가 CI와 푸시 전 훅에서 이 절차의 산출물을 검사한다. 복제본마다 한 번 할 일은 둘이다.
 
 ```
-git config core.hooksPath .githooks
+python tools/clone_setup.py
 claude plugin install superpowers@claude-plugins-official --scope project
 ```
 
-첫 줄은 푸시 전 훅을 켠다. 둘째 줄은 Superpowers 플러그인을 설치하며 github.com에 닿아야 한다. 닿지 않으면 `DEVELOPMENT.md`를 손으로 따른다.
+첫 줄은 푸시 전 훅을 켜고(`git config core.hooksPath .githooks`와 같다) 사내 구역의 푸시를 막는다. 둘째 줄은 Superpowers 플러그인을 설치하며 github.com에 닿아야 한다. 닿지 않으면 `DEVELOPMENT.md`를 손으로 따른다.
 
 ## 파일 구조
 
 ```
-ax_radar/            vocab.py  store.py  collect.py  render.py  triage.py  issue.py  site.py  serve.py  egress.py  cli.py  __main__.py
+ax_radar/            vocab.py  rubric.py  store.py  collect.py  render.py  triage.py  issue.py  site.py  serve.py  egress.py  cli.py  __main__.py
 tests/               fixtures/ 포함
 skills/              radar-triage/SKILL.md  radar-card/SKILL.md  radar-card/card-template.md
 CONTEXT.md           조직 맥락 (분류와 카드 작성 때 에이전트가 읽는다)
 sources.yaml         수집 소스와 키워드
 radar.yaml           판정 목록 (사람이 관리)
-RADAR.md             판정표 (render가 생성)
+RADAR.md             판정 목록 (render가 생성)
 data/                items.jsonl  triage.jsonl  runs.jsonl
 issues/<주차>/        README.md  cards/<slug>.md
 .github/workflows/   ci.yml  collect.yml
 docs/process/       DEVELOPMENT.md  (개발 절차)
 docs/egress.md       외부 전송 점검표와 사내 설치 절차
-tools/               process_gate.py  (절차 검사)
+docs/tool-log/       README.md  (오픈소스 AI 도구 사용 기록. 도구를 쓰기 전에 docs/tool-log/README.md의 목록을 읽는다)
+tools/               process_gate.py  clone_setup.py  (절차 검사, 복제 후 설정)
+LICENSE              MIT 라이선스
 AGENTS.md  CLAUDE.md  README.md  pyproject.toml
 ```
 
 ## 설정
 
 - `sources.yaml`: 수집 소스. `type`은 `feed`, `github_releases`, `github_search` 셋이다. `filter: false`는 키워드 거름을 끈다. `keywords`는 거름에 쓰는 단어이고, `max_age_days`보다 오래된 항목은 버린다.
-- `radar.yaml`: 판정 목록. 필드는 `name`, `url`, `what`, `verdict`, `reason`, `tags`, `checked`, 선택 `issue`이다. `verdict`는 채택, 시범, 연구, 참고, 보류 중 하나이고 `tags`는 기구, 공정, 설비, 로봇, SW, 스태프, 마케팅, 공통 중에서 고른다.
+- `radar.yaml`: 판정 목록. `ax-radar judge`가 쓰는 파일이다. 필드는 `name`, `url`, `what`, `tags`, `checked`, `criteria`(여섯 질문의 답), `verdict`(`criteria`에서 계산한 값), `reason`, `judged_by`, 선택 `week`와 `install`이다. 사람이 판정을 바꾸면 그 항목에 `judged_by: 사람`으로 적고 `judge`는 그 항목을 덮어쓰지 않는다. `judge`는 파일을 처음부터 다시 쓰므로 손으로 적은 줄 주석은 남지 않는다. `verdict`는 채택, 시범, 연구, 참고, 보류 중 하나이고 `tags`는 기구, 공정, 설비, 로봇, SW, 스태프, 마케팅, 공통 중에서 고른다.
 - `CONTEXT.md`: 조직 맥락. 분류와 카드 작성 때 에이전트가 읽는다.
 - 값 목록을 바꾸려면 `ax_radar/vocab.py`를 고친다.
 
@@ -137,8 +161,9 @@ Windows에서 `CERTIFICATE_VERIFY_FAILED`로 실패하는 소스가 있으면 �
 
 - 공개 소스만 모은다. 원문은 300자 이내 발췌와 링크만 남긴다.
 - 별 수는 부풀릴 수 있다. 새 저장소는 검사와 판정을 거친 뒤에만 쓴다.
-- 판정은 사람이 한다.
-- `radar.yaml`의 12건은 0호 초안이다.
+- 판정은 기준의 질문 답에서 계산한다. 채택은 우리 조직에서 써 본 기록이 있을 때만 나온다.
+- `radar.yaml`의 12건은 초기 목록이다.
+- 코드는 MIT 라이선스다(`LICENSE`). 모은 항목의 제목과 요약의 권리는 각 출처에 있다.
 
 ## 하지 않는 것
 

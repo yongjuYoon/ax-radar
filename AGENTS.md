@@ -2,11 +2,11 @@
 
 ## 이 저장소가 하는 일
 
-공개 소스의 AI 도구와 사례를 매일 모으고, 에이전트가 분류하고, 사람이 판정한다. 결과는 주간 카드와 판정표(`RADAR.md`)로 남긴다.
+공개 소스의 AI 도구와 사례를 매일 모으고, 에이전트가 분류하고, 사람이 판정한다. 결과는 주간 브리핑의 소개 카드와 판정 목록(`RADAR.md`)으로 남긴다.
 
 ## 주간 작업
 
-먼저 `CONTEXT.md`를 읽는다. 그다음 작업에 맞는 스킬을 읽고 따른다.
+먼저 `CONTEXT.md`를 읽는다. 저장소를 복제한 뒤 첫 명령은 `python tools/clone_setup.py`다. Claude Code 세션이 시작될 때 훅이 자동으로 돌리지만, 훅이 꺼져 있으면 직접 돌린다. 그다음 작업에 맞는 스킬을 읽고 따른다.
 
 - 분류: `skills/radar-triage/SKILL.md`
 - 카드: `skills/radar-card/SKILL.md`
@@ -21,8 +21,10 @@ python -m pytest -q
 - `ax-radar collect`: 소스에서 새 항목을 모은다.
 - `ax-radar inbox`: 분류하지 않은 항목을 JSON으로 낸다.
 - `ax-radar triage-apply`: 분류 JSON을 검증하고 저장한다.
-- `ax-radar issue`: 주간 이슈 README를 만든다.
-- `ax-radar render`: `radar.yaml`로 `RADAR.md`를 만든다.
+- `ax-radar issue`: 주간 브리핑 README를 만든다.
+- `ax-radar judge`: 그 주의 카드에서 판정을 계산해 `radar.yaml`에 반영한다.
+- `ax-radar digest`: 그 주의 소개 카드를 메신저나 메일에 붙여 넣을 글로 낸다. 파일을 쓰지 않는다.
+- `ax-radar render`: `radar.yaml`로 판정 목록 `RADAR.md`를 만든다.
 - `ax-radar site`: 읽는 화면을 `site/index.html` 한 파일로 쓴다(git이 무시한다).
 - `ax-radar serve`: 같은 화면을 HTTP로 내준다. 기본 `127.0.0.1:8000`이고 읽기 전용이다.
 - `ax-radar egress-check`: 이 복제본에서 밖으로 나가는 경로가 막혀 있는지 본다. 부모 폴더로 올라가며 저장소를 찾고, `원격 저장소 푸시` 줄이 `git 저장소가 아님`이면 확인된 것이 아니다.
@@ -31,7 +33,8 @@ python -m pytest -q
 
 - `data/*.jsonl`은 명령으로만 바꾼다.
 - `RADAR.md`와 `issues/*/README.md`는 생성물이다. `radar.yaml`과 카드를 고친 뒤 다시 만든다.
-- `radar.yaml`은 사람이 시킬 때만 고친다.
+- `radar.yaml`은 `ax-radar judge`가 쓴다. 사람이 판정을 바꾸면 `judged_by: 사람`으로 적고, 에이전트는 그 항목을 덮어쓰지 않는다.
+- `ax-radar judge`는 `radar.yaml`을 고정된 머리 주석과 함께 처음부터 다시 쓰므로 손으로 적은 줄 주석은 남지 않는다. 남길 말은 항목의 `reason`에 적는다.
 - 테스트는 네트워크를 쓰지 않는다.
 - 비밀값과 내부 정보를 넣지 않는다.
 - 사람이 읽는 글은 한국어로 쓴다. 식별자와 커밋 메시지는 영어로 쓴다.
@@ -48,6 +51,13 @@ python -m pytest -q
 
 Superpowers 플러그인이 있으면 그 스킬(brainstorming, writing-plans, subagent-driven-development, verification-before-completion)을 쓴다. 없으면 `DEVELOPMENT.md`를 손으로 따른다.
 `tools/process_gate.py`가 CI와 푸시 전 훅에서 위 산출물이 있는지 검사한다. 검사를 끄거나 피하지 않는다.
+
+## 도구 기록
+
+- `docs/tool-log/`가 기록의 정본이다. 저장소 밖에 사본을 두지 않는다.
+- 오픈소스 AI 도구를 쓸 만한 작업을 시작하기 전에 `docs/tool-log/README.md`의 목록을 읽고 판단(쓴다, 조건부로 쓴다, 쓰지 않는다)을 따른다.
+- 쓴 뒤에는 그 도구 파일에 이력 한 줄과 실제로 얻은 것, 비효율을 근거와 함께 적는다. 써 보지 않은 것을 써 본 것처럼 적지 않는다. 데이터가 밖으로 나가는지 적는다.
+- 사내 구역에서 적은 것은 밖으로 내보내지 않는다.
 
 ## 외부 전송 금지
 

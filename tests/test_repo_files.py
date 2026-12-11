@@ -4,6 +4,7 @@ import pytest
 import yaml
 
 from ax_radar.issue import read_cards
+from ax_radar.rubric import CRITERIA, RULES
 from helpers import ROOT
 
 SKILLS = ["radar-triage", "radar-card"]
@@ -37,6 +38,20 @@ def test_card_skill_names_template_and_scan():
     text = (ROOT / "skills" / "radar-card" / "SKILL.md").read_text(encoding="utf-8")
     for expected in ["card-template.md", "skillspector scan", "--no-llm", "미검사", "ax-radar issue", "radar.yaml"]:
         assert expected in text
+
+
+def test_card_skill_carries_the_rubric_verbatim():
+    text = (ROOT / "skills" / "radar-card" / "SKILL.md").read_text(encoding="utf-8")
+    for c in CRITERIA:
+        for key in ("id", "question", "yes", "no", "unknown"):
+            assert c[key] in text
+    for number, verdict, sentence in RULES:
+        assert sentence in text
+    for phrase in ["ax-radar judge", "ax-radar render", "ax-radar issue", "card-template.md", "skillspector scan",
+                   "--no-llm", "판정 낱말을 쓰지 않는다", "모름", "위에서부터", "3건", "judged_by: 사람", "써 본 결과",
+                   "install", "time", "주석은 남지 않는다"]:
+        assert phrase in text
+    assert "잠정" not in text and "확정" not in text
 
 
 def test_card_template_is_a_readable_card(tmp_path):
