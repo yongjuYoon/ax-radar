@@ -1,5 +1,4 @@
 """Load and check radar.yaml, and render it as the RADAR.md verdict list."""
-import re
 from datetime import date
 from pathlib import Path
 
@@ -12,7 +11,6 @@ STALE_DAYS = 180
 KNOWN_KEYS = {"name", "url", "what", "tags", "install", "criteria", "verdict", "reason", "judged_by", "checked", "week"}
 JUDGES = ("AI", "사람")
 INSTALL = ("필요", "불필요")
-WEEK_PATTERN = re.compile(r"\d{4}-W\d{2}")
 
 
 def md_cell(value: object) -> str:
@@ -86,8 +84,12 @@ def check_entries(data: object) -> tuple[list[dict], list[str]]:
         if install is not None and install not in INSTALL:
             problem("install", f"{', '.join(INSTALL)} 중 하나여야 함")
         week = raw.get("week")
-        if week is not None and not (isinstance(week, str) and WEEK_PATTERN.fullmatch(week)):
-            problem("week", "주차 형식이 잘못됨 (예: 2026-W50)")
+        if week is not None:
+            from ax_radar.issue import week_range  # local import: issue imports render
+            try:
+                week_range(week if isinstance(week, str) else "")
+            except ValueError:
+                problem("week", "주차 형식이 잘못됨 (예: 2026-W50)")
         judged_by = raw.get("judged_by")
         if judged_by not in JUDGES:
             problem("judged_by", f"{', '.join(JUDGES)} 중 하나여야 함")
@@ -130,9 +132,9 @@ def _entry_block(entry: dict, today: date) -> list[str]:
     if entry["install"]:
         lines.append("- " + ("설치 필요" if entry["install"] == "필요" else "설치 없이 사용"))
     lines.append(f"- 판정 이유: {md_cell(entry['reason'])}")
-    if entry["rule_text"]:
+    if entry["judged_by"] == "AI" and entry["rule_text"]:
         lines.append(f"- 규칙 이유: {md_cell(entry['rule_text'])} (규칙 {entry['rule']}: {RULE_CONDITIONS[entry['rule']]})")
-    if entry["criteria"]:
+    if entry["judged_by"] == "AI" and entry["criteria"]:
         answers = ", ".join(f"{c['question']}: {entry['criteria'][c['id']]}" for c in CRITERIA)
         lines.append(f"- 여섯 답: {md_cell(answers)}")
     checked = entry["checked"].isoformat()

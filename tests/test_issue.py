@@ -93,7 +93,7 @@ def test_week_label_and_span():
     assert week_span("2026-W01") == "12.29 ~ 1.4"
 
 
-@pytest.mark.parametrize("week", ["2026-50", "2026-W54", "W50"])
+@pytest.mark.parametrize("week", ["2026-50", "2026-W54", "W50", "２０２６-W５０"])
 def test_week_range_rejects_bad_weeks(week):
     with pytest.raises(ValueError, match="주차 형식이 잘못됨"):
         week_range(week)
@@ -151,7 +151,7 @@ def test_card_reports_leftover_verdict_before_other_problems(tmp_path):
 
 
 @pytest.mark.parametrize("raw, expected", [
-    ("1:30", "1:30"), ("10", "10"), ("0", "0"), ('"10분"', "10분"), ("10분", "10분"), ("", ""), (None, "")])
+    ("1:30", "1:30"), ("10", "10"), ("0", "0"), ('"10분"', "10분"), ("10분", "10분"), ("", ""), (None, ""), ("null", ""), ("~", "")])
 def test_card_time_is_read_as_source_text(tmp_path, raw, expected):
     text = card_text(time=None).replace("---\n\n", ("time: " + raw + "\n" if raw is not None else "") + "---\n\n", 1)
     assert read_one(tmp_path, text)["time"] == expected
@@ -341,6 +341,22 @@ def test_digest_command_prints_and_writes_nothing(tmp_path, capsys):
     assert captured.out == render_digest("2026-W50", cards, "http://host:8000/") + "\n"
     assert "1. B tool: 시범" in captured.out and captured.err == ""
     assert snapshot(tmp_path) == before
+
+
+def test_issue_readme_shows_the_persons_verdict_from_radar_yaml(tmp_path):
+    radar = [{"name": "b TOOL", "url": "https://example.com/tool", "what": "w", "tags": ["SW"],
+              "verdict": "보류", "reason": "사람이 보류로 정했다.", "judged_by": "사람", "checked": "2026-12-11"}]
+    digest_root(tmp_path, radar)
+    assert main(["--root", str(tmp_path), "issue"], now=NOW) == 0
+    text = (tmp_path / "issues" / "2026-W50" / "README.md").read_text(encoding="utf-8")
+    assert "| 보류 (사람 판정) |" in text and "| 시범 |" not in text
+
+
+def test_issue_readme_without_radar_yaml_shows_the_computed_verdict(tmp_path):
+    digest_root(tmp_path)
+    assert main(["--root", str(tmp_path), "issue"], now=NOW) == 0
+    text = (tmp_path / "issues" / "2026-W50" / "README.md").read_text(encoding="utf-8")
+    assert "| 시범 |" in text and "사람 판정" not in text
 
 
 def test_digest_command_takes_week_and_survives_missing_cards(tmp_path, capsys):

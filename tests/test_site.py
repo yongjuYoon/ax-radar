@@ -599,6 +599,12 @@ def test_script_contract():
         assert name in script, name
 
 
+def test_script_search_text_leaves_out_the_six_answers_and_the_rule_line():
+    script = collect(render([entry()])).code["script"]
+    assert "cloneNode(true)" in script and '".answers, .rule-line"' in script
+    assert "innerHTML" not in script
+
+
 def test_no_script_page_is_readable():
     page = render([entry()], [week("2026-W50", [card()], [candidate()])])
     assert re.search(r'<nav[^>]*id="filters"[^>]*\bhidden\b', page) and re.search(r'<dialog id="help"[^>]*\bopen\b', page)

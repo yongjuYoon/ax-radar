@@ -97,11 +97,19 @@ def _triage_apply(args, ctx: Context) -> int:
     return 0
 
 
+def _shown_cards(ctx: Context, cards: list[dict]) -> list[dict]:
+    """Cards as shown to readers: a person's verdict in radar.yaml replaces the computed one."""
+    radar_path = ctx.root / "radar.yaml"
+    people = human_verdicts(load_radar(radar_path)) if radar_path.exists() else {}
+    return [{**card, "verdict": people[card["title"].casefold()]["verdict"], "by_human": True}
+            if card["title"].casefold() in people else card for card in cards]
+
+
 def _issue(args, ctx: Context) -> int:
     week = args.week or iso_week(ctx.now.date())
     candidates = week_candidates(read_jsonl(ctx.root / "data" / "items.jsonl"),
                                  read_jsonl(ctx.root / "data" / "triage.jsonl"), week, args.top)
-    cards = read_cards(ctx.root / "issues" / week / "cards")
+    cards = _shown_cards(ctx, read_cards(ctx.root / "issues" / week / "cards"))
     write_text(ctx.root / "issues" / week / "README.md", render_issue(week, candidates, cards))
     print(f"주간 브리핑 생성: issues/{week}/README.md (후보 {len(candidates)}건, 카드 {len(cards)}건)")
     return 0
@@ -110,11 +118,7 @@ def _issue(args, ctx: Context) -> int:
 def _digest(args, ctx: Context) -> int:
     week = args.week or iso_week(ctx.now.date())
     week_range(week)
-    cards = read_cards(ctx.root / "issues" / week / "cards")
-    radar_path = ctx.root / "radar.yaml"
-    people = human_verdicts(load_radar(radar_path)) if radar_path.exists() else {}
-    shown = [{**card, "verdict": people[card["title"].casefold()]["verdict"], "by_human": True}
-             if card["title"].casefold() in people else card for card in cards]
+    shown = _shown_cards(ctx, read_cards(ctx.root / "issues" / week / "cards"))
     print(render_digest(week, shown, args.url))
     return 0
 
@@ -147,6 +151,9 @@ def _judge(args, ctx: Context) -> int:
     data = yaml.safe_load(radar_path.read_text(encoding="utf-8"))
     if not isinstance(data, list):
         raise ValueError("radar.yaml: 최상위는 목록이어야 함")
+    broken = check_entries(data)[1]
+    if broken:
+        raise ValueError("radar.yaml을 먼저 고친다\n" + "\n".join(broken))
     data = [dict(raw) if isinstance(raw, dict) else raw for raw in data]
     position = {str(raw.get("name", "")).strip().casefold(): index
                 for index, raw in enumerate(data) if isinstance(raw, dict)}

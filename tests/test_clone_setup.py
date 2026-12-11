@@ -65,6 +65,11 @@ def test_host_rules_match_package():
         assert clone_setup.is_public(clone_setup.remote_host(url)) == egress.is_public(egress.remote_host(url))
 
 
+def test_remote_host_takes_the_text_after_the_last_at_sign():
+    assert clone_setup.remote_host("a@b@github.com:o/r") == "github.com"
+    assert clone_setup.is_public(clone_setup.remote_host("a@b@github.com:o/r"))
+
+
 def test_default_zone_seals_public_remote_and_sets_hooks(repo):
     git(repo, "remote", "add", "origin", "https://github.com/a/b.git")
     out = run(repo)

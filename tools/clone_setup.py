@@ -6,7 +6,6 @@ It always exits 0 so a session start hook never blocks a session.
 """
 import argparse
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -16,7 +15,6 @@ PUBLIC_GIT_HOSTS = ("github.com", "gitlab.com", "bitbucket.org")
 SEALED = "DISABLED"
 ZONES = ("public", "internal")
 
-_SCP_LIKE = re.compile(r"^(?:[^@/:]+@)?([^@/:]+):(?!//)")
 
 
 def remote_host(url: str) -> str:
@@ -27,9 +25,10 @@ def remote_host(url: str) -> str:
             return (urlparse(url).hostname or "").lower().rstrip(".")
         except ValueError:
             return ""
-    match = _SCP_LIKE.match(url)
-    if match and len(match.group(1)) > 1:  # one letter is a Windows drive
-        return match.group(1).lower().rstrip(".")
+    head, colon, _ = url.partition(":")
+    host = head.rpartition("@")[2]  # the text after the last @ before the first colon
+    if colon and "/" not in head and len(host) > 1 and not url[len(head) + 1:].startswith("//"):
+        return host.lower().rstrip(".")  # one letter would be a Windows drive
     return ""
 
 

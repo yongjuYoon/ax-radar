@@ -114,6 +114,18 @@ def test_judge_keeps_human_entries(tmp_path, capsys):
     assert "판정: 새 도구" not in out
 
 
+def test_judge_refuses_an_invalid_radar_yaml_before_merging(tmp_path, capsys):
+    typo = entry("새 도구", verdict="보류", judged_by="사람")
+    typo["judged_by"] = "사랑"
+    write_radar(tmp_path, [typo])
+    write_card(tmp_path)
+    before = (tmp_path / "radar.yaml").read_bytes()
+    assert run_week(tmp_path) == 1
+    err = capsys.readouterr().err
+    assert "radar.yaml을 먼저 고친다" in err and "judged_by" in err
+    assert (tmp_path / "radar.yaml").read_bytes() == before
+
+
 def test_judge_writes_nothing_when_a_card_is_bad(tmp_path, capsys):
     write_radar(tmp_path, [entry("가")])
     write_card(tmp_path, "a.md", title="좋은 카드")

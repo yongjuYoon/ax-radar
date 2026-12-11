@@ -464,7 +464,12 @@ SCRIPT = """\
   var texts = [];
   var dotOf = {};
   for (var i = 0; i < items.length; i++) {
-    texts.push(items[i].textContent.toLowerCase());
+    var copy = items[i].cloneNode(true);
+    var skip = copy.querySelectorAll(".answers, .rule-line");
+    for (var s = 0; s < skip.length; s++) {
+      skip[s].parentNode.removeChild(skip[s]);
+    }
+    texts.push(copy.textContent.toLowerCase());
   }
   for (var d = 0; d < dots.length; d++) {
     dotOf[dots[d].getAttribute("href").slice(1)] = dots[d];

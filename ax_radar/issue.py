@@ -19,7 +19,7 @@ def iso_week(day: date) -> str:
 
 def week_range(week: str) -> tuple[date, date]:
     try:
-        if not re.fullmatch(r"\d{4}-W\d{2}", week):
+        if not re.fullmatch(r"\d{4}-W\d{2}", week, re.ASCII):
             raise ValueError(week)
         monday = date.fromisocalendar(int(week[:4]), int(week[6:]), 1)
     except ValueError:
@@ -61,7 +61,7 @@ def _time_text(header: str, name: str) -> str:
         if key.value == "time":
             if not isinstance(value, yaml.ScalarNode):
                 raise ValueError(f"{name}: time은 글자여야 함")
-            return value.value
+            return "" if value.tag == "tag:yaml.org,2002:null" else value.value
     return ""
 
 
@@ -141,7 +141,7 @@ def render_issue(week: str, candidates: list[dict], cards: list[dict]) -> str:
         lines += CARD_HEAD
         for card in cards:
             cells = [md_link(card["title"], "cards/" + card["file"]), md_cell(card["one_liner"]),
-                     md_cell(", ".join(card["tags"])), md_cell(card["verdict"])]
+                     md_cell(", ".join(card["tags"])), md_cell(card["verdict"] + (" (사람 판정)" if card.get("by_human") else ""))]
             lines.append("| " + " | ".join(cells) + " |")
     else:
         lines.append("아직 카드가 없다.")

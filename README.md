@@ -21,7 +21,7 @@ flowchart LR
 2. Python 3.11 이상을 준비하고 `pip install -e ".[dev]"`로 설치한다.
 3. 항목을 모은다. 외부 접속은 기본으로 꺼져 있으므로 환경 변수를 주고 돌린다. PowerShell은 `$env:AX_RADAR_ALLOW_NETWORK = "1"; ax-radar collect`, bash는 `AX_RADAR_ALLOW_NETWORK=1 ax-radar collect`다. 변수 없이 `ax-radar collect`를 돌리면 `오류: 외부 접속이 꺼져 있음`으로 끝나고 아무것도 쓰지 않는다. 사내 구역에서는 이 단계를 하지 않는다(아래 "두 구역과 외부 전송").
 4. 에이전트에게 "skills/radar-triage/SKILL.md를 따라 이번 주 항목을 분류해 줘"라고 시킨다.
-5. `ax-radar issue`로 주간 브리핑을 만든다.
+5. `ax-radar issue`로 주간 브리핑을 만든다. `radar.yaml`에 사람 판정이 있는 카드는 그 판정에 `(사람 판정)`을 붙여 보인다.
 6. 후보의 위에서부터 카드가 없는 3건의 카드를 쓴다. `skills/radar-card/SKILL.md`를 따른다.
 7. `ax-radar judge`로 카드의 답에서 판정을 계산해 `radar.yaml`에 반영하고, `ax-radar render`로 판정 목록(`RADAR.md`)을 만든다. 메신저나 메일로 알리려면 `ax-radar digest`가 붙여 넣을 글을 낸다.
 

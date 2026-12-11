@@ -101,6 +101,9 @@ def test_human_entry_with_criteria_is_checked_for_form_only(tmp_path):
     ({"criteria": {"usable": "예"}}, "criteria: 빠진 질문"),
     ({"install": "예"}, "install: 필요, 불필요 중 하나여야 함"),
     ({"week": "50주차"}, "week: 주차 형식이 잘못됨"),
+    ({"week": "2026-W00"}, "week: 주차 형식이 잘못됨"),
+    ({"week": "2026-W99"}, "week: 주차 형식이 잘못됨"),
+    ({"week": "２０２６-W５０"}, "week: 주차 형식이 잘못됨"),
     ({"issue": "0호"}, "알 수 없는 키: issue"),
 ])
 def test_entry_problems(tmp_path, changes, fragment):
@@ -111,6 +114,12 @@ def test_entry_problems(tmp_path, changes, fragment):
 def test_loaded_entry_carries_rule(tmp_path):
     loaded = load(tmp_path, [entry()])[0]
     assert (loaded["rule"], loaded["rule_text"], loaded["week"], loaded["install"]) == (9, RULES[8][2], "", "")
+
+
+def test_radar_md_hides_the_computed_rule_for_a_persons_entry():
+    text = render_radar([parsed(entry(name="가", verdict="보류", judged_by="사람"))], TODAY)
+    assert "### [가]" in text and "- 판정 이유:" in text
+    assert "- 규칙 이유:" not in text and "- 여섯 답:" not in text
 
 
 def test_radar_md_explains_and_groups():

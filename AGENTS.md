@@ -21,7 +21,7 @@ python -m pytest -q
 - `ax-radar collect`: 소스에서 새 항목을 모은다.
 - `ax-radar inbox`: 분류하지 않은 항목을 JSON으로 낸다.
 - `ax-radar triage-apply`: 분류 JSON을 검증하고 저장한다.
-- `ax-radar issue`: 주간 브리핑 README를 만든다.
+- `ax-radar issue`: 주간 브리핑 README를 만든다. 사람 판정이 있는 카드는 `(사람 판정)`을 붙여 보인다.
 - `ax-radar judge`: 그 주의 카드에서 판정을 계산해 `radar.yaml`에 반영한다.
 - `ax-radar digest`: 그 주의 소개 카드를 메신저나 메일에 붙여 넣을 글로 낸다. 파일을 쓰지 않는다.
 - `ax-radar render`: `radar.yaml`로 판정 목록 `RADAR.md`를 만든다.
