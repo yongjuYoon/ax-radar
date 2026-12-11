@@ -1,167 +1,475 @@
-"""Reader page: the verdict list and each weekly briefing as one self-contained, offline HTML file."""
+"""Reader page: a radar of the verdicts over the weekly cards, the verdict list and the older weeks, as one offline file.
+
+The scope in the hero draws one dot per entry of the verdict list, in the ring of its verdict. Everything below it
+is plain reading: this week's cards, the list with its filters, the news, older weeks, and the help dialog.
+"""
 import html
+import math
 import re
 from datetime import date
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from ax_radar.issue import read_cards, week_candidates, week_label, week_range, week_span
+from ax_radar.issue import card_sections, iso_week, read_cards, week_candidates, week_label, week_range, week_span
 from ax_radar.render import STALE_DAYS, human_verdicts
-from ax_radar.rubric import CRITERIA, RULE_CONDITIONS, RULES, VERDICT_INFO
+from ax_radar.rubric import CRITERIA, RULE_CONDITIONS, RULES, VERDICT_INFO, VERDICT_SHORT
 from ax_radar.vocab import TAGS, VERDICTS
 
 CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
-EMPTY_NOTE = '<p class="empty" hidden>고른 조건에 맞는 것이 없다. 직군이나 판정을 전체로 바꿔 본다.</p>'
+# One note per card grid and news grid (the verdict choice does not apply there), and one for the whole verdict list.
+EMPTY_NOTE = '<p class="empty" hidden>고른 조건에 맞는 것이 없다. 직군을 전체로 바꾸거나 찾는 낱말을 지워 본다.</p>'
+LIST_EMPTY_NOTE = ('<p class="empty" id="no-match" hidden>고른 조건에 맞는 것이 없다. '
+                   "직군이나 판정을 전체로 바꾸거나 찾는 낱말을 지워 본다.</p>")
 FILTER_TAGS = tuple(tag for tag in TAGS if tag != "공통")
+STATEMENT = ("우리 일에 쓸 만한 AI 도구를 매주 고르고,", "써도 되는지를 알려 준다.")
+STEPS = ("내 직군을 고른다", "소개 카드를 읽는다", "써도 되는지 판정을 본다")
+SCOPE_CAPTION = "점 하나가 판정 목록의 도구 하나다. 안쪽 고리일수록 바로 쓸 수 있다."
+SCOPE_CROWDED = "자리가 모자라 점을 다 그리지 못했다. 건수는 위 숫자가 맞다."
+
+# -- radar scope geometry (SVG user units; 0 degrees is right, angles run counter-clockwise) --------
+SCOPE_W, SCOPE_H = 456, 270
+SCOPE_CX, SCOPE_CY = 228, 244
+RING_RADII = (60, 100, 140, 180, 216)                      # outer radius of each verdict's band, centre outward
+RING_TRACKS = ((26, 46), (73, 88), (113, 128), (153, 168), (192, 207))   # (inner, outer) dot track of each band
+BAND_TINTS = (0.3, 0.2, 0.13, 0.08, 0.04)                  # fill opacity of each band, centre outward
+DOT_R = 6
+DOT_STEP = 15                                              # least arc distance between two dots on one track
+ARC_FROM, ARC_TO = 168.0, 12.0                             # dots run from the left end of the arc to the right end
+TICKS = ((4.5, 5, 1, 5), (6, 8, 1.6, 30))                  # (beyond the outer ring, length, thickness, every n degrees)
+SWEEP_START, SWEEP_TIME = 0.25, 1.6                        # seconds: the sweep waits, then crosses the half disc
+
 STYLE = """\
 :root {
   color-scheme: light dark;
-  --bg: #f5f6f8; --paper: #ffffff; --ink: #191919; --muted: #666666;
-  --rule: #c2c2c2; --hair: #e7e7e7;
-  --go: #257de0; --stop: #f47230; --fill: #1b5fb0; --fill-ink: #ffffff; --link: #1b5fb0;
+  --page: #f2f4f7; --surface: #ffffff; --ink: #17202e; --sub: #465264; --muted: #5f6b7c;
+  --line: #e3e7ed; --line-strong: #cbd3de;
+  --link: #1b5fd1; --accent: #2f6fed; --accent-ink: #ffffff; --accent-soft: #edf3ff; --accent-line: #c9d9f8;
+  --chip: #eef1f5; --chip-ink: #3c4758; --bar: rgba(242, 244, 247, 0.9);
+  --hero-a: #0a1a3c; --hero-b: #12306f; --hero-c: #1d4fbf; --hero-sub: #c9d6f2;
+  --shadow-1: 0 1px 2px rgba(16, 24, 40, 0.05), 0 2px 8px rgba(16, 24, 40, 0.06);
+  --shadow-2: 0 4px 10px -2px rgba(16, 24, 40, 0.1), 0 18px 36px -12px rgba(16, 24, 40, 0.2);
+  --shadow-3: 0 24px 64px -12px rgba(8, 15, 30, 0.45);
+  --채택-bg: #e3f6ec; --채택-ink: #0a6b3d; --채택-mark: #12a05c;
+  --시범-bg: #e7f0ff; --시범-ink: #1750c4; --시범-mark: #2f6fed;
+  --연구-bg: #fff3d6; --연구-ink: #8a4b00; --연구-mark: #c27a00;
+  --참고-bg: #eef0f3; --참고-ink: #465161; --참고-mark: #7b8798;
+  --보류-bg: #ffe9ea; --보류-ink: #b3202c; --보류-mark: #e5484d;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #121212; --paper: #191919; --ink: #efefef; --muted: #9c9c9c;
-    --rule: #474747; --hair: #303030;
-    --go: #338ced; --stop: #e76624; --fill: #338ced; --fill-ink: #121212; --link: #7db4f5;
+    --page: #0e1116; --surface: #171b23; --ink: #e8ecf2; --sub: #b4bdca; --muted: #98a3b3;
+    --line: #2a303b; --line-strong: #3d4553;
+    --link: #8ab4ff; --accent: #5b93ff; --accent-ink: #0b1220; --accent-soft: #162441; --accent-line: #27407a;
+    --chip: #232936; --chip-ink: #c3cbd8; --bar: rgba(14, 17, 22, 0.88);
+    --hero-a: #071127; --hero-b: #0e2658; --hero-c: #17409c;
+    --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4); --shadow-2: 0 14px 34px -12px rgba(0, 0, 0, 0.75);
+    --shadow-3: 0 24px 64px -12px rgba(0, 0, 0, 0.85);
+    --채택-bg: #12301f; --채택-ink: #5fdc98; --채택-mark: #34c77b;
+    --시범-bg: #14274d; --시범-ink: #8ab4ff; --시범-mark: #5b93ff;
+    --연구-bg: #3a2a08; --연구-ink: #f5c451; --연구-mark: #f0b429;
+    --참고-bg: #262b34; --참고-ink: #b6bfcc; --참고-mark: #8793a3;
+    --보류-bg: #421a1d; --보류-ink: #ff9aa0; --보류-mark: #f2686d;
   }
 }
+.v-채택 { --v-bg: var(--채택-bg); --v-ink: var(--채택-ink); --v-mark: var(--채택-mark); --v-dot: #57e39a; }
+.v-시범 { --v-bg: var(--시범-bg); --v-ink: var(--시범-ink); --v-mark: var(--시범-mark); --v-dot: #8fbcff; }
+.v-연구 { --v-bg: var(--연구-bg); --v-ink: var(--연구-ink); --v-mark: var(--연구-mark); --v-dot: #ffd166; }
+.v-참고 { --v-bg: var(--참고-bg); --v-ink: var(--참고-ink); --v-mark: var(--참고-mark); --v-dot: #d5dbe6; }
+.v-보류 { --v-bg: var(--보류-bg); --v-ink: var(--보류-ink); --v-mark: var(--보류-mark); --v-dot: #ff9a9e; }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body {
-  margin: 0; background: var(--bg); color: var(--ink);
-  font-family: system-ui, "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  margin: 0; background: var(--page); color: var(--ink);
+  font-family: "Pretendard Variable", Pretendard, system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo",
+    "Malgun Gothic", "Noto Sans KR", sans-serif;
   font-size: 1rem; line-height: 1.65; word-break: keep-all; overflow-wrap: break-word;
 }
-.page { max-width: 62rem; margin: 0 auto; padding: 0 1rem 4rem; }
-h1, h2, h3, h4 { line-height: 1.3; margin: 0; }
-h1 { font-size: 1.75rem; font-weight: 800; }
-h2 { font-size: 1.375rem; font-weight: 800; margin: 3rem 0 0.75rem; }
-h3 { font-size: 1.125rem; font-weight: 700; }
-h4 { font-size: 1rem; font-weight: 700; }
-p { margin: 0.25rem 0; max-width: 44rem; }
-ul, ol, dl { margin: 0; padding: 0; }
+.wrap { max-width: 72rem; margin: 0 auto; padding: 0 1.25rem; }
+h1, h2, h3, h4 { margin: 0; line-height: 1.3; }
+p { margin: 0.25rem 0; }
+p, dd, li, figcaption { text-wrap: pretty; }
+ul, ol, dl, dd, figure { margin: 0; padding: 0; }
 a { color: var(--link); text-underline-offset: 0.2em; overflow-wrap: anywhere; }
 code { font-size: 0.95em; overflow-wrap: anywhere; }
 button, input { font: inherit; color: inherit; }
-:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
-.top { padding: 2rem 0 1.25rem; border-bottom: 2px solid var(--ink); }
-.masthead { display: flex; flex-wrap: wrap; gap: 0.75rem 1rem; align-items: center; justify-content: space-between; }
-.lead { font-size: 1.0625rem; margin-top: 0.5rem; }
-.updated { color: var(--muted); font-size: 0.875rem; }
-.control, #open-help, #close-help {
-  min-height: 2.5rem; padding: 0.35rem 0.85rem; border: 1px solid var(--rule); border-radius: 3px;
-  background: var(--paper); cursor: pointer;
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+/* hero: the one bold element */
+.hero {
+  color: #ffffff;
+  background:
+    radial-gradient(46rem 26rem at 82% 108%, rgba(96, 165, 255, 0.42), transparent 62%),
+    linear-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px) 0 -1px / 100% 140px,
+    linear-gradient(90deg, rgba(255, 255, 255, 0.07) 1px, transparent 1px) -1px 0 / 140px 100%,
+    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px) 0 -1px / 100% 28px,
+    linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px) -1px 0 / 28px 100%,
+    linear-gradient(120deg, var(--hero-a) 0%, var(--hero-b) 58%, var(--hero-c) 100%);
 }
-.control:hover, #open-help:hover, #close-help:hover { border-color: var(--ink); }
-.start { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; align-items: baseline; margin: 1.25rem 0 0; }
-.start h2 { font-size: 1rem; margin: 0; }
-.steps { list-style: none; display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; counter-reset: step; }
-.steps li { counter-increment: step; }
-.steps li::before { content: counter(step); font-weight: 800; margin-right: 0.4rem; }
-.filters { margin: 1.25rem 0 0; padding: 1rem 0 0.75rem; border-top: 1px solid var(--rule); }
-.filter { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr); gap: 0.5rem; align-items: start; margin-bottom: 0.5rem; }
-.filter-name { font-weight: 700; padding-top: 0.45rem; }
+.hero :focus-visible { outline-color: #ffffff; }
+.hero-top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.125rem 0 0; }
+.brand { display: flex; align-items: center; gap: 0.625rem; }
+.brand h1 { font-size: 1.1875rem; font-weight: 800; }
+.mark { width: 1.75rem; height: 1.75rem; flex: none; }
+#open-help {
+  display: inline-flex; align-items: center; gap: 0.5rem; min-height: 2.5rem; padding: 0.375rem 1.125rem 0.375rem 0.875rem;
+  border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.4); background: rgba(255, 255, 255, 0.12);
+  color: #ffffff; font-weight: 700; cursor: pointer;
+}
+#open-help:hover { background: rgba(255, 255, 255, 0.22); }
+#open-help svg { width: 1.25rem; height: 1.25rem; flex: none; }
+.hero-main {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 29rem); gap: 1.5rem 3rem; align-items: center;
+  padding: 1.75rem 0 2.25rem;
+}
+.edition {
+  display: inline-flex; flex-wrap: wrap; gap: 0 0.625rem; align-items: baseline; margin: 0; padding: 0.1875rem 0.8125rem;
+  border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.26); background: rgba(255, 255, 255, 0.1);
+  font-size: 0.875rem; font-weight: 700;
+}
+.edition span + span { font-weight: 400; color: var(--hero-sub); }
+.statement {
+  margin: 0.875rem 0 0; font-size: clamp(1.5rem, 2.7vw, 2rem); font-weight: 800; line-height: 1.32;
+  letter-spacing: -0.02em; text-wrap: balance;
+}
+.statement span { display: block; }
+.start { display: flex; flex-wrap: wrap; gap: 0.5rem 0.875rem; align-items: center; margin-top: 1.375rem; }
+.start h2 { font-size: 0.9375rem; font-weight: 700; color: var(--hero-sub); }
+.steps { list-style: none; display: flex; flex-wrap: wrap; gap: 0.5rem; counter-reset: step; }
+.steps li {
+  counter-increment: step; display: flex; align-items: center; gap: 0.5rem; padding: 0.25rem 0.875rem 0.25rem 0.3125rem;
+  border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.18); background: rgba(255, 255, 255, 0.08);
+  font-size: 0.9375rem;
+}
+.steps li::before {
+  content: counter(step); display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; flex: none;
+  border-radius: 50%; background: #ffffff; color: #0a1a3c; font-size: 0.8125rem; font-weight: 800;
+}
+.updated { margin: 1.125rem 0 0; color: var(--hero-sub); font-size: 0.8125rem; }
+.scope-svg { display: block; width: 100%; height: auto; }
+.rings { filter: drop-shadow(0 0 3px rgba(110, 170, 255, 0.95)); }
+.ring { fill: none; stroke: rgba(196, 220, 255, 0.6); stroke-width: 1.25; }
+.ring-4 { stroke: rgba(226, 238, 255, 0.95); stroke-width: 1.75; }
+.spoke { stroke: rgba(255, 255, 255, 0.13); stroke-width: 1; }
+.ticks { fill: none; stroke: rgba(214, 230, 255, 0.55); }
+.base { stroke: rgba(226, 238, 255, 0.7); stroke-width: 1.25; }
+.axis { fill: #e4ecfb; font-size: 12px; font-weight: 700; text-anchor: middle; }
+.blip circle {
+  fill: var(--v-dot); stroke: rgba(7, 17, 39, 0.55); stroke-width: 1; filter: drop-shadow(0 0 4px var(--v-dot));
+  transform-box: fill-box; transform-origin: center;
+}
+.blip:hover circle { stroke: #ffffff; stroke-width: 2; }
+.blip.off { opacity: 0.2; }
+.sweep { opacity: 0; transform-origin: 228px 244px; }
+.sweep line { stroke: rgba(210, 232, 255, 0.95); stroke-width: 1.5; }
+.scope-legend {
+  list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 0.125rem 1.125rem;
+  margin-top: 0.625rem; font-size: 0.875rem;
+}
+.scope-legend li { display: flex; align-items: center; gap: 0.375rem; }
+.scope-legend b { font-variant-numeric: tabular-nums; }
+.hero .dot { background: var(--v-dot); }
+.scope figcaption { margin-top: 0.375rem; text-align: center; color: #ffffff; font-size: 0.8125rem; text-wrap: balance; }
+.crowded { display: block; color: #ffffff; }
+
+/* filter bar */
+.filters { background: var(--bar); border-bottom: 1px solid var(--line); }
+.filters-row { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; align-items: center; justify-content: space-between; padding-top: 0.625rem; padding-bottom: 0.625rem; }
+.filter { display: flex; align-items: center; gap: 0.625rem; min-width: 0; }
+.filter-name { color: var(--sub); font-size: 0.9375rem; font-weight: 700; white-space: nowrap; }
 .choices { display: flex; flex-wrap: wrap; gap: 0.375rem; }
-.choices .control[aria-pressed="true"] { border: 2px solid var(--ink); font-weight: 800; padding: calc(0.35rem - 1px) calc(0.85rem - 1px); }
-.choices .control[aria-pressed="true"]::before { content: "\\2713\\00a0"; }
-#q { width: 100%; max-width: 24rem; min-height: 2.5rem; padding: 0.35rem 0.6rem; border: 1px solid var(--rule); border-radius: 3px; background: var(--paper); }
-#count { color: var(--muted); font-size: 0.9375rem; margin-top: 0.5rem; }
-.sheet { background: var(--paper); border: 1px solid var(--rule); }
-.group + .group { border-top: 2px solid var(--ink); }
-.group-head { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: baseline; padding: 0.875rem 1rem; border-bottom: 1px solid var(--rule); }
-.group-head p { color: var(--muted); font-size: 0.9375rem; margin: 0; }
-.entry { display: grid; grid-template-columns: 4.25rem minmax(0, 1fr); gap: 0 1rem; padding: 1rem; border-top: 1px solid var(--hair); }
-.group-head + .entry { border-top: 0; }
-.entry-head { display: flex; flex-wrap: wrap; gap: 0.125rem 0.75rem; align-items: baseline; }
-.entry-body { grid-column: 2; }
-.name { font-size: 1.125rem; }
-.tags, .meta { list-style: none; display: flex; flex-wrap: wrap; gap: 0 0.875rem; color: var(--muted); font-size: 0.875rem; }
-.what { font-weight: 600; }
-.reason { color: var(--ink); }
-.meta { margin-top: 0.375rem; }
-.meta .stale { color: var(--ink); font-weight: 700; }
-.why { margin-top: 0.5rem; max-width: 44rem; }
-.why summary, .card summary, .week > summary { cursor: pointer; }
-.why summary { color: var(--link); font-size: 0.9375rem; }
-.answers { display: grid; grid-template-columns: minmax(0, 1fr) auto; margin-top: 0.5rem; border-top: 1px solid var(--hair); }
-.answers dt, .answers dd { margin: 0; padding: 0.3rem 0; border-bottom: 1px solid var(--hair); }
-.answers dd { font-weight: 400; text-align: right; padding-left: 1rem; }
-.empty, .none { padding: 0.875rem 1rem; color: var(--muted); }
-.badge {
-  display: inline-block; min-width: 3.5em; text-align: center; padding: 0.0625rem 0.5rem;
-  border: 2px solid var(--muted); border-radius: 3px; font-weight: 800; font-size: 0.9375rem; line-height: 1.5;
-  color: var(--ink); background: var(--paper); white-space: nowrap;
+.control {
+  min-height: 2.25rem; padding: 0.1875rem 0.875rem; border-radius: 999px; border: 1px solid var(--line-strong);
+  background: var(--surface); font-size: 0.9375rem; cursor: pointer;
 }
-.badge-채택 { background: var(--fill); border-color: var(--fill); color: var(--fill-ink); }
-.badge-시범 { border-color: var(--go); }
-.badge-연구 { border-color: var(--muted); }
-.badge-참고 { border-style: dashed; border-color: var(--muted); }
-.badge-보류 { border-width: 3px; border-color: var(--stop); padding: 0 calc(0.5rem - 1px); }
-.week { margin: 0 0 0.75rem; border-top: 2px solid var(--ink); }
-.week > summary { padding: 0.75rem 0; font-size: 1.125rem; font-weight: 700; }
-.span { color: var(--muted); font-weight: 400; }
-.week h3 { font-size: 1rem; margin: 1rem 0 0.5rem; }
-.list { background: var(--paper); border: 1px solid var(--rule); }
-.list > .item + .item { border-top: 1px solid var(--hair); }
-.card > summary { display: grid; grid-template-columns: 4.25rem minmax(0, 1fr); gap: 0 1rem; padding: 0.875rem 1rem; }
-.card > summary > span:last-child { display: block; }
-.card-line { display: block; }
-.card-line strong, .one-liner { display: block; }
-.card-body { padding: 0 1rem 1rem calc(5.25rem + 1rem); }
-.card-body h4 { margin-top: 0.75rem; }
-.card-body ul { padding-left: 1.25rem; }
-.news { padding: 0.875rem 1rem; }
-.news-title { font-weight: 700; }
-.news strong { margin-right: 0.5rem; }
-.request { margin-top: 3rem; padding-top: 1rem; border-top: 2px solid var(--ink); }
-dialog { color: var(--ink); background: var(--paper); border: 2px solid var(--ink); padding: 0; margin: 3rem auto 0; max-width: 44rem; width: 100%; position: static; }
-dialog:modal { position: fixed; margin: auto; width: calc(100% - 2rem); max-height: calc(100% - 2rem); overflow: auto; animation: open-help 160ms ease-out; }
-dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
-@keyframes open-help { from { opacity: 0; transform: translateY(0.5rem); } to { opacity: 1; transform: none; } }
-.help { padding: 1.25rem 1.25rem 1.5rem; }
-.help-head { display: flex; gap: 1rem; align-items: center; justify-content: space-between; padding-bottom: 0.75rem; border-bottom: 2px solid var(--ink); }
-.help h3 { margin: 1.5rem 0 0.5rem; }
-.help h4 { margin: 1rem 0 0.25rem; }
-.help ol { padding-left: 1.5rem; }
-.help ol li { margin: 0.25rem 0; }
-.legend { display: grid; grid-template-columns: 4.25rem minmax(0, 1fr); gap: 0.5rem 1rem; }
-.legend dt, .legend dd { margin: 0; }
-.legend dd p { margin: 0; }
-.meanings { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); gap: 0.125rem 0.75rem; }
-.meanings dt { font-weight: 700; }
-.meanings dd { margin: 0; }
-.words dt { font-weight: 700; margin-top: 0.5rem; }
-.words dd { margin: 0; }
-.rules li { margin: 0.5rem 0; }
-.rule-when { display: block; font-weight: 700; }
-.rule-then { display: flex; flex-wrap: wrap; gap: 0.25rem 0.5rem; align-items: baseline; }
-.rule-line { margin-top: 0.5rem; }
+.control:hover { border-color: var(--ink); }
+.control[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; }
+#q {
+  width: 16rem; max-width: 100%; min-height: 2.25rem; padding: 0.1875rem 0.875rem; border-radius: 999px;
+  border: 1px solid var(--line-strong); background: var(--surface);
+}
+
+/* sections */
+main { padding-bottom: 4rem; }
+main > section { margin-top: 3.25rem; scroll-margin-top: 4.5rem; }
+.section-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.125rem 0.875rem; }
+h2 { font-size: 1.5rem; font-weight: 800; letter-spacing: -0.02em; }
+.week-of { display: flex; flex-wrap: wrap; gap: 0 0.5rem; align-items: baseline; margin: 0; color: var(--sub); font-size: 0.9375rem; }
+.week-of b { color: var(--ink); }
+.lead { max-width: 44rem; margin: 0.25rem 0 1.125rem; color: var(--sub); }
+.empty, .none { margin: 0; padding: 0.875rem 1.25rem; border: 1px dashed var(--line-strong); border-radius: 14px; color: var(--muted); }
+.card-grid > .empty, .news-grid > .empty { grid-column: 1 / -1; }
+#no-match { margin-top: 1.5rem; }
+
+/* verdict chip, plain chips, marks */
+.badge {
+  display: inline-flex; align-items: center; gap: 0.375rem; padding: 0.0625rem 0.625rem 0.0625rem 0.5rem; border-radius: 8px;
+  border: 1px solid transparent; background: var(--v-bg, var(--chip)); color: var(--v-ink, var(--chip-ink));
+  font-size: 0.875rem; font-weight: 700; line-height: 1.6; white-space: nowrap;
+}
+.badge::before { content: ""; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--v-mark, var(--muted)); }
+.chip {
+  display: inline-flex; align-items: center; padding: 0.0625rem 0.5rem; border-radius: 8px; border: 1px solid transparent;
+  background: var(--chip); color: var(--chip-ink); font-size: 0.8125rem; font-weight: 600; line-height: 1.6; white-space: nowrap;
+}
+.dot { display: inline-block; width: 0.625rem; height: 0.625rem; flex: none; border-radius: 50%; background: var(--v-mark, var(--muted)); }
+.tags { list-style: none; display: flex; flex-wrap: wrap; gap: 0.3125rem; }
+
+/* weekly cards: raised */
+.card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19.5rem), 1fr)); gap: 1rem; }
+.card {
+  position: relative; display: flex; flex-direction: column; overflow: hidden; background: var(--surface);
+  border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow-1);
+}
+.card::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 4px; background: var(--v-mark, var(--line-strong)); }
+.card:not([open]):hover { box-shadow: var(--shadow-2); transform: translateY(-2px); }
+.card[open] { grid-column: 1 / -1; box-shadow: var(--shadow-2); }
+.card > summary {
+  flex: 1 1 auto; display: flex; flex-direction: column; gap: 0.375rem; padding: 1.375rem 1.25rem 1.125rem;
+  list-style: none; cursor: pointer;
+}
+.card > summary::-webkit-details-marker { display: none; }
+.card > summary:focus-visible { outline-offset: -5px; border-radius: 14px; }
+.card-verdict { display: flex; flex-wrap: wrap; gap: 0.25rem 0.5rem; align-items: center; }
+.verdict-do { color: var(--v-ink, var(--sub)); font-size: 0.875rem; font-weight: 700; }
+.card-verdict .judged { margin-left: auto; color: var(--muted); font-size: 0.8125rem; }
+.card-title { display: block; margin-top: 0.5rem; font-size: 1.1875rem; font-weight: 800; line-height: 1.38; letter-spacing: -0.01em; }
+.one-liner { display: block; color: var(--sub); }
+.card > summary > .tags { margin-top: 0.375rem; }
+.excerpts { display: grid; gap: 0.625rem; margin-top: 0.625rem; padding-top: 0.875rem; border-top: 1px solid var(--line); }
+.excerpt { display: block; }
+.excerpt-name { display: block; color: var(--muted); font-size: 0.8125rem; font-weight: 700; }
+.excerpt-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: 0.9375rem; line-height: 1.6; }
+.card-foot { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: auto; padding-top: 0.875rem; }
+.more { display: inline-flex; align-items: center; gap: 0.4375rem; margin-left: auto; color: var(--link); font-size: 0.9375rem; font-weight: 700; }
+.more::after, .why > summary::after, .week > summary::after {
+  content: ""; width: 0.4375rem; height: 0.4375rem; flex: none; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+}
+.card[open] .more::after, .why[open] > summary::after, .week[open] > summary::after { transform: translateY(2px) rotate(225deg); }
+.card:not([open]) .when-open, .card[open] .when-closed, .card[open] .excerpts { display: none; }
+.card-body { display: grid; gap: 1.5rem 2.5rem; padding: 1.25rem 1.25rem 1.5rem; border-top: 1px solid var(--line); }
+.card-text { max-width: 44rem; min-width: 0; }
+.card-text h4 { margin: 1.25rem 0 0.25rem; font-size: 1rem; font-weight: 800; }
+.card-text h4:first-child { margin-top: 0; }
+.card-text ul { padding-left: 1.25rem; }
+.card-text li { margin: 0.25rem 0; }
+.card-facts { align-self: start; min-width: 0; padding: 1rem 1.125rem; border-radius: 12px; background: var(--page); font-size: 0.9375rem; }
+.facts > div { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: 0.5rem; padding: 0.3125rem 0; }
+.facts dt { color: var(--muted); font-weight: 700; }
+.facts .judged { margin-left: 0.375rem; color: var(--sub); }
+.card-why { margin-top: 0.75rem; padding-top: 0.875rem; border-top: 1px solid var(--line-strong); }
+.card-why h4 { margin-bottom: 0.5rem; color: var(--muted); font-size: 0.875rem; font-weight: 700; }
+
+/* verdict list */
+.tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.625rem; }
+.tile {
+  position: relative; display: grid; gap: 0; min-width: 0; padding: 0.8125rem 1rem 0.75rem; text-align: left; border-radius: 12px;
+  border: 1px solid var(--line); background: var(--surface); cursor: pointer;
+}
+.tile:disabled { color: var(--ink); cursor: default; }
+.tile:not(:disabled):hover { border-color: var(--line-strong); box-shadow: var(--shadow-1); }
+.tile-name { display: flex; align-items: center; gap: 0.4375rem; font-size: 0.9375rem; font-weight: 700; }
+.tile-count { color: var(--sub); font-size: 0.9375rem; }
+.tile-count b {
+  margin-right: 0.125rem; color: var(--ink); font-size: 1.875rem; font-weight: 800; line-height: 1.25;
+  letter-spacing: -0.02em; font-variant-numeric: tabular-nums;
+}
+.tile-zero .tile-count b { color: var(--muted); }
+.tile-do { color: var(--muted); font-size: 0.8125rem; }
+.tile:not(:disabled)[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-soft); }
+.tile:not(:disabled)[aria-pressed="true"]::after {
+  content: ""; position: absolute; top: 0.9375rem; right: 1rem; width: 0.375rem; height: 0.6875rem;
+  border-right: 2px solid var(--accent); border-bottom: 2px solid var(--accent); transform: rotate(45deg);
+}
+#count { margin: 0.875rem 0 0; color: var(--sub); font-size: 0.9375rem; }
+.group { margin-top: 1.5rem; }
+.group-head { display: flex; flex-wrap: wrap; gap: 0.25rem 0.875rem; align-items: baseline; margin-bottom: 0.5rem; }
+.group-head h3 { display: flex; align-items: center; gap: 0.5rem; font-size: 1.0625rem; font-weight: 800; }
+.group-head p { margin: 0; color: var(--sub); font-size: 0.9375rem; }
+.group > .none { margin-top: -0.25rem; padding: 0; border: 0; font-size: 0.9375rem; }
+.panel { overflow: hidden; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+.panel > .item { margin-top: -1px; border-top: 1px solid var(--line); }
+.entry { padding: 0.75rem 1.25rem; scroll-margin-top: 5rem; }
+.entry:target { background: var(--accent-soft); box-shadow: inset 4px 0 0 var(--accent); }
+.entry-head { display: flex; flex-wrap: wrap; gap: 0.25rem 0.625rem; align-items: center; }
+.name { margin-right: auto; font-size: 1.0625rem; font-weight: 800; }
+.name a, .news-title a { text-decoration: none; }
+.name a:hover, .name a:focus-visible, .news-title a:hover, .news-title a:focus-visible { text-decoration: underline; }
+.what { margin: 0.1875rem 0 0; font-weight: 700; line-height: 1.55; }
+.reason { max-width: 44rem; margin: 0; color: var(--sub); font-size: 0.9375rem; line-height: 1.6; }
+.meta {
+  list-style: none; display: flex; flex-wrap: wrap; gap: 0 calc(1.5rem + 1px); margin-top: 0.375rem; padding-right: 9.5rem;
+  overflow: hidden; color: var(--muted); font-size: 0.875rem; line-height: 1.5rem;
+}
+.meta li { display: flex; align-items: center; gap: 0.75rem; margin-left: calc(-1.5rem - 1px); }
+.meta li::before { content: ""; width: 1px; height: 0.75rem; margin-left: 0.75rem; background: var(--line-strong); }
+.meta .stale { color: var(--ink); font-weight: 700; }
+.why { margin-top: -1.5rem; }
+.why > summary {
+  display: flex; align-items: center; gap: 0.4375rem; width: fit-content; height: 1.5rem; margin-left: auto;
+  color: var(--link); font-size: 0.9375rem; font-weight: 700; list-style: none; cursor: pointer;
+}
+.why > summary::-webkit-details-marker { display: none; }
+.why-body { margin-top: 0.75rem; padding: 0.875rem 1.125rem; border-radius: 12px; background: var(--page); font-size: 0.9375rem; }
+.rule-line { display: flex; flex-wrap: wrap; gap: 0.125rem 0.625rem; align-items: baseline; margin: 0 0 0.5rem; }
+.rule-no { font-weight: 800; }
+.rule-when { font-weight: 700; }
+.answers { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.answers dt, .answers dd { padding: 0.3125rem 0; border-top: 1px solid var(--line); }
+.answers dd { padding-left: 1rem; text-align: right; }
 .answers strong { font-weight: 800; }
-[hidden] { display: none; }
-@media (prefers-reduced-motion: reduce) { dialog:modal { animation: none; } }
+
+/* news: flat */
+.news-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr)); gap: 0.75rem; }
+.news { min-width: 0; padding: 1rem 1.25rem 1.0625rem; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+.news-title { margin: 0; font-weight: 800; line-height: 1.45; }
+.news-meta { display: flex; flex-wrap: wrap; gap: 0.375rem 0.875rem; align-items: center; margin-top: 0.5rem; }
+.meter { display: inline-flex; align-items: center; gap: 0.5rem; color: var(--sub); font-size: 0.8125rem; font-weight: 600; white-space: nowrap; }
+.meter-bar { display: inline-flex; gap: 2px; }
+.meter-bar i { width: 0.75rem; height: 0.375rem; border-radius: 2px; background: var(--line-strong); }
+.meter-bar i.on { background: var(--accent); }
+.news-lines { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 0.25rem 0.75rem; margin-top: 0.625rem; font-size: 0.9375rem; }
+.news-lines dt { color: var(--muted); font-weight: 700; }
+
+/* older weeks on a timeline */
+.timeline { display: grid; gap: 0.75rem; margin-top: 1rem; margin-left: 0.3125rem; padding-left: 1.375rem; border-left: 2px solid var(--line-strong); }
+.week { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+.week::before {
+  content: ""; position: absolute; top: 1.3125rem; left: calc(-1.375rem - 7px); width: 0.75rem; height: 0.75rem;
+  border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px var(--page);
+}
+.week > summary { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: center; padding: 0.9375rem 1.25rem; font-weight: 800; list-style: none; cursor: pointer; }
+.week > summary::-webkit-details-marker { display: none; }
+.week > summary::after { margin-left: auto; color: var(--muted); }
+.week > summary:focus-visible { border-radius: 12px; }
+.span { color: var(--sub); font-weight: 400; }
+.week-body { padding: 0 1.25rem 1.25rem; }
+.week-body h3 { margin: 1rem 0 0.625rem; font-size: 1rem; font-weight: 800; }
+
+/* request */
+.request { padding: 1.375rem 1.5rem; border-radius: 16px; border: 1px solid var(--accent-line); background: var(--accent-soft); }
+.request h2 { font-size: 1.1875rem; }
+.request p { margin: 0.25rem 0 0; }
+
+/* popup */
+dialog {
+  position: static; width: 100%; max-width: 46rem; margin: 3rem auto 0; padding: 0; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--line); border-radius: 20px;
+}
+dialog:modal {
+  position: fixed; width: calc(100% - 2rem); max-height: calc(100% - 2rem); margin: auto; overflow: auto;
+  border-color: transparent; box-shadow: var(--shadow-3);
+}
+dialog::backdrop { background: rgba(8, 15, 30, 0.6); }
+.help-head {
+  display: flex; gap: 1rem; align-items: center; justify-content: space-between; padding: 1rem 1.5rem;
+  border-bottom: 1px solid var(--line); background: var(--surface); border-radius: 20px 20px 0 0;
+}
+dialog:modal .help-head { position: sticky; top: 0; z-index: 1; }
+.help-head h2 { font-size: 1.25rem; }
+#close-help { min-height: 2.25rem; padding: 0.1875rem 1rem; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); font-weight: 700; cursor: pointer; }
+#close-help:hover { border-color: var(--ink); }
+.help-body { padding: 0.25rem 1.5rem 1.75rem; }
+.help h3 { margin: 1.75rem 0 0.625rem; font-size: 1.0625rem; font-weight: 800; }
+.help h4 { margin: 1.125rem 0 0.375rem; font-size: 1rem; font-weight: 800; }
+.legend-row { display: grid; grid-template-columns: 4.75rem minmax(0, 1fr); gap: 0.75rem; padding: 0.625rem 0; border-top: 1px solid var(--line); }
+.legend-row p { margin: 0; }
+.legend-row .do { color: var(--sub); font-size: 0.9375rem; }
+.how { list-style: none; display: grid; gap: 0.5rem; counter-reset: how; }
+.how li { counter-increment: how; display: grid; grid-template-columns: 1.625rem minmax(0, 1fr); gap: 0.625rem; }
+.how li::before {
+  content: counter(how); display: inline-grid; place-items: center; width: 1.625rem; height: 1.625rem; margin-top: 0.0625rem;
+  border-radius: 50%; background: var(--chip); color: var(--chip-ink); font-size: 0.8125rem; font-weight: 800;
+}
+.meanings { display: grid; grid-template-columns: 3.75rem minmax(0, 1fr); gap: 0.25rem 0.75rem; font-size: 0.9375rem; }
+.meanings dt { font-weight: 800; }
+.rules { list-style: none; }
+.rules li { display: grid; grid-template-columns: 3.75rem minmax(0, 1fr); gap: 0.125rem 0.75rem; padding: 0.625rem 0; border-top: 1px solid var(--line); }
+.rules .rule-then { grid-column: 2; display: flex; flex-wrap: wrap; gap: 0.25rem 0.625rem; align-items: baseline; }
+.words dt { margin-top: 0.625rem; font-weight: 800; }
+
+@media (min-width: 48rem) {
+  .filters { position: sticky; top: 0; z-index: 5; -webkit-backdrop-filter: saturate(1.5) blur(10px); backdrop-filter: saturate(1.5) blur(10px); }
+}
+@media (min-width: 62rem) {
+  .card-body { grid-template-columns: minmax(0, 1fr) minmax(0, 23rem); }
+  .why-body .answers { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; }
+  .why-body .answers dd:nth-of-type(odd) { margin-right: 2.5rem; }
+}
+@media (max-width: 62rem) {
+  .hero-main { grid-template-columns: minmax(0, 1fr); padding-top: 1.5rem; }
+  .scope { width: 100%; max-width: 29rem; margin: 0 auto; }
+  .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 @media (max-width: 30rem) {
-  .entry, .card > summary { grid-template-columns: minmax(0, 1fr); gap: 0.375rem; }
-  .entry-body { grid-column: 1; }
-  .card-body { padding-left: 1rem; }
-  .filter { grid-template-columns: minmax(0, 1fr); gap: 0.25rem; }
-  .filter-name { padding-top: 0; }
-}"""
+  .wrap { padding: 0 1rem; }
+  .hero-top { padding-top: 0.75rem; }
+  #open-help { min-height: 2.25rem; padding: 0.25rem 0.875rem 0.25rem 0.625rem; font-size: 0.9375rem; }
+  .hero-main { gap: 0.875rem; padding: 1rem 0 1.125rem; }
+  .statement { margin-top: 0.75rem; }
+  .statement span { display: inline; }
+  .start { gap: 0.375rem 0.875rem; margin-top: 0.875rem; }
+  .steps { gap: 0.375rem; }
+  .steps li { gap: 0.375rem; padding: 0.125rem 0.6875rem 0.125rem 0.1875rem; font-size: 0.875rem; }
+  .steps li::before { width: 1.375rem; height: 1.375rem; }
+  .updated { margin-top: 0.625rem; }
+  .axis { font-size: 14px; }
+  .scope-legend { gap: 0.125rem 0.75rem; margin-top: 0.375rem; }
+  .scope figcaption { margin-top: 0.25rem; }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .filters-row { padding-top: 0.75rem; padding-bottom: 0.75rem; }
+  .filter { flex-wrap: wrap; }
+  #q { width: 100%; }
+  .news-lines { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .news-lines dd { margin-bottom: 0.375rem; }
+  .entry, .card > summary, .card-body { padding-left: 1rem; padding-right: 1rem; }
+  .meta { padding-right: 0; }
+  .why { margin-top: 0.25rem; }
+  .why > summary { margin-left: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+  .blip { transition: opacity 200ms ease; }
+  .blip circle { animation: blip 420ms ease-out both; }
+  .sweep { animation: sweep 1.6s cubic-bezier(0.4, 0, 0.6, 1) 0.25s; }
+  .card { transition: box-shadow 160ms ease, transform 160ms ease; }
+  .more::after, .why > summary::after, .week > summary::after { transition: transform 160ms ease; }
+  dialog:modal { animation: open-help 180ms ease-out; }
+}
+@keyframes sweep { 0% { transform: rotate(0deg); opacity: 0; } 10% { opacity: 1; } 88% { opacity: 1; } 100% { transform: rotate(180deg); opacity: 0; } }
+@keyframes blip { from { opacity: 0; transform: scale(0.2); } to { opacity: 1; transform: scale(1); } }
+@keyframes open-help { from { opacity: 0; transform: translateY(0.5rem); } to { opacity: 1; transform: none; } }
+[hidden] { display: none; }"""
+
 SCRIPT = """\
 (function () {
   var help = document.getElementById("help");
   var filters = document.getElementById("filters");
   var query = document.getElementById("q");
   var count = document.getElementById("count");
+  var listNote = document.getElementById("no-match");
   var items = document.querySelectorAll(".item");
-  var notes = document.querySelectorAll("p.empty");
+  var notes = document.querySelectorAll(".card-grid > .empty, .news-grid > .empty");
   var groups = document.querySelectorAll(".group");
   var tagButtons = document.querySelectorAll("button[data-filter-tag]");
   var verdictButtons = document.querySelectorAll("button[data-filter-verdict]");
+  var dots = document.querySelectorAll("a[data-jump]");
   var chosen = { tag: "전체", verdict: "전체" };
   var texts = [];
+  var dotOf = {};
   for (var i = 0; i < items.length; i++) {
     texts.push(items[i].textContent.toLowerCase());
+  }
+  for (var d = 0; d < dots.length; d++) {
+    dotOf[dots[d].getAttribute("href").slice(1)] = dots[d];
+  }
+
+  function mark(element, name, on) {
+    if (on) {
+      element.classList.add(name);
+    } else {
+      element.classList.remove(name);
+    }
   }
 
   function press(buttons, name, value) {
@@ -172,25 +480,51 @@ SCRIPT = """\
 
   function apply() {
     var words = query.value.trim().toLowerCase();
+    var narrowed = chosen.tag !== "전체" || words !== "";
     var total = 0;
     var shown = 0;
+    var matched = 0;
+    var facet = {};
     for (var n = 0; n < items.length; n++) {
       var item = items[n];
+      var listed = item.getAttribute("data-kind") === "verdict";
+      var verdict = item.getAttribute("data-verdict");
       var tags = (item.getAttribute("data-tags") || "").split(" ");
       var tagOk = chosen.tag === "전체" || tags.indexOf(chosen.tag) >= 0 || tags.indexOf("공통") >= 0;
-      var verdictOk = chosen.verdict === "전체" || item.getAttribute("data-verdict") === chosen.verdict;
       var wordOk = words === "" || texts[n].indexOf(words) >= 0;
-      item.hidden = !(tagOk && verdictOk && wordOk);
-      if (item.getAttribute("data-kind") === "verdict") {
+      var verdictOk = !listed || chosen.verdict === "전체" || verdict === chosen.verdict;
+      item.hidden = !(tagOk && wordOk && verdictOk);
+      if (listed) {
         total += 1;
+        if (tagOk && wordOk) {
+          matched += 1;
+          facet[verdict] = (facet[verdict] || 0) + 1;
+        }
         if (!item.hidden) {
           shown += 1;
         }
+        if (dotOf[item.id]) {
+          mark(dotOf[item.id], "off", item.hidden);
+        }
       }
     }
-    count.textContent = "판정 목록 " + total + "건 가운데 " + shown + "건이 보인다";
-    for (var g = 0; g < groups.length; g++) {
-      groups[g].hidden = chosen.verdict !== "전체" && !groups[g].classList.contains("group-" + chosen.verdict);
+    if (count) {
+      count.textContent = "판정 목록 " + total + "건 가운데 " + shown + "건이 보인다";
+    }
+    for (var t = 0; t < verdictButtons.length; t++) {
+      var value = verdictButtons[t].getAttribute("data-filter-verdict");
+      var number = value === "전체" ? matched : (facet[value] || 0);
+      verdictButtons[t].querySelector("b").textContent = number;
+      mark(verdictButtons[t], "tile-zero", number === 0);
+      for (var g = 0; g < groups.length; g++) {
+        if (groups[g].getAttribute("data-group") === value) {
+          groups[g].querySelector(".group-count").textContent = number + "건";
+          groups[g].hidden = (chosen.verdict !== "전체" && chosen.verdict !== value) || (narrowed && number === 0);
+        }
+      }
+    }
+    if (listNote) {
+      listNote.hidden = !(narrowed && shown === 0);
     }
     for (var e = 0; e < notes.length; e++) {
       var siblings = notes[e].parentNode.children;
@@ -206,6 +540,7 @@ SCRIPT = """\
 
   function bind(buttons, name, key) {
     for (var b = 0; b < buttons.length; b++) {
+      buttons[b].disabled = false;
       buttons[b].addEventListener("click", function () {
         chosen[key] = this.getAttribute(name);
         press(buttons, name, chosen[key]);
@@ -217,6 +552,16 @@ SCRIPT = """\
   bind(tagButtons, "data-filter-tag", "tag");
   bind(verdictButtons, "data-filter-verdict", "verdict");
   query.addEventListener("input", apply);
+  for (var j = 0; j < dots.length; j++) {
+    dots[j].addEventListener("click", function () {
+      chosen.tag = "전체";
+      chosen.verdict = "전체";
+      query.value = "";
+      press(tagButtons, "data-filter-tag", "전체");
+      press(verdictButtons, "data-filter-verdict", "전체");
+      apply();
+    });
+  }
   filters.hidden = false;
   apply();
 
@@ -290,19 +635,34 @@ def load_issues(root: Path, items: list[dict], triage: list[dict], top: int = 10
              "candidates": week_candidates(items, triage, week, top)} for week in sorted(weeks, reverse=True)]
 
 
+def _first_paragraph(text: str) -> str:
+    """The first paragraph as one plain line: code marks and link addresses are dropped, the words stay."""
+    first = re.split(r"\n\s*\n", text.strip())[0]
+    plain = CODE_OR_LINK.sub(lambda m: m.group(1) if m.group(1) is not None else m.group(2), first)
+    return " ".join(line.strip().removeprefix("- ") for line in plain.splitlines() if line.strip())
+
+
 def _e(value: object) -> str:
     return html.escape(str(value))
 
 
+def _host(url: str) -> str:
+    """The host name as the visible text of a source link; the whole address when it has none."""
+    try:
+        return urlsplit(url).hostname or url
+    except ValueError:
+        return url
+
+
 def _badge(verdict: str) -> str:
-    return f'<span class="badge badge-{_e(verdict)}">{_e(verdict)}</span>'
+    return f'<span class="badge v-{_e(verdict)}">{_e(verdict)}</span>'
 
 
 def _facts(values: list[str], inline: bool = False) -> str:
-    """A row of short facts; each value is already escaped."""
+    """A row of chips; each value is already escaped. Spans where only phrasing content is allowed (a summary)."""
     row, cell = ("span", "span") if inline else ("ul", "li")
-    cells = "".join(f"<{cell}>{value}</{cell}>" for value in values if value)
-    return f'<{row} class="meta">{cells}</{row}>' if cells else ""
+    cells = "".join(f'<{cell} class="chip">{value}</{cell}>' for value in values if value)
+    return f'<{row} class="tags">{cells}</{row}>' if cells else ""
 
 
 def _item_attrs(kind: str, tags: list, verdict: str | None) -> str:
@@ -314,16 +674,127 @@ def _week_text(week: str) -> str:
     return week_label(week) if week else "초기 목록"
 
 
-# -- help dialog -------------------------------------------------------------
+# -- radar scope ---------------------------------------------------------------
+
+
+def scope_capacity(ring: int) -> int:
+    """How many dots one ring holds: dots alternate between two tracks, so the inner track decides."""
+    span = math.radians(ARC_FROM - ARC_TO)
+    return int(2 * RING_TRACKS[ring][0] * span // DOT_STEP)
+
+
+def scope_points(ring: int, count: int) -> list[tuple[float, float, float]]:
+    """Where the dots of one ring go, left to right: (x, y, angle in degrees). Never more than the ring holds."""
+    inner, outer = RING_TRACKS[ring]
+    count = min(count, scope_capacity(ring))
+    points = []
+    for i in range(count):
+        angle = ARC_FROM - (i + 0.5) / count * (ARC_FROM - ARC_TO)
+        radius = (outer if i % 2 == 0 else inner) + (i * 7) % 5 - 2
+        points.append((round(SCOPE_CX + radius * math.cos(math.radians(angle)), 1),
+                       round(SCOPE_CY - radius * math.sin(math.radians(angle)), 1), angle))
+    return points
+
+
+def _scope(groups: list[tuple[str, list[dict]]], ids: dict[int, int]) -> list[str]:
+    cx, cy, top = SCOPE_CX, SCOPE_CY, RING_RADII[-1]
+    dome = f"M{cx - top} {cy}A{top} {top} 0 0 1 {cx + top} {cy}Z"
+    stops, inner = [], 0
+    for radius, tint in zip(RING_RADII, BAND_TINTS):           # hard steps: one flat tint per band
+        stops += [f'<stop offset="{inner / top:.4f}" stop-color="#8fbcff" stop-opacity="{tint}"/>',
+                  f'<stop offset="{radius / top:.4f}" stop-color="#8fbcff" stop-opacity="{tint}"/>']
+        inner = radius
+    lines = [f'<svg class="scope-svg" viewBox="0 0 {SCOPE_W} {SCOPE_H}" aria-hidden="true" focusable="false">',
+             f'<defs><clipPath id="scope-dome"><path d="{dome}"/></clipPath>'
+             f'<radialGradient id="scope-bands" cx="{cx}" cy="{cy}" r="{top}" gradientUnits="userSpaceOnUse">'
+             + "".join(stops) + "</radialGradient>"
+             f'<radialGradient id="scope-glow" cx="{cx}" cy="{cy}" r="{top}" gradientUnits="userSpaceOnUse">'
+             '<stop offset="0" stop-color="#d9e8ff" stop-opacity="0.38"/>'
+             '<stop offset="0.55" stop-color="#9cc3ff" stop-opacity="0.06"/>'
+             '<stop offset="1" stop-color="#9cc3ff" stop-opacity="0"/></radialGradient>'
+             f'<linearGradient id="scope-beam" gradientUnits="userSpaceOnUse" x1="{cx - top}" y1="{cy + 96}" '
+             f'x2="{cx - top}" y2="{cy}"><stop offset="0" stop-color="#bfdcff" stop-opacity="0"/>'
+             '<stop offset="1" stop-color="#bfdcff" stop-opacity="0.42"/></linearGradient></defs>',
+             f'<path class="bands" d="{dome}" fill="url(#scope-bands)"/>',
+             f'<path class="dome" d="{dome}" fill="url(#scope-glow)"/>']
+    first = RING_RADII[0]
+    for degrees in (30, 60, 90, 120, 150):
+        cos, sin = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+        lines.append(f'<line class="spoke" x1="{cx + first * cos:.1f}" y1="{cy - first * sin:.1f}" '
+                     f'x2="{cx + top * cos:.1f}" y2="{cy - top * sin:.1f}"/>')
+    for beyond, length, thickness, every in TICKS:             # tick marks: a dashed arc outside the outer ring
+        radius = top + beyond
+        period = math.pi * radius * every / 180
+        lines.append(f'<path class="ticks" d="M{cx - radius:g} {cy}A{radius:g} {radius:g} 0 0 1 {cx + radius:g} {cy}" '
+                     f'stroke-width="{length}" stroke-dasharray="{thickness} {period - thickness:.3f}" '
+                     f'stroke-dashoffset="{thickness / 2}"/>')
+    lines.append('<g class="rings">')
+    for index, radius in enumerate(RING_RADII):
+        lines.append(f'<path class="ring ring-{index}" d="M{cx - radius} {cy}A{radius} {radius} 0 0 1 {cx + radius} {cy}"/>')
+    lines += ["</g>", f'<line class="base" x1="0" y1="{cy}" x2="{SCOPE_W}" y2="{cy}"/>']
+    trail = math.radians(30)
+    bx, by = round(cx - top * math.cos(trail), 1), round(cy + top * math.sin(trail), 1)
+    lines.append(f'<g clip-path="url(#scope-dome)"><g class="sweep">'
+                 f'<path d="M{cx} {cy}L{bx} {by}A{top} {top} 0 0 1 {cx - top} {cy}Z" fill="url(#scope-beam)"/>'
+                 f'<line x1="{cx}" y1="{cy}" x2="{cx - top}" y2="{cy}"/></g></g>')
+    by_verdict = dict(groups)
+    for ring, verdict in enumerate(VERDICTS):
+        entries = by_verdict.get(verdict, [])
+        for entry, (x, y, angle) in zip(entries, scope_points(ring, len(entries))):
+            delay = SWEEP_START + SWEEP_TIME * (180 - angle) / 180
+            lines.append(f'<a class="blip v-{_e(verdict)}" href="#v{ids[id(entry)]}" data-jump tabindex="-1">'
+                         f'<circle cx="{x}" cy="{y}" r="{DOT_R}" style="animation-delay:{delay:.2f}s">'
+                         f'<title>{_e(entry["name"])} ({_e(verdict)})</title></circle></a>')
+    inner = 0
+    for ring, verdict in enumerate(VERDICTS):
+        middle = (inner + RING_RADII[ring]) / 2 if ring else 0
+        inner = RING_RADII[ring]
+        for x in ((cx,) if ring == 0 else (cx - middle, cx + middle)):
+            lines.append(f'<text class="axis" x="{x:g}" y="{cy + 18}">{_e(verdict)}</text>')
+    return lines + ["</svg>"]
+
+
+def _hero(groups: list[tuple[str, list[dict]]], ids: dict[int, int], latest: dict | None, today: date) -> list[str]:
+    counts = {verdict: len(group) for verdict, group in groups}
+    drawn = sum(min(counts.get(verdict, 0), scope_capacity(ring)) for ring, verdict in enumerate(VERDICTS))
+    crowded = f' <span class="crowded">{SCOPE_CROWDED}</span>' if drawn < sum(counts.values()) else ""
+    lines = ['<header class="hero">', '<div class="wrap">', '<div class="hero-top">',
+             '<div class="brand"><svg class="mark" viewBox="0 0 28 28" aria-hidden="true" focusable="false">'
+             '<path d="M3 22a11 11 0 0 1 22 0" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>'
+             '<path d="M8.5 22a5.5 5.5 0 0 1 11 0" fill="none" stroke="#ffffff" stroke-opacity="0.65" stroke-width="2.2" '
+             'stroke-linecap="round"/><circle cx="19.5" cy="10.5" r="2.6" fill="#57e39a"/></svg><h1>AX 레이더</h1></div>',
+             '<button type="button" id="open-help"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">'
+             '<circle cx="10" cy="10" r="8.4" fill="none" stroke="currentColor" stroke-width="1.6"/>'
+             '<path d="M7.5 7.8a2.6 2.6 0 1 1 3.8 2.3c-.8.4-1.3.9-1.3 1.8" fill="none" stroke="currentColor" stroke-width="1.6" '
+             'stroke-linecap="round"/><circle cx="10" cy="14.4" r="1" fill="currentColor"/></svg>판정 기준 보기</button>', "</div>",
+             '<div class="hero-main">', '<div class="hero-text">']
+    if latest:
+        lines.append(f'<p class="edition"><span>{_e(week_label(latest["week"]))}</span>'
+                     f'<span>{_e(week_span(latest["week"]))}</span></p>')
+    lines += ['<p class="statement">' + " ".join(f"<span>{_e(part)}</span>" for part in STATEMENT) + "</p>",
+              '<div class="start"><h2>처음이라면</h2><ol class="steps">'
+              + "".join(f"<li>{_e(step)}</li>" for step in STEPS) + "</ol></div>",
+              f'<p class="updated">화면 갱신 {today.isoformat()}</p>', "</div>",
+              '<figure class="scope">', *_scope(groups, ids),
+              '<ul class="scope-legend">'
+              + "".join(f'<li><span class="dot v-{_e(v)}"></span>{_e(v)} <b>{counts.get(v, 0)}</b></li>' for v in VERDICTS)
+              + "</ul>",
+              f"<figcaption>{SCOPE_CAPTION}{crowded}</figcaption>",
+              "</figure>", "</div>", "</div>", "</header>"]
+    return lines
+
+
+# -- help dialog -----------------------------------------------------------------
 
 
 def _help_dialog() -> list[str]:
     lines = ['<dialog id="help" open aria-label="판정 기준">', '<div class="help">',
              '<div class="help-head"><h2>판정 기준</h2><button type="button" id="close-help">닫기</button></div>',
-             "<h3>판정 다섯</h3>", '<dl class="legend">']
+             '<div class="help-body">', "<h3>판정 다섯</h3>", '<dl class="legend">']
     for verdict, (meaning, action) in VERDICT_INFO.items():
-        lines.append(f"<dt>{_badge(verdict)}</dt><dd><p>{_e(meaning)}</p><p>할 일: {_e(action)}</p></dd>")
-    lines += ["</dl>", "<h3>판정은 이렇게 정해진다</h3>", "<ol>",
+        lines.append(f'<div class="legend-row"><dt>{_badge(verdict)}</dt>'
+                     f'<dd><p>{_e(meaning)}</p><p class="do">할 일: {_e(action)}</p></dd></div>')
+    lines += ["</dl>", "<h3>판정은 이렇게 정해진다</h3>", '<ol class="how">',
               "<li>AI가 여섯 질문에 근거를 대고 답한다. 답은 예, 아니오, 모름 가운데 하나이고, 확인하지 못하면 모름이다.</li>",
               "<li>판정은 정해진 규칙이 낸다. 아래 규칙을 위에서부터 보고 처음 맞는 것을 쓴다.</li>",
               "<li>사람은 필요할 때만 판정을 바꾼다. 그런 판정에는 사람 판정이라고 적는다.</li>",
@@ -332,7 +803,7 @@ def _help_dialog() -> list[str]:
         lines += [f"<h4>{number}. {_e(c['question'])}</h4>", '<dl class="meanings">',
                   *(f"<dt>{word}</dt><dd>{_e(c[key])}</dd>" for key, word in ANSWER_KEYS), "</dl>"]
     lines += ["<h3>규칙</h3>", "<p>위에서부터 보고 처음 맞는 규칙이 판정을 낸다.</p>", '<ol class="rules">',
-              *(f'<li><span class="rule-when">규칙 {number}. {_e(RULE_CONDITIONS[number])}</span>'
+              *(f'<li><span class="rule-no">규칙 {number}</span><span class="rule-when">{_e(RULE_CONDITIONS[number])}</span>'
                 f'<span class="rule-then">{_badge(verdict)}<span>{_e(sentence)}</span></span></li>'
                 for number, verdict, sentence in RULES), "</ol>",
               "<h3>낱말 풀이</h3>", '<dl class="words">',
@@ -342,11 +813,11 @@ def _help_dialog() -> list[str]:
               "<dt>AI 판정, 사람 판정</dt><dd>AI 판정은 AI가 답한 여섯 질문에서 규칙이 낸 판정이다. "
               "사람 판정은 사람이 정하거나 바꾼 판정이다.</dd>",
               f"<dt>확인한 지 오래됨</dt><dd>내용을 마지막으로 확인한 지 {STALE_DAYS}일이 넘었다. 지금은 다를 수 있다.</dd>",
-              "</dl>", "</div>", "</dialog>"]
+              "</dl>", "</div>", "</div>", "</dialog>"]
     return lines
 
 
-# -- verdict list -------------------------------------------------------------
+# -- verdict list ------------------------------------------------------------------
 
 
 def _answer(value: str) -> str:
@@ -354,11 +825,11 @@ def _answer(value: str) -> str:
 
 
 def _rule_detail(rule: int | None, rule_text: str, criteria: dict) -> list[str]:
-    """The rule that decided, then the six numbered answers; non-yes answers are bold."""
+    """The rule that decided, then the six numbered answers; answers other than 예 are bold."""
     lines = []
     if rule in RULE_CONDITIONS:
-        lines.append(f'<p class="rule-line"><span class="rule-when">규칙 {rule}. {_e(RULE_CONDITIONS[rule])}</span>'
-                     f"<span>{_e(rule_text)}</span></p>")
+        lines.append(f'<p class="rule-line"><span class="rule-no">규칙 {rule}</span>'
+                     f'<span class="rule-when">{_e(RULE_CONDITIONS[rule])}</span><span>{_e(rule_text)}</span></p>')
     lines.append('<dl class="answers">')
     lines += [f"<dt>{number}. {_e(c['question'])}</dt><dd>{_answer(str(criteria.get(c['id'], '')))}</dd>"
               for number, c in enumerate(CRITERIA, start=1)]
@@ -366,152 +837,214 @@ def _rule_detail(rule: int | None, rule_text: str, criteria: dict) -> list[str]:
 
 
 def _why(entry: dict) -> list[str]:
-    lines = ['<details class="why">', "<summary>왜 이 판정인가</summary>"]
-    if not entry["criteria"]:
-        return lines + ["<p>사람이 정한 판정이다.</p>", "</details>"]
-    return lines + _rule_detail(entry["rule"], entry["rule_text"], entry["criteria"]) + ["</details>"]
+    lines = ['<details class="why">', "<summary>왜 이 판정인가</summary>", '<div class="why-body">']
+    if entry["judged_by"] == "사람" or not entry["criteria"]:
+        return lines + ["<p>사람이 정한 판정이다.</p>", "</div>", "</details>"]
+    return lines + _rule_detail(entry["rule"], entry["rule_text"], entry["criteria"]) + ["</div>", "</details>"]
 
 
-def _entry(entry: dict, today: date) -> list[str]:
-    tags = "".join(f"<li>{_e(tag)}</li>" for tag in entry["tags"])
+def _entry(entry: dict, number: int, today: date) -> list[str]:
     facts = [_e(INSTALL_TEXT.get(entry["install"], "")), f"{_e(entry['judged_by'])} 판정",
              f"확인 {entry['checked'].isoformat()}"]
-    stale = (today - entry["checked"]).days > STALE_DAYS
     meta = "".join(f"<li>{value}</li>" for value in facts if value)
-    if stale:
+    if (today - entry["checked"]).days > STALE_DAYS:
         meta += '<li class="stale">확인한 지 오래됨</li>'
     meta += f"<li>들어온 때 {_e(_week_text(entry['week']))}</li>"
-    return [f'<div class="item entry" {_item_attrs("verdict", entry["tags"], entry["verdict"])}>',
-            f"<div>{_badge(entry['verdict'])}</div>", '<div class="entry-body">',
-            f'<div class="entry-head"><h4 class="name">{link(entry["name"], entry["url"])}</h4>'
-            f'<ul class="tags">{tags}</ul></div>',
+    return [f'<div class="item entry" id="v{number}" {_item_attrs("verdict", entry["tags"], entry["verdict"])}>',
+            f'<div class="entry-head">{_badge(entry["verdict"])}'
+            f'<h4 class="name">{link(entry["name"], entry["url"])}</h4>{_facts([_e(tag) for tag in entry["tags"]])}</div>',
             f'<p class="what">{_e(entry["what"])}</p>', f'<p class="reason">{_e(entry["reason"])}</p>',
-            f'<ul class="meta">{meta}</ul>', *_why(entry), "</div>", "</div>"]
+            f'<ul class="meta">{meta}</ul>', *_why(entry), "</div>"]
 
 
-def _radar_section(entries: list[dict], today: date) -> list[str]:
-    lines = ['<section id="radar">', "<h2>판정 목록</h2>"]
-    if not entries:
-        return lines + ["<p>아직 판정이 없다.</p>", "</section>"]
-    verdicts = [*VERDICTS, *sorted({e["verdict"] for e in entries} - set(VERDICTS))]
-    lines.append('<div class="sheet">')
-    for verdict in verdicts:
-        group = sorted((e for e in entries if e["verdict"] == verdict), key=lambda e: e["name"].casefold())
+def _tile(value: str, count: int, action: str) -> str:
+    mark = f'<span class="dot v-{_e(value)}"></span>' if value != "전체" else ""
+    pressed = "true" if value == "전체" else "false"
+    zero = " tile-zero" if count == 0 else ""
+    return (f'<button type="button" class="tile{zero}" data-filter-verdict="{_e(value)}" aria-pressed="{pressed}" disabled>'
+            f'<span class="tile-name">{mark}{_e(value)}</span>'
+            f'<span class="tile-count"><b>{count}</b>건</span><span class="tile-do">{_e(action)}</span></button>')
+
+
+def _radar_section(groups: list[tuple[str, list[dict]]], ids: dict[int, int], today: date) -> list[str]:
+    total = sum(len(group) for _, group in groups)
+    lines = ['<section id="radar">', '<div class="section-head"><h2>판정 목록</h2></div>']
+    if not total:
+        return lines + ['<p class="none">아직 판정이 없다.</p>', "</section>"]
+    lines += ['<p class="lead">지금까지 살펴본 도구와 판정이다. 판정을 누르면 그 판정만 보인다.</p>',
+              '<div class="tiles" role="group" aria-label="판정">', _tile("전체", total, "모두 본다"),
+              *(_tile(verdict, len(group), VERDICT_SHORT.get(verdict, "")) for verdict, group in groups), "</div>",
+              f'<p id="count">판정 목록 {total}건 가운데 {total}건이 보인다</p>']
+    for verdict, group in groups:
         meaning = VERDICT_INFO.get(verdict)
         note = f"<p>{_e(meaning[0])}. {_e(meaning[1])}.</p>" if meaning else ""
-        lines += [f'<div class="group group-{_e(verdict)}">',
-                  f'<div class="group-head"><h3>{_badge(verdict)} {len(group)}건</h3>{note}</div>']
-        for entry in group:
-            lines += _entry(entry, today)
-        lines += [EMPTY_NOTE if group else f'<p class="none">아직 {_e(verdict)} 판정을 받은 것이 없다.</p>', "</div>"]
-    return lines + ["</div>", "</section>"]
+        lines += [f'<div class="group group-{_e(verdict)}" data-group="{_e(verdict)}">',
+                  f'<div class="group-head"><h3>{_badge(verdict)}<span class="group-count">{len(group)}건</span></h3>'
+                  f"{note}</div>"]
+        if group:
+            lines.append('<div class="panel">')
+            for entry in group:
+                lines += _entry(entry, ids[id(entry)], today)
+            lines.append("</div>")
+        else:
+            lines.append(f'<p class="none">아직 {_e(verdict)} 판정을 받은 것이 없다.</p>')
+        lines.append("</div>")
+    return lines + [LIST_EMPTY_NOTE, "</section>"]
 
 
-# -- weekly briefings -----------------------------------------------------------
+# -- weekly briefings ------------------------------------------------------------
 
 
 def _card(card: dict, overrides: dict[str, dict]) -> list[str]:
     human = overrides.get(card["title"].casefold())
     verdict, judged = (human["verdict"], "사람 판정") if human else (card["verdict"], "AI 판정")
-    facts = [_e(INSTALL_TEXT.get(card["install"], "")),
-             f"처음 써 보는 데 약 {_e(card['time'])}" if card["time"] else "", judged]
-    lines = [f'<details class="item card" {_item_attrs("card", card["tags"], verdict)}>',
-             f"<summary><span>{_badge(verdict)}</span>"
-             f'<span><span class="card-line"><strong>{_e(card["title"])}</strong>'
-             f'<span class="one-liner">{_e(card["one_liner"])}</span></span>{_facts(facts, inline=True)}</span></summary>',
-             '<div class="card-body">']
+    facts = [_e(INSTALL_TEXT.get(card["install"], "")), f"처음 써 보는 데 약 {_e(card['time'])}" if card["time"] else ""]
+    where = _first_paragraph(card_sections(card["body"]).get("우리 일의 어디에", ""))
+    excerpts = [("판정 이유", card["reason"]), ("우리 일의 어디에", where)]
+    lines = [f'<details class="item card v-{_e(verdict)}" {_item_attrs("card", card["tags"], verdict)}>', "<summary>",
+             f'<span class="card-verdict">{_badge(verdict)}'
+             f'<span class="verdict-do">{_e(VERDICT_SHORT.get(verdict, ""))}</span>'
+             f'<span class="judged">{judged}</span></span>',
+             f'<strong class="card-title">{_e(card["title"])}</strong>',
+             f'<span class="one-liner">{_e(card["one_liner"])}</span>', _facts(facts, inline=True),
+             '<span class="excerpts">',
+             *(f'<span class="excerpt"><span class="excerpt-name">{name}</span>'
+               f'<span class="excerpt-text">{_e(text)}</span></span>' for name, text in excerpts if text),
+             "</span>",
+             f'<span class="card-foot">{_facts([_e(tag) for tag in card["tags"]], inline=True)}<span class="more">'
+             '<span class="when-closed">자세히 보기</span><span class="when-open">접기</span></span></span>',
+             "</summary>", '<div class="card-body">', '<div class="card-text">', md_to_html(card["body"]), "</div>",
+             '<div class="card-facts">', '<dl class="facts">',
+             f'<div><dt>판정</dt><dd>{_badge(verdict)}<span class="judged">{judged}</span></dd></div>',
+             f'<div><dt>판정 이유</dt><dd>{_e(card["reason"])}</dd></div>']
     if card["url"]:
-        lines.append(f"<p>출처: {link(card['url'], card['url'])}</p>")
+        lines.append(f"<div><dt>출처</dt><dd>{link(_host(card['url']), card['url'])}</dd></div>")
     if card["scan"]:
-        lines.append(f"<p>보안 검사: {_e(card['scan'])}</p>")
+        lines.append(f"<div><dt>보안 검사</dt><dd>{_e(card['scan'])}</dd></div>")
     if card["checked"]:
-        lines.append(f"<p>확인: {_e(card['checked'])}</p>")
-    lines.append(f"<p>판정 이유: {_e(card['reason'])}</p>")
+        lines.append(f"<div><dt>확인</dt><dd>{_e(card['checked'])}</dd></div>")
+    lines.append("</dl>")
     if not human:
-        lines += _rule_detail(card["rule"], card["rule_text"], card["criteria"])
-    body = md_to_html(card["body"])
-    if body:
-        lines.append(body)
-    return lines + ["</div>", "</details>"]
+        lines += ['<div class="card-why">', "<h4>왜 이 판정인가</h4>",
+                  *_rule_detail(card["rule"], card["rule_text"], card["criteria"]), "</div>"]
+    return [line for line in lines if line] + ["</div>", "</div>", "</details>"]
 
 
 def _news(c: dict) -> list[str]:
-    facts = [_e(c["kind"]), *(_e(tag) for tag in c["tags"]),
-             "설치 필요" if c["installable"] else "설치 없이 사용", f"관련도 {_e(c['relevance'])}/5"]
+    chips = [_e(c["kind"]), *(_e(tag) for tag in c["tags"]), "설치 필요" if c["installable"] else "설치 없이 사용"]
+    try:
+        level = max(0, min(5, int(c["relevance"])))
+    except (TypeError, ValueError):
+        level = 0
+    bar = "".join('<i class="on"></i>' if step < level else "<i></i>" for step in range(5))
     return [f'<div class="item news" {_item_attrs("news", c["tags"], None)}>',
-            f'<p class="news-title">{link(c["title"], c["url"])}</p>', _facts(facts),
-            f"<p><strong>요약</strong>{_e(c['summary_ko'])}</p>",
-            f"<p><strong>우리와의 관련</strong>{_e(c['reason'])}</p>", "</div>"]
+            f'<p class="news-title">{link(c["title"], c["url"])}</p>',
+            f'<div class="news-meta">{_facts(chips)}'
+            f'<span class="meter"><span class="meter-bar" aria-hidden="true">{bar}</span>'
+            f'관련도 {_e(c["relevance"])}/5</span></div>',
+            f'<dl class="news-lines"><dt>요약</dt><dd>{_e(c["summary_ko"])}</dd>'
+            f'<dt>우리와의 관련</dt><dd>{_e(c["reason"])}</dd></dl>', "</div>"]
 
 
-def _week_section(issue: dict, latest: bool, overrides: dict[str, dict]) -> list[str]:
+def _card_grid(cards: list[dict], overrides: dict[str, dict]) -> list[str]:
+    if not cards:
+        return ['<p class="none">아직 소개 카드가 없다.</p>']
+    lines = ['<div class="card-grid">']
+    for card in cards:
+        lines += _card(card, overrides)
+    return lines + [EMPTY_NOTE, "</div>"]
+
+
+def _news_grid(candidates: list[dict]) -> list[str]:
+    if not candidates:
+        return ['<p class="none">이 주에는 관련도 3 이상인 소식이 없다.</p>']
+    lines = ['<div class="news-grid">']
+    for c in candidates:
+        lines += _news(c)
+    return lines + [EMPTY_NOTE, "</div>"]
+
+
+def _week_of(week: str, count: int) -> str:
+    return (f'<p class="week-of"><b>{_e(week_label(week))}</b><span>({_e(week_span(week))})</span>'
+            f"<span>{count}건</span></p>")
+
+
+def _cards_section(latest: dict | None, overrides: dict[str, dict], today: date) -> list[str]:
+    if latest is None:
+        return ['<section id="cards">', '<div class="section-head"><h2>이번 주 소개 카드</h2></div>',
+                '<p class="none">아직 주간 브리핑이 없다.</p>', "</section>"]
+    week = latest["week"]
+    title, when = ("이번 주 소개 카드", "이번 주에") if week == iso_week(today) else ("최근 소개 카드", "이 주에")
+    return ['<section id="cards">',
+            f'<div class="section-head"><h2>{title}</h2>{_week_of(week, len(latest["cards"]))}</div>',
+            f'<p class="lead">{when} 고른 도구다. 카드를 누르면 써 보는 방법과 판정 근거가 펼쳐진다.</p>',
+            *_card_grid(latest["cards"], overrides), "</section>"]
+
+
+def _news_section(latest: dict | None, today: date) -> list[str]:
+    if latest is None:
+        return []
+    when = "이번 주에" if latest["week"] == iso_week(today) else "이 주에"
+    return ['<section id="news">',
+            f'<div class="section-head"><h2>눈여겨볼 소식</h2>{_week_of(latest["week"], len(latest["candidates"]))}</div>',
+            f'<p class="lead">{when} 모은 소식 가운데 우리 업무와 가까운 것이다. 판정은 아직 없다.</p>',
+            *_news_grid(latest["candidates"]), "</section>"]
+
+
+def _week_section(issue: dict, overrides: dict[str, dict]) -> list[str]:
+    """One older weekly briefing, collapsed, on the timeline."""
     week = issue["week"]
-    lines = [f'<details class="week"{" open" if latest else ""}>',
-             f'<summary>{_e(week_label(week))} <span class="span">({_e(week_span(week))})</span></summary>',
-             f"<h3>소개 카드 {len(issue['cards'])}건</h3>"]
-    if issue["cards"]:
-        lines.append('<div class="list">')
-        for card in issue["cards"]:
-            lines += _card(card, overrides)
-        lines += [EMPTY_NOTE, "</div>"]
-    else:
-        lines.append("<p>아직 소개 카드가 없다.</p>")
-    lines.append(f"<h3>눈여겨볼 소식 {len(issue['candidates'])}건</h3>")
-    if issue["candidates"]:
-        lines.append('<div class="list">')
-        for c in issue["candidates"]:
-            lines += _news(c)
-        lines += [EMPTY_NOTE, "</div>"]
-    else:
-        lines.append("<p>이 주에는 관련도 3 이상인 소식이 없다.</p>")
-    return lines + ["</details>"]
+    counts = [f"소개 카드 {len(issue['cards'])}건", f"눈여겨볼 소식 {len(issue['candidates'])}건"]
+    return ['<details class="week">',
+            f'<summary><span>{_e(week_label(week))}</span><span class="span">({_e(week_span(week))})</span>'
+            f"{_facts(counts, inline=True)}</summary>",
+            '<div class="week-body">', f"<h3>소개 카드 {len(issue['cards'])}건</h3>",
+            *_card_grid(issue["cards"], overrides),
+            f"<h3>눈여겨볼 소식 {len(issue['candidates'])}건</h3>", *_news_grid(issue["candidates"]),
+            "</div>", "</details>"]
 
 
-# -- page -----------------------------------------------------------------------
+# -- page ------------------------------------------------------------------------------
 
 
-def _filters(entries: list[dict]) -> list[str]:
-    def button(attr: str, value: str, label: str) -> str:
+def _filters() -> list[str]:
+    def button(value: str) -> str:
         pressed = "true" if value == "전체" else "false"
-        return (f'<button type="button" class="control" {attr}="{_e(value)}" aria-pressed="{pressed}">'
-                f"{_e(label)}</button>")
+        return (f'<button type="button" class="control" data-filter-tag="{_e(value)}" aria-pressed="{pressed}">'
+                f"{_e(value)}</button>")
 
-    tag_buttons = [button("data-filter-tag", tag, tag) for tag in ("전체", *FILTER_TAGS)]
-    counts = {verdict: sum(1 for e in entries if e["verdict"] == verdict) for verdict in VERDICTS}
-    verdict_buttons = [button("data-filter-verdict", "전체", f"전체 {len(entries)}"),
-                       *(button("data-filter-verdict", v, f"{v} {counts[v]}") for v in VERDICTS)]
-    return ['<nav class="filters" id="filters" aria-label="걸러 보기" hidden>',
+    return ['<nav class="filters" id="filters" aria-label="걸러 보기" hidden>', '<div class="wrap filters-row">',
             '<div class="filter"><span class="filter-name">직군</span>'
-            f'<div class="choices" role="group" aria-label="직군">{"".join(tag_buttons)}</div></div>',
-            '<div class="filter"><span class="filter-name">판정</span>'
-            f'<div class="choices" role="group" aria-label="판정">{"".join(verdict_buttons)}</div></div>',
+            f'<div class="choices" role="group" aria-label="직군">{"".join(button(tag) for tag in ("전체", *FILTER_TAGS))}'
+            "</div></div>",
             '<div class="filter"><label for="q" class="filter-name">찾기</label>'
-            '<input type="search" id="q" placeholder="이름이나 낱말"></div>',
-            f'<p id="count">판정 목록 {len(entries)}건 가운데 {len(entries)}건이 보인다</p>', "</nav>"]
+            '<input type="search" id="q" placeholder="이름이나 낱말"></div>', "</div>", "</nav>"]
 
 
 def render_site(entries: list[dict], issues: list[dict], today: date, contact: str = "") -> str:
     overrides = human_verdicts(entries)
+    verdicts = [*VERDICTS, *sorted({e["verdict"] for e in entries} - set(VERDICTS))]
+    groups = [(verdict, sorted((e for e in entries if e["verdict"] == verdict), key=lambda e: e["name"].casefold()))
+              for verdict in verdicts]
+    ids = {id(entry): number for number, entry in
+           enumerate((entry for _, group in groups for entry in group), start=1)}
+    latest, older = (issues[0], issues[1:]) if issues else (None, [])
+    contact = contact.strip()
     lines = ["<!DOCTYPE html>", '<html lang="ko">', "<head>", '<meta charset="utf-8">',
              f'<meta http-equiv="Content-Security-Policy" content="{CSP}">',
              '<meta name="referrer" content="no-referrer">',
              '<meta name="viewport" content="width=device-width, initial-scale=1">',
-             "<title>AX 레이더</title>", "<style>", STYLE, "</style>", "</head>", "<body>", '<div class="page">',
-             '<header class="top">',
-             '<div class="masthead"><h1>AX 레이더</h1>'
-             '<button type="button" id="open-help">판정 기준 보기</button></div>',
-             '<p class="lead">우리 일에 쓸 만한 AI 도구를 매주 고르고, 써도 되는지를 알려 준다.</p>',
-             f'<p class="updated">화면 갱신 {today.isoformat()}</p>',
-             '<div class="start"><h2>처음이라면</h2><ol class="steps"><li>내 직군을 고른다</li>'
-             "<li>판정을 본다</li><li>소개 카드에서 써 보는 방법을 읽는다</li></ol></div>",
-             *_filters(entries), "</header>", "<main>", *_radar_section(entries, today),
-             '<section id="weeks">', "<h2>주간 브리핑</h2>"]
-    for number, issue in enumerate(issues):
-        lines += _week_section(issue, number == 0, overrides)
-    if not issues:
-        lines.append("<p>아직 주간 브리핑이 없다.</p>")
-    lines += ["</section>", '<section id="request" class="request">', "<h2>검토 요청</h2>",
+             "<title>AX 레이더</title>", "<style>", STYLE, "</style>", "</head>", "<body>",
+             *_hero(groups, ids, latest, today), *_filters(), '<main class="wrap">',
+             *_cards_section(latest, overrides, today), *_radar_section(groups, ids, today),
+             *_news_section(latest, today)]
+    if older:
+        lines += ['<section id="weeks">', '<div class="section-head"><h2>지난 주간 브리핑</h2></div>',
+                  '<div class="timeline">']
+        for issue in older:
+            lines += _week_section(issue, overrides)
+        lines += ["</div>", "</section>"]
+    lines += ['<section id="request" class="request">', "<h2>검토 요청</h2>",
               f"<p>보고 싶은 도구가 있다면 도구 이름과 주소를 {_e(contact) if contact else '운영자'}에게 보낸다.</p>",
-              "</section>", "</main>", *_help_dialog(), "</div>", "<script>", SCRIPT, "</script>", "</body>",
-              "</html>"]
+              "</section>", *_help_dialog(), "</main>", "<script>", SCRIPT, "</script>", "</body>", "</html>"]
     return "\n".join(lines) + "\n"

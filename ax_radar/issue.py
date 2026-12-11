@@ -95,6 +95,22 @@ def split_card(path: Path) -> tuple[dict, str]:
     return front, "\n".join(lines[end + 1:]).strip()
 
 
+def card_sections(body: str) -> dict[str, str]:
+    """Split a card body into its `## ` sections: heading -> text, in order. Text before the first heading is dropped."""
+    sections: dict[str, str] = {}
+    name, lines = None, []
+    for line in body.splitlines():
+        if line.startswith("## "):
+            if name is not None:
+                sections[name] = "\n".join(lines).strip()
+            name, lines = line[3:].strip(), []
+        elif name is not None:
+            lines.append(line)
+    if name is not None:
+        sections[name] = "\n".join(lines).strip()
+    return sections
+
+
 def _read_card(path: Path) -> dict:
     front, body = split_card(path)
     verdict, rule, rule_text = decide(front["criteria"])

@@ -9,6 +9,7 @@ from ax_radar.rubric import (
     RULE_CONDITIONS,
     RULES,
     VERDICT_INFO,
+    VERDICT_SHORT,
     check_criteria,
     decide,
 )
@@ -141,3 +142,9 @@ def test_rule_conditions_match_decide():
     for number, (key, answer) in SINGLE_TRIGGERS.items():
         text = RULE_CONDITIONS[number]
         assert f"질문 {CRITERIA_IDS.index(key) + 1}" in text and answer in text
+
+
+def test_verdict_short_covers_every_verdict():
+    assert list(VERDICT_SHORT) == list(VERDICTS)
+    assert VERDICT_SHORT == {"채택": "바로 쓴다", "시범": "작게 써 본다", "연구": "확인을 기다린다", "참고": "알아만 둔다",
+                             "보류": "쓰지 않는다"}

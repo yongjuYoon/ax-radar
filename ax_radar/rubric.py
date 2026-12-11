@@ -102,6 +102,9 @@ _VERDICT_INFO = {
     ),
 }
 VERDICT_INFO = {v: _VERDICT_INFO[v] for v in VERDICTS}
+# The action of each verdict in a few words, for the tiles and cards of the reader page.
+VERDICT_SHORT = {"채택": "바로 쓴다", "시범": "작게 써 본다", "연구": "확인을 기다린다", "참고": "알아만 둔다",
+                 "보류": "쓰지 않는다"}
 
 _FIVE = ("usable", "fit", "data", "source", "clean")
 

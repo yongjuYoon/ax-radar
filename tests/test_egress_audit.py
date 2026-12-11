@@ -6,7 +6,7 @@ from helpers import ROOT, imports_of, python_files
 
 PACKAGE = ROOT / "ax_radar"
 ALLOWED = {"argparse", "calendar", "collections.abc", "dataclasses", "datetime", "gzip", "hashlib", "html",
-           "io", "json", "os", "pathlib", "re", "sys", "typing", "urllib.parse", "yaml"}
+           "io", "json", "math", "os", "pathlib", "re", "sys", "typing", "urllib.parse", "yaml"}
 ONLY_IN = {"urllib.request": "collect.py", "feedparser": "collect.py", "http.server": "serve.py"}
 
 

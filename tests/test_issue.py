@@ -5,7 +5,7 @@ import pytest
 import yaml
 
 from ax_radar.cli import main
-from ax_radar.issue import (iso_week, read_cards, render_digest, render_issue, split_card, week_candidates, week_label,
+from ax_radar.issue import (card_sections, iso_week, read_cards, render_digest, render_issue, split_card, week_candidates, week_label,
                             week_range, week_span)
 from ax_radar.render import human_verdicts
 from ax_radar.store import append_jsonl
@@ -347,3 +347,10 @@ def test_digest_command_shows_the_persons_verdict_from_radar_yaml(tmp_path, caps
     digest_root(tmp_path, radar)
     assert main(["--root", str(tmp_path), "digest"], now=NOW) == 0
     assert "1. B tool: 보류 (사람 판정)" in capsys.readouterr().out
+
+
+def test_card_sections():
+    body = "머리 글\n\n## 무엇인가\n가\n\n나\n\n## 우리 일의 어디에\n- 다\n### 작은 제목\n라\n\n## 빈 절\n"
+    assert card_sections(body) == {"무엇인가": "가\n\n나", "우리 일의 어디에": "- 다\n### 작은 제목\n라", "빈 절": ""}
+    assert list(card_sections(body)) == ["무엇인가", "우리 일의 어디에", "빈 절"]
+    assert card_sections("") == {} and card_sections("제목 없는 글") == {}
