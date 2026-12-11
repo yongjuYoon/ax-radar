@@ -73,8 +73,7 @@ inbox 항목 하나다.
   "title": "Introducing a skill scanner for agents",
   "url": "https://example.com/skill-scanner",
   "published": "2026-12-10",
-  "summary": "A scanner that checks agent skills before they are installed.",
-  "collected_at": "2026-12-11T21:17:00Z"
+  "summary": "A scanner that checks agent skills before they are installed."
 }
 ```
 
