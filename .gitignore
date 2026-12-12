@@ -10,3 +10,4 @@ dist/
 /_handoff/
 /site/
 .claude/settings.local.json
+/admin-runs/

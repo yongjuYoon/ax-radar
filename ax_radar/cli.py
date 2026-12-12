@@ -10,6 +10,7 @@ from pathlib import Path
 
 import yaml
 
+from ax_radar import admin
 from ax_radar.collect import collect, fetch_url, load_sources
 from ax_radar.egress import check_egress
 from ax_radar.issue import iso_week, read_cards, render_digest, render_issue, week_candidates, week_range
@@ -58,10 +59,14 @@ def _collect(args, ctx: Context) -> int:
     return 1 if len(result.failed) == len(config.sources) else 0
 
 
-def _render(args, ctx: Context) -> int:
+def render_radar_file(ctx: Context) -> int:
     entries = load_radar(ctx.root / "radar.yaml")
     write_text(ctx.root / "RADAR.md", render_radar(entries, ctx.now.date()))
-    print(f"판정 목록 생성: RADAR.md ({len(entries)}건)")
+    return len(entries)
+
+
+def _render(args, ctx: Context) -> int:
+    print(f"판정 목록 생성: RADAR.md ({render_radar_file(ctx)}건)")
     return 0
 
 
@@ -105,13 +110,18 @@ def _shown_cards(ctx: Context, cards: list[dict]) -> list[dict]:
             if card["title"].casefold() in people else card for card in cards]
 
 
-def _issue(args, ctx: Context) -> int:
-    week = args.week or iso_week(ctx.now.date())
+def issue_week(ctx: Context, week: str, top: int = 10) -> tuple[int, int]:
     candidates = week_candidates(read_jsonl(ctx.root / "data" / "items.jsonl"),
-                                 read_jsonl(ctx.root / "data" / "triage.jsonl"), week, args.top)
+                                 read_jsonl(ctx.root / "data" / "triage.jsonl"), week, top)
     cards = _shown_cards(ctx, read_cards(ctx.root / "issues" / week / "cards"))
     write_text(ctx.root / "issues" / week / "README.md", render_issue(week, candidates, cards))
-    print(f"주간 브리핑 생성: issues/{week}/README.md (후보 {len(candidates)}건, 카드 {len(cards)}건)")
+    return len(candidates), len(cards)
+
+
+def _issue(args, ctx: Context) -> int:
+    week = args.week or iso_week(ctx.now.date())
+    candidates, cards = issue_week(ctx, week, args.top)
+    print(f"주간 브리핑 생성: issues/{week}/README.md (후보 {candidates}건, 카드 {cards}건)")
     return 0
 
 
@@ -141,8 +151,8 @@ def _entry_from_card(card: dict, week: str | None) -> dict:
     return entry
 
 
-def _judge(args, ctx: Context) -> int:
-    week = args.week or iso_week(ctx.now.date())
+def judge_week(ctx: Context, week: str) -> tuple[list[str], int, int]:
+    """Judge one week's cards into radar.yaml; return (report lines, applied, kept)."""
     week_range(week)
     cards = read_cards(ctx.root / "issues" / week / "cards")
     if not cards:
@@ -192,6 +202,11 @@ def _judge(args, ctx: Context) -> int:
     write_text(radar_path, RADAR_HEADER + "\n" + body)
     append_jsonl(ctx.root / "data" / "runs.jsonl", [{
         "ts": utc_stamp(ctx.now), "cmd": "judge", "week": week, "applied": applied, "kept": kept}])
+    return lines, applied, kept
+
+
+def _judge(args, ctx: Context) -> int:
+    lines, applied, kept = judge_week(ctx, args.week or iso_week(ctx.now.date()))
     for line in lines:
         print(line)
     print(f"판정 저장: radar.yaml (반영 {applied}건, 사람 판정 유지 {kept}건)")
@@ -230,6 +245,10 @@ def _serve(args, ctx: Context) -> int:
     finally:
         server.server_close()
     return 0
+
+
+def _admin(args, ctx: Context) -> int:
+    return admin.run_admin(ctx, args.port, args.agent)
 
 
 def _find_git(start):
@@ -293,6 +312,10 @@ def main(argv=None, *, now=None, fetch=None) -> int:
     serve_parser.add_argument("--port", type=int, default=8000, help="포트 (기본: 8000)")
     serve_parser.add_argument("--contact", default="", help="검토 요청을 받을 곳 (기본: 운영자)")
     serve_parser.set_defaults(run=_serve)
+    admin_parser = commands.add_parser("admin", help="운영자 화면을 연다(이 컴퓨터에서만)")
+    admin_parser.add_argument("--port", type=int, default=8001, help="포트 (기본: 8001)")
+    admin_parser.add_argument("--agent", default="claude -p", help='자동 확인에 쓸 에이전트 명령 (기본: "claude -p")')
+    admin_parser.set_defaults(run=_admin)
     commands.add_parser("egress-check", help="밖으로 나가는 경로가 막혔는지 확인한다").set_defaults(run=_egress_check)
     args = parser.parse_args(argv)
     clock = (lambda: now) if now else (lambda: datetime.now().astimezone())

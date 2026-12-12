@@ -1,0 +1,257 @@
+import http.client
+import sys
+import threading
+import time
+from datetime import date
+from urllib.parse import urlencode
+
+import pytest
+
+from ax_radar import admin
+from ax_radar.cli import main
+from ax_radar.issue import read_cards
+from ax_radar.rubric import CHECK_TODO
+from helpers import NOW, ROOT
+
+FAKE = str(ROOT / "tests" / "fake_agent.py")
+KEY = "test-key-123"
+
+CARD = """\
+---
+title: {title}
+url: https://example.com/{slug}
+one_liner: 작은 도구
+tags: [공통]
+install: 필요
+criteria:
+  usable: 예
+  fit: 예
+  data: 예
+  source: 예
+  clean: {clean}
+  proof: 모름
+reason: "확인할 것이 남았다."
+scan: 미검사
+checked: 2026-12-11
+---
+
+## 무엇인가
+
+작은 도구다.
+
+## 판정과 근거
+
+- 지금 쓸 수 있는 물건인가: 예.
+"""
+
+
+@pytest.fixture
+def repo(tmp_path):
+    cards = tmp_path / "issues" / "2026-W50" / "cards"
+    cards.mkdir(parents=True)
+    (cards / "tiny.md").write_text(CARD.format(title="Tiny Tool", slug="tiny", clean="모름"), encoding="utf-8")
+    (cards / "second.md").write_text(CARD.format(title="Second Tool", slug="second", clean="모름"), encoding="utf-8")
+    (tmp_path / "radar.yaml").write_text("[]\n", encoding="utf-8")
+    assert main(["--root", str(tmp_path), "judge", "--week", "2026-W50"], now=NOW) == 0
+    return tmp_path
+
+
+def snapshot(root):
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+
+def agent(mode):
+    return [sys.executable, FAKE, mode]
+
+
+def promote(root, mode, tmp_path):
+    card = root / "issues" / "2026-W50" / "cards" / "tiny.md"
+    return admin.run_promote(root, card, agent(mode), "internal", tmp_path.with_name(tmp_path.name + "-run1"), now=NOW)
+
+
+def verdict_of(root, title):
+    return next(c["verdict"] for c in read_cards(root / "issues" / "2026-W50" / "cards") if c["title"] == title)
+
+
+class Running:
+    def __init__(self, root, argv):
+        self.server = admin.make_admin_server(root, KEY, argv, "internal", NOW)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+
+    def request(self, method, path, form=None, headers=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            body = urlencode(form) if form is not None else None
+            sent = {"Content-Type": "application/x-www-form-urlencoded", **(headers or {})} if form is not None else {}
+            conn.request(method, path, body=body, headers=sent)
+            response = conn.getresponse()
+            return response.status, response, response.read().decode("utf-8")
+        finally:
+            conn.close()
+
+    def stop(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@pytest.fixture
+def running(repo):
+    started = []
+
+    def start(mode="ok"):
+        started.append(Running(repo, agent(mode)))
+        return started[-1]
+
+    yield start
+    for item in started:
+        item.stop()
+
+
+def test_binds_loopback_only(running):
+    assert running().server.server_address[0] == "127.0.0.1"
+
+
+@pytest.mark.parametrize("query", ["", "?k=wrong", "?k="])
+def test_get_without_right_key_is_403(running, query):
+    status, _, body = running().request("GET", "/" + query)
+    assert status == 403
+    assert "Tiny Tool" not in body
+
+
+def test_get_with_key_shows_entries_and_steps(running):
+    status, response, body = running().request("GET", f"/?k={KEY}")
+    assert status == 200
+    assert "Tiny Tool" in body and "연구" in body and "시범" in body
+    assert CHECK_TODO["clean"] in body
+    assert "자동 확인" in body
+    csp = response.getheader("Content-Security-Policy")
+    assert "form-action 'self'" in csp and "script" not in csp
+    assert response.getheader("Referrer-Policy") == "no-referrer"
+    assert response.getheader("X-Content-Type-Options") == "nosniff"
+    assert response.getheader("Cache-Control") == "no-store"
+    assert "<script" not in body
+
+
+def test_post_with_other_origin_changes_nothing(running, repo):
+    before = snapshot(repo)
+    app = running()
+    form = {"k": KEY, "week": "2026-W50", "file": "tiny.md"}
+    status, _, _ = app.request("POST", "/promote", form, {"Origin": "http://evil.example"})
+    assert status == 403
+    status, _, _ = app.request("POST", "/promote", {**form, "k": "wrong"})
+    assert status == 403
+    status, _, _ = app.request("POST", "/proof", {**form, "result": "효과 있음", "note": "x", "k": "wrong"})
+    assert status == 403
+    assert snapshot(repo) == before
+    assert not (repo / "admin-runs").exists()
+
+
+def test_promote_through_the_page(running, repo):
+    app = running("ok")
+    origin = {"Origin": f"http://127.0.0.1:{app.port}"}
+    status, response, _ = app.request("POST", "/promote", {"k": KEY, "week": "2026-W50", "file": "tiny.md"}, origin)
+    assert status == 303
+    location = response.getheader("Location")
+    assert location.startswith("/job/") and f"k={KEY}" in location
+    for _ in range(200):
+        status, _, body = app.request("GET", location)
+        assert status == 200
+        if "작업 끝" in body:
+            break
+        assert 'http-equiv="refresh" content="5"' in body
+        time.sleep(0.05)
+    assert "작업 끝" in body and "통과" in body and "연구" in body and "시범" in body
+    assert 'http-equiv="refresh"' not in body
+    assert verdict_of(repo, "Tiny Tool") == "시범"
+
+
+def test_bad_card_names_are_refused(running):
+    app = running()
+    for week, file in [("..", "tiny.md"), ("2026-W50", "../../radar.yaml"), ("2026-W50", "nope.md")]:
+        status, _, _ = app.request("POST", "/promote", {"k": KEY, "week": week, "file": file})
+        assert status in (400, 404)
+
+
+def test_run_promote_ok(repo, tmp_path):
+    result = promote(repo, "ok", tmp_path)
+    assert result["ok"] is True, result
+    assert (result["before"], result["after"]) == ("연구", "시범")
+    assert result["steps"][0]["result"] == "통과"
+    assert verdict_of(repo, "Tiny Tool") == "시범"
+    radar = (repo / "radar.yaml").read_text(encoding="utf-8")
+    assert "verdict: 시범" in radar and "verdict: 연구" in radar  # Tiny Tool raised, Second Tool untouched
+    assert "시범" in (repo / "RADAR.md").read_text(encoding="utf-8")
+    assert (repo / "issues" / "2026-W50" / "README.md").exists()
+    assert (tmp_path.with_name(tmp_path.name + "-run1") / "agent.log").exists()
+
+
+def test_run_promote_restores_after_stray_changes(repo, tmp_path):
+    before = snapshot(repo)
+    result = promote(repo, "stray", tmp_path)
+    assert result["ok"] is False and result["after"] is None
+    assert snapshot(repo) == before
+
+
+def test_run_promote_restores_a_broken_card(repo, tmp_path):
+    before = snapshot(repo)
+    result = promote(repo, "broken", tmp_path)
+    assert result["ok"] is False
+    assert snapshot(repo) == before
+
+
+def test_run_promote_with_untouched_card_fails(repo, tmp_path):
+    before = snapshot(repo)
+    assert promote(repo, "idle", tmp_path)["ok"] is False
+    assert snapshot(repo) == before
+
+
+def test_missing_agent_command(repo, tmp_path):
+    card = repo / "issues" / "2026-W50" / "cards" / "tiny.md"
+    before = snapshot(repo)
+    result = admin.run_promote(repo, card, ["no-such-agent-xyz", "-p"], "internal", tmp_path.with_name(tmp_path.name + "-run2"), now=NOW)
+    assert result["ok"] is False and "에이전트 명령을 찾지 못함" in result["message"]
+    assert snapshot(repo) == before
+
+
+def test_record_proof_effective(repo):
+    assert promote(repo, "ok", repo.parent / "r").get("ok") is True  # Tiny Tool is 시범 now
+    card = repo / "issues" / "2026-W50" / "cards" / "tiny.md"
+    admin.record_proof(repo, card, True, "한 주 써 보니 시간이 줄었다", date(2026, 12, 12))
+    text = card.read_text(encoding="utf-8")
+    assert "  proof: 예" in text
+    assert "## 써 본 결과" in text and "2026-12-12" in text and "시간이 줄었다" in text
+    assert verdict_of(repo, "Tiny Tool") == "채택"
+
+
+def test_record_proof_not_effective_and_second_note(repo):
+    promote(repo, "ok", repo.parent / "r")
+    card = repo / "issues" / "2026-W50" / "cards" / "tiny.md"
+    admin.record_proof(repo, card, False, "효과가 없었다", date(2026, 12, 12))
+    assert verdict_of(repo, "Tiny Tool") == "보류"
+    assert "  proof: 아니오" in card.read_text(encoding="utf-8")
+
+
+def test_record_proof_refuses_non_trial_entries(repo):
+    card = repo / "issues" / "2026-W50" / "cards" / "tiny.md"  # still 연구
+    before = snapshot(repo)
+    with pytest.raises(ValueError):
+        admin.record_proof(repo, card, True, "x", date(2026, 12, 12))
+    assert snapshot(repo) == before
+
+
+def test_proof_through_the_page(repo, running):
+    promote(repo, "ok", repo.parent / "r")
+    app = running()
+    origin = {"Origin": f"http://127.0.0.1:{app.port}"}
+    form = {"k": KEY, "week": "2026-W50", "file": "tiny.md", "result": "효과 있음", "note": "잘 됐다"}
+    status, response, _ = app.request("POST", "/proof", form, origin)
+    assert status == 303
+    assert verdict_of(repo, "Tiny Tool") == "채택"
+    assert "채택" in (repo / "RADAR.md").read_text(encoding="utf-8")
+
+
+def test_job_page_refreshes_while_running():
+    job = {"id": "20261212-000000-abcd", "title": "Tiny Tool", "status": "running", "result": None}
+    page = admin.render_job(job, KEY)
+    assert 'http-equiv="refresh" content="5"' in page
