@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 from ax_radar.issue import (card_sections, iso_week, month_label, month_of_week, read_cards, week_candidates,
                             week_label, week_range, week_span)
 from ax_radar.render import STALE_DAYS, human_verdicts
+from ax_radar.textfmt import COPY_CSS, COPY_SCRIPT, render_text
 from ax_radar.rubric import CRITERIA, RULE_CONDITIONS, RULES, VERDICT_INFO, VERDICT_SHORT, next_steps
 from ax_radar.trial import agent_prompt
 from ax_radar.vocab import TAGS, VERDICTS
@@ -399,14 +400,17 @@ dialog:modal .help-head { position: sticky; top: 0; z-index: 1; }
 .legend-row { display: grid; grid-template-columns: 4.75rem minmax(0, 1fr); gap: 0.75rem; padding: 0.625rem 0; border-top: 1px solid var(--line); }
 .legend-row p { margin: 0; }
 .legend-row .do { color: var(--sub); font-size: 0.9375rem; }
-.how { list-style: none; display: grid; gap: 0.5rem; counter-reset: how; }
+.how ul { list-style: none; display: grid; gap: 0.5rem; counter-reset: how; }
 .how li { counter-increment: how; display: grid; grid-template-columns: 1.625rem minmax(0, 1fr); gap: 0.625rem; }
 .how li::before {
   content: counter(how); display: inline-grid; place-items: center; width: 1.625rem; height: 1.625rem; margin-top: 0.0625rem;
   border-radius: 50%; background: var(--chip); color: var(--chip-ink); font-size: 0.8125rem; font-weight: 800;
 }
-.meanings { display: grid; grid-template-columns: 3.75rem minmax(0, 1fr); gap: 0.25rem 0.75rem; font-size: 0.9375rem; }
-.meanings dt { font-weight: 800; }
+.meanings { list-style: none; font-size: 0.9375rem; }
+.meanings li { margin: 0.25rem 0; }
+.meanings strong { display: inline-block; min-width: 3.75rem; margin-right: 0.75rem; }
+.legend { list-style: none; }
+.help .block { margin: 1.75rem 0 0; }
 .rules { list-style: none; }
 .rules li { display: grid; grid-template-columns: 3.75rem minmax(0, 1fr); gap: 0.125rem 0.75rem; padding: 0.625rem 0; border-top: 1px solid var(--line); }
 .rules .rule-then { grid-column: 2; display: flex; flex-wrap: wrap; gap: 0.25rem 0.625rem; align-items: baseline; }
@@ -466,7 +470,7 @@ dialog:modal .help-head { position: sticky; top: 0; z-index: 1; }
 [hidden] { display: none; }"""
 
 STYLE = (STYLE.replace("@BLIP@", f"{round(BLIP_TIME * 1000)}ms ")
-         .replace("@SWEEP@", f"{SWEEP_TIME:g}s ").replace("@START@", f"{SWEEP_START:g}s"))
+         .replace("@SWEEP@", f"{SWEEP_TIME:g}s ").replace("@START@", f"{SWEEP_START:g}s")) + "\n" + COPY_CSS
 SCRIPT = """\
 (function () {
   var help = document.getElementById("help");
@@ -749,30 +753,6 @@ def link(text: str, url: str) -> str:
     return _anchor(html.escape(text), html.escape(url))
 
 
-def _inline(escaped: str) -> str:
-    def replace(match: re.Match) -> str:
-        if match.group(1) is not None:
-            return f"<code>{match.group(1)}</code>"
-        return _anchor(match.group(2), match.group(3))
-    return CODE_OR_LINK.sub(replace, escaped)
-
-
-def md_to_html(text: str) -> str:
-    blocks = []
-    for block in re.split(r"\n\s*\n", html.escape(text)):
-        lines = [line.strip() for line in block.strip().splitlines() if line.strip()]
-        if not lines:
-            continue
-        if len(lines) == 1 and lines[0].startswith("## "):
-            blocks.append(f"<h4>{_inline(lines[0][3:])}</h4>")
-        elif all(line.startswith("- ") for line in lines):
-            items = "\n".join(f"<li>{_inline(line[2:])}</li>" for line in lines)
-            blocks.append(f"<ul>\n{items}\n</ul>")
-        else:
-            blocks.append(f"<p>{_inline(' '.join(lines))}</p>")
-    return "\n".join(blocks)
-
-
 def load_issues(root: Path, items: list[dict], triage: list[dict], top: int = 10) -> list[dict]:
     issues_dir = root / "issues"
     weeks = []
@@ -942,32 +922,34 @@ def _hero(groups: list[tuple[str, list[dict]]], ids: dict[int, int], latest: dic
 
 
 def _help_dialog() -> list[str]:
+    how = ["- AI가 여섯 질문에 근거를 대고 답한다. 답은 예, 아니오, 모름 가운데 하나이고, 확인하지 못하면 모름이다.",
+           "- 판정은 정해진 규칙이 낸다. 아래 규칙을 위에서부터 보고 처음 맞는 것을 쓴다.",
+           "- 사람은 필요할 때만 판정을 바꾼다. 그런 판정에는 사람 판정이라고 적는다."]
     lines = ['<dialog id="help" open aria-label="판정 기준">', '<div class="help">',
              '<div class="help-head"><h2>판정 기준</h2><button type="button" id="close-help">닫기</button></div>',
-             '<div class="help-body">', "<h3>판정 다섯</h3>", '<dl class="legend">']
-    for verdict, (meaning, action) in VERDICT_INFO.items():
-        lines.append(f'<div class="legend-row"><dt>{_badge(verdict)}</dt>'
-                     f'<dd><p>{_e(meaning)}</p><p class="do">할 일: {_e(action)}</p></dd></div>')
-    lines += ["</dl>", "<h3>판정은 이렇게 정해진다</h3>", '<ol class="how">',
-              "<li>AI가 여섯 질문에 근거를 대고 답한다. 답은 예, 아니오, 모름 가운데 하나이고, 확인하지 못하면 모름이다.</li>",
-              "<li>판정은 정해진 규칙이 낸다. 아래 규칙을 위에서부터 보고 처음 맞는 것을 쓴다.</li>",
-              "<li>사람은 필요할 때만 판정을 바꾼다. 그런 판정에는 사람 판정이라고 적는다.</li>",
-              "</ol>", "<h3>여섯 질문</h3>"]
+             '<div class="help-body">', '<section class="block">', "<h3>판정이란</h3>",
+             f'<div class="how">{render_text(chr(10).join(how))}</div>', "</section>",
+             '<section class="block">', "<h3>여섯 질문</h3>"]
     for number, c in enumerate(CRITERIA, start=1):
-        lines += [f"<h4>{number}. {_e(c['question'])}</h4>", '<dl class="meanings">',
-                  *(f"<dt>{word}</dt><dd>{_e(c[key])}</dd>" for key, word in ANSWER_KEYS), "</dl>"]
-    lines += ["<h3>규칙</h3>", "<p>위에서부터 보고 처음 맞는 규칙이 판정을 낸다.</p>", '<ol class="rules">',
+        lines += [f"<h4>{number}. {_e(c['question'])}</h4>", '<ul class="meanings">',
+                  *(f"<li><strong>{word}</strong>{_e(c[key])}</li>" for key, word in ANSWER_KEYS), "</ul>"]
+    lines += ["</section>", '<section class="block">', "<h3>규칙 순서</h3>",
+              render_text("위에서부터 보고 처음 맞는 규칙이 판정을 낸다."), '<ol class="rules">',
               *(f'<li><span class="rule-no">규칙 {number}</span><span class="rule-when">{_e(RULE_CONDITIONS[number])}</span>'
                 f'<span class="rule-then">{_badge(verdict)}<span>{_e(sentence)}</span></span></li>'
-                for number, verdict, sentence in RULES), "</ol>",
-              "<h3>낱말 풀이</h3>", '<dl class="words">',
+                for number, verdict, sentence in RULES), "</ol>", "</section>",
+              '<section class="block">', "<h3>판정별 뜻</h3>", '<ul class="legend">']
+    for verdict, (meaning, action) in VERDICT_INFO.items():
+        lines.append(f'<li class="legend-row">{_badge(verdict)}'
+                     f'<div><p>{_e(meaning)}</p><p class="do">할 일: {_e(action)}</p></div></li>')
+    lines += ["</ul>", "</section>", '<section class="block">', "<h3>낱말 풀이</h3>", '<dl class="words">',
               "<dt>관련도</dt><dd>눈여겨볼 소식이 업무와 가까운 정도다. 0에서 5까지 적는다.</dd>",
               "<dt>설치 필요, 설치 없이 사용</dt><dd>내 PC나 서버에 설치해야 쓰는지, 접속만 하면 쓰는지를 적는다.</dd>",
               "<dt>공통</dt><dd>직군을 가리지 않고 쓸 만한 것이다. 어느 직군을 골라도 보인다.</dd>",
               "<dt>AI 판정, 사람 판정</dt><dd>AI 판정은 AI가 답한 여섯 질문에서 규칙이 낸 판정이다. "
               "사람 판정은 사람이 정하거나 바꾼 판정이다.</dd>",
               f"<dt>확인한 지 오래됨</dt><dd>내용을 마지막으로 확인한 지 {STALE_DAYS}일이 넘었다. 지금은 다를 수 있다.</dd>",
-              "</dl>", "</div>", "</div>", "</dialog>"]
+              "</dl>", "</section>", "</div>", "</div>", "</dialog>"]
     return lines
 
 
@@ -1090,12 +1072,14 @@ def _trial_details(card: dict, verdict: str) -> list[str]:
     lines += ['<section class="trial-step">', "<h4>미리 해 본 결과</h4>"]
     if "verified" in trial:
         lines += [f"<p>확인한 날: {_e(trial['verified'])}</p>", f"<p>환경: {_e(trial['verified_on'])}</p>",
-                  f'<p class="trial-result">{_e(trial["verified_result"])}</p>']
+                  f'<div class="trial-result">{render_text(trial["verified_result"])}</div>']
     else:
         lines.append("<p>아직 설치해 검증하지 않았다.</p>")
     lines.append("</section>")
     lines += _copy_step("내 PC에 설치하고 점검하기", agent_prompt(card, verdict, questions))
     lines += _copy_step("써 보기 예시", trial["prompt"])
+    commands = "\n".join(["```", *trial["setup"], trial["check"].strip(), "```"])
+    lines += ['<section class="trial-step">', "<h4>설치와 확인 명령</h4>", render_text(commands), "</section>"]
     return lines + ["</div>", "</details>"]
 
 
@@ -1110,9 +1094,9 @@ def _card_text(body: str) -> list[str]:
             chunks[-1][1].append(line)
         else:
             lead.append(line)
-    lines = [f'<section class="block">{md_to_html(chr(10).join(lead))}</section>'] if "".join(lead).strip() else []
+    lines = [f'<section class="block">{render_text(chr(10).join(lead))}</section>'] if "".join(lead).strip() else []
     for name, text in chunks:
-        lines.append(f'<section class="block"><h4>{_e(name)}</h4>{md_to_html(chr(10).join(text))}</section>')
+        lines.append(f'<section class="block"><h4>{_e(name)}</h4>{render_text(chr(10).join(text))}</section>')
     return lines
 
 
@@ -1325,5 +1309,5 @@ def render_site(entries: list[dict], issues: list[dict], today: date, contact: s
              *_radar_section(groups, ids, today, tries)]
     lines += ['<section id="request" class="request">', "<h2>검토 요청</h2>",
               f"<p>보고 싶은 도구가 있다면 도구 이름과 주소를 {_e(contact) if contact else '운영자'}에게 보낸다.</p>",
-              "</section>", *_help_dialog(), *(_trial_dialog() if tries else []), "</main>", "<script>", SCRIPT, "</script>", "</body>", "</html>"]
+              "</section>", *_help_dialog(), *(_trial_dialog() if tries else []), "</main>", "<script>", SCRIPT, COPY_SCRIPT, "</script>", "</body>", "</html>"]
     return "\n".join(lines) + "\n"

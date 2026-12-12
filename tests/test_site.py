@@ -13,7 +13,8 @@ from ax_radar.cli import build_site, main
 from ax_radar.issue import week_candidates
 from ax_radar.rubric import CRITERIA, RULE_CONDITIONS, RULES, VERDICT_INFO
 from ax_radar.trial import agent_prompt
-from ax_radar.site import link, load_issues, md_to_html, render_site
+from ax_radar.site import link, load_issues, render_site
+from ax_radar.textfmt import render_text
 from ax_radar.store import read_jsonl
 from ax_radar.vocab import VERDICTS
 from helpers import NOW, ROOT
@@ -118,7 +119,7 @@ def check_structure(page):
     ids = {attrs["id"] for _, attrs, _ in parsed.ordered() if "id" in attrs}
     for anchor in collector.anchors:
         if anchor["href"].startswith(("http://", "https://")):
-            assert anchor["rel"] == "noreferrer noopener" and anchor["target"] == "_blank"
+            assert set(anchor["rel"].split()) == {"noreferrer", "noopener"} and anchor["target"] == "_blank"
         else:
             assert FRAGMENT.fullmatch(anchor["href"]), anchor["href"]
             assert "rel" not in anchor and "target" not in anchor
@@ -257,24 +258,21 @@ def test_link():
     assert link("a", "") == "a"
 
 
-def test_md_to_html_blocks():
-    assert md_to_html("## 제목\n\n문단 한\n줄\n\n- 가\n- 나") == (
-        "<h4>제목</h4>\n<p>문단 한 줄</p>\n<ul>\n<li>가</li>\n<li>나</li>\n</ul>")
+def test_card_text_renders_headings_sentences_and_links():
+    out = render_text("## 제목\n\n문단 한\n줄이다. 둘째다.\n\n- 가\n- 나")
+    assert out == "<h4>제목</h4>\n<ul>\n<li>문단 한 줄이다.</li>\n<li>둘째다.</li>\n</ul>\n<ul>\n<li>가</li>\n<li>나</li>\n</ul>"
+    assert render_text("`a<b` 와 [글](https://x.example/p)") == (
+        '<ul>\n<li><code>a&lt;b</code> 와 <a href="https://x.example/p" target="_blank" rel="noopener noreferrer">글</a></li>\n</ul>')
 
 
-def test_md_to_html_inline():
-    assert md_to_html("`a<b` 와 [글](https://x.example/p)") == (
-        '<p><code>a&lt;b</code> 와 <a href="https://x.example/p" rel="noreferrer noopener" target="_blank">글</a></p>')
-
-
-def test_md_to_html_url_ampersand_escaped_once():
-    assert 'href="https://x.example/?a=1&amp;b=2"' in md_to_html("[글](https://x.example/?a=1&b=2)")
+def test_render_text_url_ampersand_escaped_once():
+    assert 'href="https://x.example/?a=1&amp;b=2"' in render_text("[글](https://x.example/?a=1&b=2)")
 
 
 @pytest.mark.parametrize("text", ["![x](https://x.example/i.png)", "[글](javascript:alert(1))",
                                   "<script>alert(1)</script>", "<img src=x onerror=alert(1)>"])
-def test_md_to_html_blocks_dangerous_markup(text):
-    out = md_to_html(text)
+def test_render_text_blocks_dangerous_markup(text):
+    out = render_text(text)
     assert "<a" not in out and "<img" not in out and "<script" not in out
 
 
@@ -723,7 +721,7 @@ def test_help_dialog_comes_from_rubric():
 
 
 def test_help_dialog_lists_verdicts_in_order():
-    help_html = between(render(), '<dialog id="help"', "</dialog>")
+    help_html = between(render(), '<ul class="legend">', "</ul>")
     positions = [help_html.index(f'<span class="badge v-{v}">{v}</span>') for v in VERDICT_INFO]
     assert positions == sorted(positions)
 
@@ -932,3 +930,29 @@ def test_month_row_has_the_try_button_of_its_own_card():
     page = render([], [week("2026-W50", [trial_card("도구"), card("없는 것", file="n.md")])])
     months = between(page, '<section id="months"', "</section>")
     assert [a["data-trial"] for a, _ in try_buttons(months)] == ["c-2026-W50-도구"]
+
+
+def test_criteria_is_titled_blocks_each_a_list():
+    help_html = between(render(), '<dialog id="help"', "</dialog>")
+    titles = ["판정이란", "여섯 질문", "규칙 순서", "판정별 뜻"]
+    positions = [help_html.index(f"<h3>{t}</h3>") for t in titles]
+    assert positions == sorted(positions)
+    blocks = re.findall(r'<section class="block">(.*?)</section>', help_html, re.S)
+    assert len(blocks) >= 4 and all(re.search(r"<(ul|ol|dl)\b", b) for b in blocks)
+
+
+def test_trial_commands_are_a_copyable_code_block():
+    page = render([], [week("2026-W50", [trial_card("도구")])])
+    (fold,) = folded(page)
+    assert ('<div class="code"><pre><code>pip install x\nx --version</code></pre>'
+            '<button type="button" class="copy" hidden>복사</button></div>') in fold
+    assert fold.count("data-copy") == 2
+    style, script = collect(page).code["style"], collect(page).code["script"]
+    assert ".copy" in style and "복사됨" in script and page.count("<script>") == 1
+
+
+def test_card_text_links_open_in_a_new_tab():
+    body = "## 출처\n\n공식 문서는 https://x.example/doc 이다. `x --help`도 본다."
+    shown = first_item(render([], [week(cards=[card("가", body=body)])]), "card")
+    assert '<a href="https://x.example/doc" target="_blank" rel="noopener noreferrer">' in shown
+    assert "<code>x --help</code>" in shown
