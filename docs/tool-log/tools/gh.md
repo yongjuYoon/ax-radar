@@ -27,6 +27,7 @@ AI 도구는 아니다. 에이전트가 GitHub의 실행 결과와 저장소 설
 | 날짜 | 프로젝트 | 무슨 일에 | 어떻게 | 결과 |
 | --- | --- | --- | --- | --- |
 | 2026-12-12 | ax-radar | v0.3 푸시 뒤 CI 확인, `main` 보호 | 사용자가 브라우저에서 기기 인증을 승인. `gh run list`로 실행 결과를 읽고, `gh api -X PUT .../branches/main/protection`으로 보호 규칙을 걸었다 | 푸시 두 번의 CI가 모두 성공(각 20초 안팎). `main`에 강제 푸시와 삭제 금지, 관리자에게도 적용 |
+| 2026-12-12 | ax-radar | v0.4 병합 뒤 CI 확인 | `gh run list -L 1`, `gh run watch <id> --exit-status` | 28초 만에 success. `run watch`가 끝날 때까지 기다려 주어 되풀이 조회가 필요 없었다. Windows에서 건너뛴 링크 테스트가 Ubuntu CI에서 돌아 통과했다 |
 
 ## 실제로 얻은 것
 
