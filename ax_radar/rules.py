@@ -51,6 +51,8 @@ def _check_rule(rule: object, index: int, seen: set) -> None:
         if op != "exists" and "value" not in cond:
             raise RulesError(f"{where}: {cond['field']} 조건에 value가 없습니다")
         value = cond.get("value")
+        if op == "exists" and "value" in cond and not isinstance(value, bool):
+            raise RulesError(f"{where}: exists의 value는 true 또는 false여야 합니다")
         if op in ("within_days", "older_than_days") and (isinstance(value, bool) or not isinstance(value, int)):
             raise RulesError(f"{where}: {op}의 value는 정수여야 합니다")
         if op == "in" and not isinstance(value, list):
@@ -68,8 +70,8 @@ def load_rules(path: Path) -> dict:
         data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
     except OSError as err:
         raise RulesError(f"규칙 파일을 읽지 못했습니다: {err}") from None
-    except yaml.YAMLError as err:
-        raise RulesError(f"규칙 파일이 YAML이 아닙니다: {err}") from None
+    except (ValueError, yaml.YAMLError) as err:
+        raise RulesError(f"규칙 파일이 UTF-8 YAML이 아닙니다: {err}") from None
     if not isinstance(data, dict):
         raise RulesError("규칙 파일은 맵이어야 합니다")
     version = data.get("version")
@@ -123,7 +125,7 @@ def _test(op: str, actual, expected, today: date) -> bool:
         if when is None:
             return False
         age = (today - when).days
-        return age <= expected if op == "within_days" else age > expected
+        return -1 <= age <= expected if op == "within_days" else age > expected
     if op == "in":
         return actual in expected
     if op == "matches":
@@ -182,7 +184,10 @@ def read_evidence(path: Path) -> dict:
     path = Path(path)
     if not path.exists():
         return {}
-    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, yaml.YAMLError) as err:
+        raise RulesError(f"근거 파일을 읽지 못했습니다({path.name}): {err}") from None
     return data if isinstance(data, dict) else {}
 
 
@@ -193,11 +198,11 @@ def _dump(path: Path, data: dict) -> None:
 
 
 def write_evidence(path: Path, auto: dict) -> None:
-    """Merge the automatic `repo` and `scan` values into the file; `operator` is never touched."""
+    """Replace the `repo` and `scan` mappings that `auto` supplies (no stale keys); `operator` is never touched."""
     data = read_evidence(path)
     for key in ("repo", "scan"):
         if isinstance(auto.get(key), dict):
-            data[key] = {**(data.get(key) or {}), **auto[key]}
+            data[key] = dict(auto[key])
     _dump(path, data)
 
 

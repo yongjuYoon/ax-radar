@@ -77,7 +77,7 @@ rules:
     reason: 실행 코드에 높은 지적이 없고 최근 1년 안에 갱신됐으며 보관·보안 공지가 없다
 ```
 
-- 조건(`when`)은 모두 맞아야 한다. 연산은 `exists`, `eq`, `ne`, `gt`, `lt`, `within_days`, `in`, `matches`다.
+- 조건(`when`)은 모두 맞아야 한다. 연산은 `exists`, `eq`, `ne`, `gt`, `lt`, `within_days`, `older_than_days`, `in`, `matches`다.
 - 필드가 없으면 그 조건은 맞지 않는다(`exists`만 예외). 그래서 근거가 모자라면 규칙이 답을 정하지 않는다.
 - 규칙마다 `missing`으로 부족할 때 보일 안내를 적을 수 있다. 없으면 필드 이름으로 기본 안내를 만든다.
 - 파일을 읽을 때 검사한다. 모르는 질문, 모르는 연산, 잘못된 답, 중복 id, `proof`를 정하는 규칙은 거절하고 운영자 화면에 오류를 보인다.
@@ -94,7 +94,7 @@ rules:
 | clean-ok-scanned | clean | 예 | 스킬류: 검사함, 실행 코드 지적 0, 1년 안 갱신, 보관 아님, 공지 없음 |
 | clean-ok-not-skill | clean | 예 | 스킬류 아님(scan.applies = 아니오), 1년 안 갱신, 보관 아님, 공지 없음 |
 | source-ok-license | source | 예 | repo.license ∈ {MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, MPL-2.0} |
-| source-agpl | source | 아니오 | repo.license = AGPL |
+| source-agpl | source | 아니오 | repo.license가 AGPL로 시작(AGPL-3.0 등) |
 | data-out | data | 아니오 | operator.data_out = 있음 |
 | data-local | data | 예 | operator.data_out = 없음 |
 | usable-verified | usable | 예 | 카드의 trial.verified가 있음 |

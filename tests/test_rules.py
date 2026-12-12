@@ -122,6 +122,97 @@ def test_duplicate_id_and_bad_shape(tmp_path):
         load_rules(tmp_path / "none.yaml")
 
 
+def test_future_date_is_not_within_days():
+    assert run([rule(when=cond("within_days", 30))], {"scan": {"x": date(2026, 12, 13)}})["answers"]
+    assert not run([rule(when=cond("within_days", 30))], {"scan": {"x": date(2027, 3, 1)}})["answers"]
+
+
+def test_failed_lists_present_but_not_matching_fields():
+    r = rule(when=[{"field": "scan.x", "op": "eq", "value": 1}, {"field": "scan.y", "op": "eq", "value": 1}])
+    result = run([r], {"scan": {"x": 2}})
+    assert result["checked"][0]["failed"] == ["scan.x", "scan.y"]
+    assert result["missing"]["clean"] and "scan.y" in result["missing"]["clean"][0]
+
+
+def test_exists_value_must_be_bool(tmp_path):
+    r = rule(when=[{"field": "scan.x", "op": "exists", "value": "아니오"}])
+    with pytest.raises(RulesError, match="exists"):
+        load_rules(dump(tmp_path, {"version": 1, "rules": [r]}))
+
+
+def test_exists_false_matches_absent():
+    r = rule(when=[{"field": "scan.x", "op": "exists", "value": False}])
+    assert run([r])["answers"]
+
+
+def test_broken_files_raise_rules_error(tmp_path):
+    bad = tmp_path / "bad.yaml"
+    bad.write_bytes("version: 1\nx: \udcff".encode("utf-8", "surrogateescape") + b"\xff\xfe")
+    with pytest.raises(RulesError, match="규칙 파일"):
+        load_rules(bad)
+    bad.write_text("rules: [", encoding="utf-8")
+    with pytest.raises(RulesError, match="규칙 파일"):
+        load_rules(bad)
+
+
+def test_broken_evidence_raises_korean_error(tmp_path):
+    bad = tmp_path / "e.yaml"
+    bad.write_text("repo: [", encoding="utf-8")
+    with pytest.raises(RulesError, match="근거 파일"):
+        read_evidence(bad)
+    bad.write_bytes(b"\xff\xfe\x00")
+    with pytest.raises(RulesError, match="근거 파일"):
+        read_evidence(bad)
+
+
+def test_write_evidence_replaces_stale_scan(tmp_path):
+    path = tmp_path / "e.yaml"
+    write_evidence(path, {"scan": {"applies": "예", "code_critical": 3}, "repo": {"license": "MIT", "last_commit": "2026-01-01"}})
+    write_operator_evidence(path, {"archived": "아니오"})
+    write_evidence(path, {"scan": {"applies": "아니오"}, "repo": {"license": "ISC"}})
+    data = read_evidence(path)
+    assert data["scan"] == {"applies": "아니오"}
+    assert data["repo"] == {"license": "ISC"}
+    assert data["operator"] == {"archived": "아니오"}
+
+
+EXPECTED_RULES = [
+    ("clean-code-critical", "clean", "아니오", [("scan.code_critical", "gt", 0)]),
+    ("clean-code-high", "clean", "아니오", [("scan.code_high", "gt", 0)]),
+    ("clean-archived", "clean", "아니오", [("operator.archived", "eq", "예")]),
+    ("clean-advisories", "clean", "아니오", [("operator.advisories", "eq", "있음")]),
+    ("clean-stale", "clean", "아니오", [("repo.last_commit", "older_than_days", 365)]),
+    ("clean-ok-scanned", "clean", "예", [
+        ("scan.applies", "eq", "예"), ("scan.code_critical", "eq", 0), ("scan.code_high", "eq", 0),
+        ("repo.last_commit", "within_days", 365), ("operator.archived", "eq", "아니오"),
+        ("operator.advisories", "eq", "없음")]),
+    ("clean-ok-not-skill", "clean", "예", [
+        ("scan.applies", "eq", "아니오"), ("repo.last_commit", "within_days", 365),
+        ("operator.archived", "eq", "아니오"), ("operator.advisories", "eq", "없음")]),
+    ("source-ok-license", "source", "예", [
+        ("repo.license", "in", ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MPL-2.0"])]),
+    ("source-agpl", "source", "아니오", [("repo.license", "matches", "^AGPL")]),
+    ("data-out", "data", "아니오", [("operator.data_out", "eq", "있음")]),
+    ("data-local", "data", "예", [("operator.data_out", "eq", "없음")]),
+    ("usable-verified", "usable", "예", [("card.trial.verified", "exists", None)]),
+]
+
+
+def test_repo_rules_file_is_pinned():
+    data = load_rules(ROOT / "rules" / "promote.yaml")
+    got = [(r["id"], r["question"], r["answer"], [(c["field"], c["op"], c.get("value")) for c in r["when"]])
+           for r in data["rules"]]
+    assert got == EXPECTED_RULES
+
+
+def test_agpl_matches_spdx_ids():
+    data = load_rules(ROOT / "rules" / "promote.yaml")
+    card = {"criteria": {"source": "모름"}}
+    for lic, want in (("AGPL-3.0", "아니오"), ("AGPL", "아니오"), ("MIT", "예"), ("GPL-3.0", None)):
+        answers = evaluate(data, {"repo": {"license": lic}}, card, today=TODAY)["answers"]
+        assert (answers["source"][0] if "source" in answers else None) == want
+
+
 def test_repo_rules_file_has_the_spec_rules():
     data = load_rules(ROOT / "rules" / "promote.yaml")
     assert data["version"] == 1

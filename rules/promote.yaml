@@ -72,7 +72,7 @@ rules:
     question: source
     answer: 아니오
     when:
-      - {field: repo.license, op: eq, value: AGPL}
+      - {field: repo.license, op: matches, value: "^AGPL"}
     reason: AGPL 라이선스라 업무 사용에 걸린다
     missing: 저장소의 라이선스 확인이 필요하다(근거 수집)
   - id: data-out
