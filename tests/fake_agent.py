@@ -1,4 +1,4 @@
-"""A stand-in for the operator's coding agent. Reads the prompt on stdin; the mode is argv[1]: ok, stray, broken, idle, proof, decided."""
+"""A stand-in for the operator's coding agent. Reads the prompt on stdin; the mode is argv[1]: ok, slow, stray, broken, idle, proof, decided."""
 import json
 import re
 import subprocess
@@ -13,6 +13,10 @@ steps = Path(re.search(r"^단계 기록: (.+)$", prompt, re.MULTILINE).group(1).
 
 if mode == "idle":
     sys.exit(0)
+if mode == "slow":  # like ok, after a few seconds of output: for looking at the job page while it runs
+    for number in range(1, 61):
+        print(f"확인 중 {number}: 1차 출처와 저장소를 읽는다", flush=True)
+        time.sleep(0.15)
 data = card.read_bytes()
 if mode == "broken":
     card.write_bytes(data.replace(b"---", b"xxx", 1))

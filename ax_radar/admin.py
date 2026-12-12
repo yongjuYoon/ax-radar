@@ -21,12 +21,14 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 from ax_radar.issue import read_cards
 from ax_radar.render import load_radar
-from ax_radar.rubric import CHECK_TODO, next_steps
+from ax_radar.rubric import CHECK_TODO, CRITERIA, next_steps
 from ax_radar.serve import make_app_server
-from ax_radar.vocab import VERDICTS
+from ax_radar.textfmt import COPY_CSS, COPY_SCRIPT, render_text
 
 ZONES = ("internal", "public")
-ADMIN_CSP = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+# Inline script only copies text and recomputes the checklist result in the page; the server decides and records.
+ADMIN_CSP = ("default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; "
+             "form-action 'self'; frame-ancestors 'none'")
 HEADERS = (
     ("Content-Security-Policy", ADMIN_CSP),
     ("Referrer-Policy", "same-origin"),
@@ -41,6 +43,30 @@ TEXT = "text/plain; charset=utf-8"
 HTML = "text/html; charset=utf-8"
 COOKIE = "axradar_admin"
 NO_AGENT = "에이전트 명령을 찾지 못함"
+STAGES = ("준비", "에이전트 실행", "바뀐 파일 점검", "다시 판정", "결과")
+STATE_TEXT = {"wait": "대기", "run": "확인 중", "ok": "완료", "fail": "실패", "skip": "건너뜀"}
+STATE_MARK = {"wait": "○", "run": "◐", "ok": "✓", "fail": "✕", "skip": "–"}
+LOG_LINES = 40
+PROOF_CHECKLIST = (
+    "실제 업무 과제에 한 번 이상 써 봤다.",
+    "같은 일을 기존 방식보다 빨리 끝냈다.",
+    "결과물의 품질이 기존 방식과 같거나 낫다.",
+    "사내 규칙(데이터 반출, 라이선스, 보안)을 어기지 않고 썼다.",
+    "다른 사람이 따라 할 수 있게 사용법을 적었다.",
+)
+
+
+def proof_result(checked: set[int]) -> bool:
+    """효과 있음 when 1 and 4 are checked and 2 or 3 is; 5 is advice only."""
+    return 1 in checked and 4 in checked and (2 in checked or 3 in checked)
+
+
+def proof_note(checked: set[int], note: str) -> str:
+    """The line recorded in the card: the checked items, the result and the operator's note."""
+    items = "; ".join(f"{n}. {PROOF_CHECKLIST[n - 1].rstrip('.')}" for n in sorted(checked)) or "없음"
+    result = "효과 있음" if proof_result(checked) else "효과 없음"
+    extra = " ".join(note.split())
+    return f"{result}. 체크한 항목: {items}." + (f" 메모: {extra}" if extra else "")
 
 
 # ---- files: snapshot, restore, card edits ----
@@ -54,15 +80,20 @@ def _guarded(root: Path) -> dict[str, bytes]:
     return {rel: path.read_bytes() for path, rel in files.items()}
 
 
-def _restore(root: Path, saved: dict[str, bytes]) -> None:
+def _restore(root: Path, saved: dict[str, bytes]) -> list[str]:
+    """Put issues/, radar.yaml and RADAR.md back; returns the paths it changed."""
     now = _guarded(root)
+    touched = []
     for rel in now:
         if rel not in saved:
             (root / rel).unlink()
+            touched.append(rel)
     for rel, data in saved.items():
         if now.get(rel) != data:
             (root / rel).parent.mkdir(parents=True, exist_ok=True)
             (root / rel).write_bytes(data)
+            touched.append(rel)
+    return sorted(touched)
 
 
 def _context(root: Path, now: datetime | None):
@@ -193,9 +224,19 @@ def _read_steps(path: Path) -> list[dict]:
     return [{key: str(item.get(key, "")) for key in ("step", "result", "note")} for item in data if isinstance(item, dict)]
 
 
-def _fail(before: str, steps: list[dict], message: str, outside: list[str] | None = None) -> dict:
+def _fail(before: str, steps: list[dict], message: str, outside: list[str] | None = None,
+          restored: list[str] | None = None) -> dict:
     return {"ok": False, "steps": steps, "before": before, "after": None, "message": message,
-            "outside": outside or []}
+            "outside": outside or [], "restored": restored or [], "answers": []}
+
+
+def _changed_answers(old: dict, new: dict) -> list[str]:
+    return [f"질문 {n} {c['question']}: {old.get(c['id'], '')} → {new.get(c['id'], '')}"
+            for n, c in enumerate(CRITERIA, start=1) if old.get(c["id"]) != new.get(c["id"])]
+
+
+def _no_progress(stage: int, status: str) -> None:
+    return None
 
 
 def _git(root: Path, *args: str) -> bytes | None:
@@ -273,12 +314,13 @@ def _run_agent(exe: str, args: list[str], prompt: str, root: Path, log_path: Pat
 
 
 def run_promote(root: Path, card_path: Path, agent_argv: list[str], zone: str, run_dir: Path,
-                timeout: int = 1200, now: datetime | None = None) -> dict:
+                timeout: int = 1200, now: datetime | None = None, progress=_no_progress) -> dict:
     """Run the agent once on one card; keep the result only if nothing but that card changed and it still validates.
 
     issues/, radar.yaml and RADAR.md are restored on failure. Any other change, or a new commit, fails the job and is
-    listed in `outside` for the operator to revert with git.
+    listed in `outside` for the operator to revert with git. `progress(stage, status)` follows STAGES 0-3.
     """
+    progress(0, "run")
     root = root.resolve()
     card_path = card_path.resolve()
     week, name = _card_ref(root, card_path)
@@ -292,6 +334,7 @@ def run_promote(root: Path, card_path: Path, agent_argv: list[str], zone: str, r
         if not resolved.is_relative_to(root):  # an executable inside the repository is never the operator's agent
             exe = str(Path(root, found).absolute())  # run the path found; a venv's python is a symlink
     if exe is None:
+        progress(0, "fail")
         return _fail(before, [], NO_AGENT)
     run_dir.mkdir(parents=True, exist_ok=True)
     steps_path = run_dir / "steps.json"
@@ -301,11 +344,17 @@ def run_promote(root: Path, card_path: Path, agent_argv: list[str], zone: str, r
     card_rel = card_path.relative_to(root).as_posix()
     outside: list[str] = []
     steps: list[dict] = []
+    progress(0, "ok")
+    stage = 1
+    progress(1, "run")
     try:
         try:
             code = _run_agent(exe, agent_argv[1:], prompt, root, run_dir / "agent.log", timeout)
         except OSError:
             code = -1
+        progress(1, "ok" if code == 0 else "fail")
+        stage = 2
+        progress(2, "run")
         steps = _read_steps(steps_path)
         if tree is not None:
             after_tree = _tree_state(root)
@@ -319,10 +368,10 @@ def run_promote(root: Path, card_path: Path, agent_argv: list[str], zone: str, r
         outside = sorted(set(outside) | set(stray))
         if outside:
             raise ValueError("카드 밖의 파일이 바뀜: " + ", ".join(outside))
-        if code is None:
-            raise ValueError(f"시간 제한({timeout}초)을 넘김")
-        if code != 0:
-            raise ValueError(f"에이전트가 오류로 끝남(종료 코드 {code})")
+        if code is None or code != 0:
+            progress(2, "ok")  # nothing outside the card changed; the failure is the agent's
+            stage = 1
+            raise ValueError(f"시간 제한({timeout}초)을 넘김" if code is None else f"에이전트가 오류로 끝남(종료 코드 {code})")
         if current.get(card_rel) == saved.get(card_rel):
             raise ValueError("카드를 고치지 않음")
         try:
@@ -334,16 +383,22 @@ def run_promote(root: Path, card_path: Path, agent_argv: list[str], zone: str, r
         if changed["criteria"].get("proof") != card["criteria"].get("proof") or any(
                 old != "모름" and changed["criteria"].get(key) != old for key, old in card["criteria"].items()):
             raise ValueError("카드의 답 가운데 바꿀 수 없는 것이 바뀜")
+        progress(2, "ok")
+        stage = 3
+        progress(3, "run")
         _apply_week(root, week, now)
+        progress(3, "ok")
     except Exception as error:
-        _restore(root, saved)
+        progress(stage, "fail")
+        restored = _restore(root, saved)
         lines = str(error).splitlines()
         text = lines[0] if lines and isinstance(error, ValueError) else f"예상하지 못한 오류: {type(error).__name__}"
         left = [rel for rel in outside if not rel.startswith("issues/") and rel not in ("radar.yaml", "RADAR.md")]
-        return _fail(before, steps, text, left)
+        return _fail(before, steps, text, left, restored)
     after = _entry_verdict(root, card["title"]) or changed["verdict"]
     message = "판정이 올랐다" if after != before else "카드는 고쳐졌지만 판정은 그대로다"
-    return {"ok": True, "steps": steps, "before": before, "after": after, "message": message, "outside": []}
+    return {"ok": True, "steps": steps, "before": before, "after": after, "message": message, "outside": [],
+            "restored": [], "answers": _changed_answers(card["criteria"], changed["criteria"])}
 
 
 class Jobs:
@@ -360,25 +415,50 @@ class Jobs:
         return next((job for job in self.items if job["id"] == job_id), None)
 
     def start(self, prepare, work) -> tuple[dict | None, str]:
-        """Start `work` unless a job runs. `prepare()` runs under the lock and returns the title or raises ValueError."""
+        """Start `work(job_id, progress)` unless a job runs.
+
+        `prepare()` runs under the lock and returns the job's fields (at least `title`) or raises ValueError. Each
+        stage of STAGES keeps its status and duration in the job; `progress(stage, status)` updates them.
+        """
         with self.lock:
             if self.running() is not None:
                 return None, "busy"
             try:
-                title = prepare()
+                fields = prepare()
             except ValueError as error:
                 return None, str(error).splitlines()[0] if str(error) else "잘못된 요청"
-            job = {"id": f"{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}", "title": title,
-                   "status": "running", "result": None}
+            job = {**fields, "id": f"{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}", "status": "running",
+                   "result": None, "started": time.time(),
+                   "stages": [{"name": name, "status": "wait", "since": None, "seconds": None} for name in STAGES]}
             self.items.append(job)
+
+        def progress(index: int, status: str) -> None:
+            stage = job["stages"][index]
+            clock = time.monotonic()
+            if status == "run" or stage["since"] is None:
+                stage["since"] = clock
+            if status != "run" and stage["seconds"] is None:
+                stage["seconds"] = clock - stage["since"]
+            stage["status"] = status
 
         def target() -> None:
             try:
-                result = work(job["id"])
+                result = work(job["id"], progress)
             except Exception as error:
                 lines = str(error).strip().splitlines()
                 result = _fail("", [], lines[0] if lines else type(error).__name__)
+            stages = job["stages"][:-1]
+            if not result["ok"] and not any(s["status"] == "fail" for s in stages):
+                first = next((i for i, s in enumerate(stages) if s["status"] in ("wait", "run")), 0)
+                progress(first, "fail")
+            for index, stage in enumerate(stages):
+                if stage["status"] == "run":
+                    progress(index, "ok" if result["ok"] else "fail")
+                elif stage["status"] == "wait":
+                    progress(index, "skip")
+            progress(len(STAGES) - 1, "run")
             job["result"] = result
+            progress(len(STAGES) - 1, "ok")
             job["status"] = "done"
 
         threading.Thread(target=target, daemon=True).start()
@@ -391,115 +471,631 @@ def _e(value: object) -> str:
     return html.escape(str(value), quote=True)
 
 
-STYLE = """
-body{font:15px/1.6 system-ui,"Malgun Gothic",sans-serif;margin:0 auto;max-width:860px;padding:24px 16px;background:#0f1722;color:#dfe7f1}
-h1{font-size:22px}h2{font-size:17px;margin-top:32px;border-bottom:1px solid #31465e;padding-bottom:4px}
-h3{font-size:15px;margin:0 0 4px}a{color:#7cc4ff}
-.entry{border:1px solid #31465e;border-left:3px solid #7cc4ff;padding:10px 14px;margin:12px 0;border-radius:4px}
-.badge{display:inline-block;padding:0 8px;border:1px solid #7cc4ff;border-radius:3px;font-weight:700}
-.muted{color:#9fb0c4}ul{margin:6px 0;padding-left:20px}
-button{font:inherit;padding:4px 12px;margin-right:6px;background:#1c2b3d;color:#dfe7f1;border:1px solid #7cc4ff;border-radius:3px;cursor:pointer}
-input[type=text]{font:inherit;width:70%;padding:4px;background:#0a111a;color:#dfe7f1;border:1px solid #31465e}
-table{border-collapse:collapse}td,th{border:1px solid #31465e;padding:4px 8px;text-align:left}
-.fail{color:#ff9d8a}.ok{color:#8fe0a8}
-"""
+# The reader page's palette and shell (ax_radar/site.py), copied so the two pages look alike without sharing code.
+STYLE = """\
+:root {
+  color-scheme: light dark;
+  --page: #f2f4f7; --surface: #ffffff; --ink: #17202e; --sub: #465264; --muted: #5f6b7c;
+  --line: #e3e7ed; --line-strong: #cbd3de;
+  --link: #1b5fd1; --accent: #2f6fed; --accent-ink: #ffffff; --accent-soft: #edf3ff; --accent-line: #c9d9f8;
+  --chip: #eef1f5; --chip-ink: #3c4758; --hover: #f6f8fb;
+  --hero-a: #0a1a3c; --hero-b: #12306f; --hero-sub: #c9d6f2;
+  --shadow-1: 0 1px 2px rgba(16, 24, 40, 0.05), 0 2px 8px rgba(16, 24, 40, 0.06);
+  --ok-bg: #e3f6ec; --ok-ink: #0a6b3d; --ok-mark: #12a05c;
+  --fail-bg: #ffe9ea; --fail-ink: #b3202c; --fail-mark: #e5484d;
+  --warn-bg: #fff3d6; --warn-ink: #8a4b00; --warn-mark: #c27a00;
+  --채택-bg: #e3f6ec; --채택-ink: #0a6b3d; --채택-mark: #12a05c;
+  --시범-bg: #e7f0ff; --시범-ink: #1750c4; --시범-mark: #2f6fed;
+  --연구-bg: #fff3d6; --연구-ink: #8a4b00; --연구-mark: #c27a00;
+  --참고-bg: #eef0f3; --참고-ink: #465161; --참고-mark: #7b8798;
+  --보류-bg: #ffe9ea; --보류-ink: #b3202c; --보류-mark: #e5484d;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0e1116; --surface: #171b23; --ink: #e8ecf2; --sub: #b4bdca; --muted: #98a3b3;
+    --line: #2a303b; --line-strong: #3d4553;
+    --link: #8ab4ff; --accent: #5b93ff; --accent-ink: #0b1220; --accent-soft: #162441; --accent-line: #27407a;
+    --chip: #232936; --chip-ink: #c3cbd8; --hover: #1c212b;
+    --hero-a: #071127; --hero-b: #0e2658;
+    --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --ok-bg: #12301f; --ok-ink: #5fdc98; --ok-mark: #34c77b;
+    --fail-bg: #421a1d; --fail-ink: #ff9aa0; --fail-mark: #f2686d;
+    --warn-bg: #3a2a08; --warn-ink: #f5c451; --warn-mark: #f0b429;
+    --채택-bg: #12301f; --채택-ink: #5fdc98; --채택-mark: #34c77b;
+    --시범-bg: #14274d; --시범-ink: #8ab4ff; --시범-mark: #5b93ff;
+    --연구-bg: #3a2a08; --연구-ink: #f5c451; --연구-mark: #f0b429;
+    --참고-bg: #262b34; --참고-ink: #b6bfcc; --참고-mark: #8793a3;
+    --보류-bg: #421a1d; --보류-ink: #ff9aa0; --보류-mark: #f2686d;
+  }
+}
+.v-채택 { --v-bg: var(--채택-bg); --v-ink: var(--채택-ink); --v-mark: var(--채택-mark); }
+.v-시범 { --v-bg: var(--시범-bg); --v-ink: var(--시범-ink); --v-mark: var(--시범-mark); }
+.v-연구 { --v-bg: var(--연구-bg); --v-ink: var(--연구-ink); --v-mark: var(--연구-mark); }
+.v-참고 { --v-bg: var(--참고-bg); --v-ink: var(--참고-ink); --v-mark: var(--참고-mark); }
+.v-보류 { --v-bg: var(--보류-bg); --v-ink: var(--보류-ink); --v-mark: var(--보류-mark); }
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--page); color: var(--ink);
+  font-family: "Pretendard Variable", Pretendard, system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo",
+    "Malgun Gothic", "Noto Sans KR", sans-serif;
+  font-size: 1rem; line-height: 1.65; word-break: keep-all; overflow-wrap: break-word;
+}
+h1, h2, h3, h4 { margin: 0; line-height: 1.3; }
+p { margin: 0.25rem 0; }
+ul, ol, dl, dd { margin: 0; padding: 0; }
+a { color: var(--link); text-underline-offset: 0.2em; overflow-wrap: anywhere; }
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+/* shell: the reader page's blueprint side nav */
+.app { display: grid; grid-template-columns: 15rem minmax(0, 1fr); min-height: 100vh; }
+.side {
+  position: sticky; top: 0; align-self: start; height: 100vh; overflow-y: auto; display: flex; flex-direction: column; gap: 1.5rem;
+  padding: 1.25rem 0.75rem 1rem; color: #ffffff;
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px) 0 -1px / 100% 140px,
+    linear-gradient(90deg, rgba(255, 255, 255, 0.07) 1px, transparent 1px) -1px 0 / 140px 100%,
+    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px) 0 -1px / 100% 28px,
+    linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px) -1px 0 / 28px 100%,
+    linear-gradient(170deg, var(--hero-a) 0%, var(--hero-b) 100%);
+}
+.side :focus-visible { outline-color: #ffffff; }
+.brand { display: flex; align-items: center; gap: 0.625rem; padding: 0.125rem 0.625rem; }
+.brand h1 { font-size: 1.125rem; font-weight: 800; }
+.brand span { display: block; color: var(--hero-sub); font-size: 0.8125rem; font-weight: 600; }
+.mark { width: 1.75rem; height: 1.75rem; flex: none; }
+.nav-list { list-style: none; display: grid; gap: 0.125rem; }
+.nav-link {
+  display: flex; align-items: center; gap: 0.6875rem; min-height: 2.5rem; padding: 0.375rem 0.625rem; border-radius: 10px;
+  color: #dbe5fa; font-size: 0.9375rem; font-weight: 600; text-decoration: none;
+}
+.nav-link:hover { background: rgba(255, 255, 255, 0.08); color: #ffffff; }
+.nav-link[aria-current="page"] { background: rgba(255, 255, 255, 0.16); color: #ffffff; box-shadow: inset 3px 0 0 #8fbcff; }
+.nav-count {
+  margin-left: auto; min-width: 1.5rem; padding: 0 0.4375rem; border-radius: 999px; background: rgba(255, 255, 255, 0.12);
+  font-size: 0.75rem; font-weight: 700; line-height: 1.375rem; text-align: center; font-variant-numeric: tabular-nums;
+}
+.side-foot { margin-top: auto; padding: 0.875rem 0.625rem 0; border-top: 1px solid rgba(255, 255, 255, 0.14); color: var(--hero-sub); font-size: 0.8125rem; }
+.side-foot code { color: #ffffff; background: rgba(255, 255, 255, 0.12); }
+.content { width: 100%; max-width: 72rem; margin: 0 auto; padding: 1.75rem 2rem 4rem; }
+main > section + section { margin-top: 3rem; }
+.js main > section[data-route] { margin-top: 0; }
+h2 { font-size: 1.625rem; font-weight: 800; letter-spacing: -0.02em; }
+.lead { max-width: 46rem; margin: 0.25rem 0 1.25rem; color: var(--sub); }
+.empty { margin: 0; padding: 0.875rem 1.25rem; border: 1px dashed var(--line-strong); border-radius: 14px; color: var(--muted); }
+.banner { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: center; margin: 0 0 1.5rem; padding: 0.75rem 1.125rem;
+  border-radius: 14px; border: 1px solid var(--accent-line); background: var(--accent-soft); font-weight: 700; }
+.group-head { display: flex; align-items: center; gap: 0.75rem; margin: 1.5rem 0 0.5rem; font-size: 1rem; font-weight: 800; }
+.group-head:first-of-type { margin-top: 0; }
+.group-count { color: var(--sub); font-size: 0.9375rem; }
+
+/* verdict chip */
+.badge {
+  display: inline-flex; align-items: center; gap: 0.375rem; padding: 0.0625rem 0.625rem 0.0625rem 0.5rem; border-radius: 8px;
+  background: var(--v-bg, var(--chip)); color: var(--v-ink, var(--chip-ink)); font-size: 0.8125rem; font-weight: 700; line-height: 1.6; white-space: nowrap;
+}
+.badge::before { content: ""; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--v-mark, var(--muted)); }
+.arrow { color: var(--muted); font-weight: 700; }
+
+/* rows that open in place */
+.rows { overflow: hidden; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-1); }
+.item + .item { border-top: 1px solid var(--line); }
+.row {
+  position: relative; display: grid; grid-template-columns: 4.75rem minmax(0, 14rem) minmax(0, 1fr) auto 0.5rem;
+  align-items: center; gap: 0 1rem; min-height: 3.125rem; padding: 0.5rem 1.125rem; cursor: pointer; list-style: none;
+}
+.row::-webkit-details-marker { display: none; }
+.row::before { content: ""; position: absolute; left: 0; top: 0.5rem; bottom: 0.5rem; width: 3px; border-radius: 0 3px 3px 0; background: var(--v-mark); opacity: 0; }
+.row:hover { background: var(--hover); }
+.row:hover::before, .item[open] > .row::before { opacity: 1; }
+.item[open] > .row { background: var(--accent-soft); }
+.row-name { overflow: hidden; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.row-line { overflow: hidden; color: var(--sub); font-size: 0.9375rem; text-overflow: ellipsis; white-space: nowrap; }
+.row-meta { color: var(--muted); font-size: 0.8125rem; white-space: nowrap; }
+.row-go { width: 0.5rem; height: 0.5rem; border-right: 2px solid var(--line-strong); border-bottom: 2px solid var(--line-strong); transform: rotate(45deg); }
+.item[open] .row-go { transform: rotate(225deg); }
+.item-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.25rem 2rem; padding: 1rem 1.5rem 1.5rem; border-top: 1px solid var(--line); }
+.item-body > .wide { grid-column: 1 / -1; }
+.item-body h4 { margin: 0 0 0.375rem; color: var(--muted); font-size: 0.8125rem; font-weight: 800; }
+.facts { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 0.25rem 0.75rem; padding: 0.75rem 1rem; border-radius: 12px; background: var(--page); font-size: 0.9375rem; }
+.facts dt { color: var(--muted); font-weight: 700; }
+.todo { padding-left: 1.25rem; font-size: 0.9375rem; }
+.todo li + li { margin-top: 0.375rem; }
+.note { color: var(--muted); font-size: 0.9375rem; }
+.primary {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 2.625rem; padding: 0.25rem 1.25rem; border-radius: 10px;
+  border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink); font-weight: 700; text-decoration: none; cursor: pointer;
+}
+.primary:hover { filter: brightness(1.08); }
+.secondary {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 2.625rem; padding: 0.25rem 1.125rem; border-radius: 10px;
+  border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); font-weight: 700; text-decoration: none; cursor: pointer;
+}
+.secondary:hover { border-color: var(--ink); }
+.actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.75rem; }
+.actions form { margin: 0; }
+
+/* the 시범 → 채택 checklist */
+.proof fieldset { margin: 0; padding: 0; border: 0; }
+.proof legend { padding: 0; margin-bottom: 0.375rem; color: var(--muted); font-size: 0.8125rem; font-weight: 800; }
+.check { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr); gap: 0.5rem; padding: 0.4375rem 0.625rem; border-radius: 10px; cursor: pointer; }
+.check:hover { background: var(--hover); }
+.check input { width: 1.0625rem; height: 1.0625rem; margin: 0.25rem 0 0; accent-color: var(--accent); }
+.check small { color: var(--muted); }
+.proof-out { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: center; margin: 0.75rem 0 0; padding: 0.625rem 0.875rem; border-radius: 12px; background: var(--page); font-size: 0.9375rem; }
+.verdict-out { padding: 0.0625rem 0.625rem; border-radius: 8px; font-weight: 800; background: var(--fail-bg); color: var(--fail-ink); }
+.verdict-out.yes { background: var(--ok-bg); color: var(--ok-ink); }
+.proof label.memo { display: block; margin-top: 0.75rem; font-size: 0.875rem; font-weight: 700; color: var(--sub); }
+.proof input[type=text] { display: block; width: 100%; margin-top: 0.25rem; min-height: 2.375rem; padding: 0.25rem 0.75rem; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--surface); }
+.prompts h5 { margin: 0.75rem 0 0; font-size: 0.875rem; font-weight: 800; }
+.prompts h5:first-of-type { margin-top: 0; }
+.prompts .code pre { font-family: inherit; font-size: 0.9375rem; line-height: 1.6; }
+
+/* job: step rail and the stage in view */
+.job-head { padding: 1.25rem 1.5rem; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow-1); }
+.eyebrow { margin: 0; color: var(--muted); font-size: 0.8125rem; font-weight: 800; }
+.job-head h2 { margin-top: 0.125rem; }
+.job-head .goal { display: flex; flex-wrap: wrap; gap: 0.375rem; align-items: center; margin-top: 0.5rem; }
+.wizard { display: grid; grid-template-columns: 17rem minmax(0, 1fr); gap: 1.25rem; align-items: start; margin-top: 1.25rem; }
+.rail-box { padding: 1rem 0.875rem; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow-1); }
+.rail-count { display: flex; align-items: baseline; gap: 0.375rem; margin: 0 0.25rem; color: var(--sub); font-size: 0.875rem; }
+.rail-count b { color: var(--ink); font-size: 1.5rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.rail-box progress { display: block; width: calc(100% - 0.5rem); height: 3px; margin: 0.375rem 0.25rem 0.75rem; border: 0; border-radius: 3px; background: var(--line); accent-color: var(--ok-mark); appearance: none; }
+.rail-box progress::-webkit-progress-bar { background: var(--line); border-radius: 3px; }
+.rail-box progress::-webkit-progress-value { background: var(--ok-mark); border-radius: 3px; }
+.rail-box progress::-moz-progress-bar { background: var(--ok-mark); }
+.rail { list-style: none; display: grid; gap: 0.125rem; }
+.rail > li { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 0.5rem; align-items: center; padding: 0.5rem 0.625rem; border-radius: 10px; }
+.rail > li.now { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.rail-name { font-weight: 700; }
+.rail-time { grid-column: 1; color: var(--muted); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+.rail .state { grid-row: 1 / span 2; grid-column: 2; }
+.rail .sub { grid-column: 1 / -1; list-style: none; margin: 0.25rem 0 0; padding-left: 0.625rem; border-left: 2px solid var(--line); font-size: 0.8125rem; color: var(--sub); }
+.state { display: inline-flex; align-items: center; gap: 0.3125rem; padding: 0 0.5625rem; border-radius: 999px; font-size: 0.75rem; font-weight: 700; line-height: 1.5rem; white-space: nowrap; background: var(--chip); color: var(--chip-ink); }
+.state::before { font-weight: 800; }
+.s-wait::before { content: "○"; }
+.s-run { background: var(--accent-soft); color: var(--accent); }
+.s-run::before { content: "◐"; display: inline-block; }
+.s-ok { background: var(--ok-bg); color: var(--ok-ink); }
+.s-ok::before { content: "✓"; }
+.s-fail { background: var(--fail-bg); color: var(--fail-ink); }
+.s-fail::before { content: "✕"; }
+.s-skip { opacity: 0.6; }
+.s-skip::before { content: "–"; }
+.panel { display: grid; gap: 1rem; padding: 1.25rem 1.5rem 1.5rem; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow-1); min-width: 0; }
+.panel h3 { font-size: 1.25rem; font-weight: 800; }
+.panel h4 { margin: 0 0 0.375rem; color: var(--muted); font-size: 0.8125rem; font-weight: 800; }
+.busy { position: relative; overflow: hidden; height: 6px; border-radius: 3px; background: var(--line); }
+.busy i { position: absolute; top: 0; bottom: 0; left: 0; width: 30%; border-radius: 3px; background: var(--accent); }
+.log { max-height: 22rem; overflow: auto; margin: 0; padding: 0.75rem 1rem; border-radius: 12px; background: #0e1116; color: #d6dde8;
+  font: 0.8125rem/1.55 ui-monospace, "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.guide { padding: 0.75rem 1rem; border-radius: 12px; border-left: 3px solid var(--warn-mark); background: var(--warn-bg); color: var(--ink); }
+.guide h4 { color: var(--warn-ink); }
+.guide ul { padding-left: 1.25rem; }
+.outcome { display: flex; flex-wrap: wrap; gap: 0.375rem 0.75rem; align-items: center; padding: 0.75rem 1rem; border-radius: 12px; font-weight: 700; }
+.outcome.yes { background: var(--ok-bg); color: var(--ok-ink); }
+.outcome.no { background: var(--fail-bg); color: var(--fail-ink); }
+table { width: 100%; border-collapse: collapse; font-size: 0.9375rem; }
+th, td { padding: 0.4375rem 0.625rem; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
+th { color: var(--muted); font-size: 0.8125rem; font-weight: 800; border-top: 0; }
+.lists { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+.lists ul { padding-left: 1.125rem; font-size: 0.9375rem; }
+.jobs td a { font-weight: 700; }
+
+@media (max-width: 62rem) {
+  .wizard, .item-body, .lists { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 767px) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .side { position: static; height: auto; gap: 0.75rem; padding: 0.75rem; }
+  .nav-list { display: flex; overflow-x: auto; gap: 0.25rem; scrollbar-width: none; }
+  .nav-link { flex: none; min-height: 2.25rem; font-size: 0.875rem; white-space: nowrap; }
+  .side-foot { display: none; }
+  .content { padding: 1.25rem 1rem 3rem; }
+  h2 { font-size: 1.375rem; }
+  .row { grid-template-columns: auto minmax(0, 1fr) 0.5rem; grid-template-areas: "badge name go" "line line line"; gap: 0.125rem 0.625rem; padding: 0.625rem 1rem; }
+  .row .badge { grid-area: badge; }
+  .row-name { grid-area: name; }
+  .row-go { grid-area: go; }
+  .row-line { grid-area: line; white-space: normal; font-size: 0.875rem; }
+  .row-meta { display: none; }
+  .item-body { padding: 0.875rem 1rem 1.25rem; }
+  .facts { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .facts dd { margin-bottom: 0.375rem; }
+  .panel, .job-head { padding: 1rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .busy i { animation: slide 1.4s ease-in-out infinite; }
+  .s-run::before { animation: spin 1.2s linear infinite; }
+  .row-go { transition: transform 160ms ease; }
+}
+@keyframes slide { from { left: -30%; } to { left: 100%; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+[hidden] { display: none !important; }
+""" + COPY_CSS
+
+SCRIPT = """\
+(function () {
+  document.documentElement.className += " js";
+  var sections = document.querySelectorAll("main > section[data-route]");
+  var links = document.querySelectorAll(".nav-link[data-route]");
+  function show() {
+    var want = location.hash.slice(1), i, found = false;
+    for (i = 0; i < sections.length; i++) {
+      if (sections[i].id === want) { found = true; }
+    }
+    if (!found) { want = sections[0].id; }
+    for (i = 0; i < sections.length; i++) { sections[i].hidden = sections[i].id !== want; }
+    for (i = 0; i < links.length; i++) {
+      if (links[i].getAttribute("data-route") === want) { links[i].setAttribute("aria-current", "page"); }
+      else { links[i].removeAttribute("aria-current"); }
+    }
+  }
+  if (sections.length) {
+    window.addEventListener("hashchange", show);
+    show();
+  }
+  var forms = document.querySelectorAll("form.proof");
+  for (var f = 0; f < forms.length; f++) {
+    (function (form) {
+      var out = form.querySelector(".verdict-out");
+      function update() {
+        var c = {}, boxes = form.querySelectorAll("input[name=c]");
+        for (var j = 0; j < boxes.length; j++) { c[boxes[j].value] = boxes[j].checked; }
+        var yes = c["1"] && c["4"] && (c["2"] || c["3"]);
+        out.textContent = yes ? "효과 있음" : "효과 없음";
+        out.className = "verdict-out" + (yes ? " yes" : "");
+      }
+      form.addEventListener("change", update);
+      update();
+    })(forms[f]);
+  }
+  var log = document.querySelector(".log");
+  if (log) { log.scrollTop = log.scrollHeight; }
+  var copy = document.getElementById("copy-result");
+  if (copy) {
+    copy.hidden = false;
+    copy.addEventListener("click", function () {
+      var text = document.getElementById("result-text").textContent;
+      var done = function (label) {
+        copy.textContent = label;
+        setTimeout(function () { copy.textContent = "결과 복사"; }, 1500);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () { done("복사됨"); }, function () { done("복사하지 못함"); });
+      } else {
+        done("복사하지 못함");
+      }
+    });
+  }
+})();
+""" + COPY_SCRIPT
+
+NAV = (("promote", "연구 → 시범"), ("proof", "시범 → 채택"), ("other", "그 밖"), ("jobs", "작업 기록"))
+MARK = ('<svg class="mark" viewBox="0 0 28 28" aria-hidden="true" focusable="false">'
+        '<path d="M3 22a11 11 0 0 1 22 0" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>'
+        '<path d="M8.5 22a5.5 5.5 0 0 1 11 0" fill="none" stroke="#ffffff" stroke-opacity="0.65" stroke-width="2.2" '
+        'stroke-linecap="round"/><circle cx="19.5" cy="10.5" r="2.6" fill="#57e39a"/></svg>')
+STAGE_DOES = (
+    "카드와 판정 파일을 읽고, 에이전트 명령을 찾고, 되돌릴 수 있게 지금 파일을 담아 둔다.",
+    "운영자가 고른 에이전트가 카드의 남은 질문을 확인하고 카드의 답을 고친다.",
+    "카드 밖의 파일이 바뀌었는지, 커밋이 생겼는지, 카드가 검증을 통과하는지 본다.",
+    "그 주의 판정을 다시 계산하고 radar.yaml, RADAR.md, 주간 브리핑을 다시 만든다.",
+    "결과를 정리한다. 실패했으면 판정 파일을 되돌린다.",
+)
+STAGE_GUIDE = (
+    "- `ax-radar admin --agent \"<명령>\"`으로 준 명령이 PATH에 있는지 터미널에서 확인한다.\n"
+    "- 저장소 안의 실행 파일은 에이전트로 쓰지 않는다. 저장소 밖의 명령을 고른 뒤 운영자 화면을 다시 켠다.",
+    "- 아래 실행 기록에서 에이전트가 멈춘 곳을 본다.\n"
+    "- 시간 제한을 넘겼으면 에이전트를 터미널에서 직접 돌려 무엇이 오래 걸리는지 본다.\n"
+    "- 판정 파일(issues/, radar.yaml, RADAR.md)은 되돌렸다.",
+    "- 카드 밖에서 바뀐 파일은 되돌리지 않았다. `git status`로 보고 `git checkout -- <경로>`로 되돌린다.\n"
+    "- 에이전트가 커밋을 만들었으면 `git log`로 확인하고 되돌린다.\n"
+    "- 카드가 검증을 통과하지 못했으면 카드 양식(`skills/radar-card/SKILL.md`)과 비교한다.",
+    "- 터미널에서 `ax-radar judge --week <주차>`를 돌려 오류를 본다.\n"
+    "- 판정 파일(issues/, radar.yaml, RADAR.md)은 되돌렸다.",
+    "- 아래 결과 요약을 복사해 기록에 남긴다.",
+)
+PROMPTS = (
+    ("작은 시범 과제 설계", "이 도구로 한 시간 안에 끝낼 수 있는 업무 과제 하나와 성공 기준을 정해 달라."),
+    ("전후 비교", "같은 과제를 기존 방식과 이 도구로 해 걸린 시간과 결과 품질을 표로 비교해 달라."),
+    ("사용법 정리", "써 본 과정을 다른 사람이 따라 할 수 있는 다섯 줄 사용법으로 정리해 달라."),
+)
+FIELD_HEADING = "업무 적용 분야"
 
 
-def _page(title: str, body: list[str], refresh: bool = False) -> str:
-    meta = '<meta http-equiv="refresh" content="5">' if refresh else ""
+def _page(title: str, current: str, main: list[str], counts: dict[str, int] | None = None, refresh: bool = False,
+          home: str = "", foot: str = "") -> str:
+    meta = '<meta http-equiv="refresh" content="2">' if refresh else ""
+    nav = []
+    for key, label in NAV:
+        number = f'<span class="nav-count">{counts[key]}</span>' if counts and key in counts else ""
+        mark = ' aria-current="page"' if key == current else ""
+        nav.append(f'<li><a class="nav-link" href="{home}#{key}" data-route="{key}"{mark}><span>{_e(label)}</span>'
+                   f"{number}</a></li>")
+    side = ['<nav class="side" aria-label="운영자 화면 구역">',
+            f'<div class="brand">{MARK}<h1>AX 레이더<span>운영자 화면</span></h1></div>',
+            '<ul class="nav-list">', *nav, "</ul>",
+            f'<div class="side-foot"><p>이 컴퓨터(127.0.0.1)에서만 열린다.</p>{foot}</div>', "</nav>"]
     return ("<!DOCTYPE html>\n<html lang=\"ko\"><head><meta charset=\"utf-8\">" + meta
             + '<meta name="viewport" content="width=device-width, initial-scale=1">'
-            + f"<title>{_e(title)}</title><style>{STYLE}</style></head><body>\n" + "\n".join(body) + "\n</body></html>\n")
+            + f"<title>{_e(title)}</title><style>{STYLE}</style></head><body>\n"
+            + '<div class="app">\n' + "\n".join(side) + '\n<main class="content">\n' + "\n".join(main)
+            + "\n</main>\n</div>\n<script>\n" + SCRIPT + "</script>\n</body></html>\n")
 
 
 def _badge(verdict: str) -> str:
-    return f'<span class="badge">{_e(verdict)}</span>'
+    return f'<span class="badge v-{_e(verdict)}">{_e(verdict)}</span>'
 
 
-def _hidden(key: str, card: dict) -> str:
+def _hidden(key: str, week: str, file: str) -> str:
     return "".join(f'<input type="hidden" name="{name}" value="{_e(value)}">'
-                   for name, value in (("k", key), ("week", card["week"]), ("file", card["file"])))
+                   for name, value in (("k", key), ("week", week), ("file", file)))
 
 
-def _entry_html(entry: dict, card: dict | None, key: str, busy: bool) -> list[str]:
-    out = [f'<article class="entry"><h3>{_e(entry["name"])}</h3>']
+def _code(text: str) -> str:
+    return render_text("```\n" + text + "\n```")
+
+
+def _section_text(body: str, heading: str) -> str:
+    """One `## heading` section of a card body as a single line."""
+    lines, inside = [], False
+    for line in body.splitlines():
+        if line.startswith("## "):
+            inside = line[3:].strip() == heading
+        elif inside:
+            lines.append(line.strip().removeprefix("- "))
+    return " ".join(" ".join(lines).split())
+
+
+def _prompts(title: str, url: str, field: str) -> list[str]:
+    head = f"도구: {title}\n주소: {url or '없음'}\n업무 적용 분야: {field or '카드에 적힌 것이 없다'}\n\n"
+    out = ['<div class="prompts wide"><h4>해 볼 만한 것: 붙여 넣을 프롬프트</h4>']
+    for name, ask in PROMPTS:
+        out += [f"<h5>{_e(name)}</h5>", _code(head + ask)]
+    return out + ["</div>"]
+
+
+def _proof_form(key: str, card: dict) -> list[str]:
+    boxes = []
+    for number, line in enumerate(PROOF_CHECKLIST, start=1):
+        hint = " <small>(권장, 결과에 영향 없음)</small>" if number == 5 else ""
+        boxes.append(f'<label class="check"><input type="checkbox" name="c" value="{number}">'
+                     f"<span>{number}. {_e(line)}{hint}</span></label>")
+    return [f'<form class="proof" method="post" action="/proof">{_hidden(key, card["week"], card["file"])}',
+            "<fieldset><legend>시범 → 채택 체크리스트</legend>", *boxes, "</fieldset>",
+            '<p class="proof-out">결과 <span class="verdict-out">효과 없음</span>'
+            '<span class="note">1과 4, 그리고 2나 3 가운데 하나 이상이면 효과 있음</span></p>',
+            '<label class="memo">메모(선택)<input type="text" name="note" maxlength="300"></label>',
+            '<div class="actions"><button type="submit" class="primary">결과 기록</button>'
+            '<span class="note">서버가 같은 규칙으로 다시 계산해 카드에 적는다.</span></div></form>']
+
+
+def _row(entry: dict, card: dict | None, key: str, busy: bool) -> list[str]:
+    verdict = entry["verdict"]
+    line = (card or {}).get("one_liner") or entry.get("what", "")
+    week = entry.get("week") or "초기 목록"
+    url = (card or {}).get("url") or entry.get("url", "")
+    source = (f'<a href="{_e(url)}" target="_blank" rel="noopener noreferrer">{_e(url)}</a>' if url else "없음")
+    out = [f'<details class="item v-{_e(verdict)}"><summary class="row">{_badge(verdict)}'
+           f'<span class="row-name">{_e(entry["name"])}</span><span class="row-line">{_e(line)}</span>'
+           f'<span class="row-meta">{_e(week)}</span><span class="row-go" aria-hidden="true"></span></summary>',
+           '<div class="item-body">', '<div><h4>카드 요약</h4><dl class="facts">',
+           f'<dt>제목</dt><dd>{_e(entry["name"])}</dd>',
+           f"<dt>판정</dt><dd>{_badge(verdict)} <span class=\"note\">{_e(entry['judged_by'])} 판정</span></dd>",
+           f"<dt>주차</dt><dd>{_e(week)}</dd>", f"<dt>한 줄 요약</dt><dd>{_e(line)}</dd>",
+           f"<dt>판정 이유</dt><dd>{_e(entry.get('reason', ''))}</dd>", f"<dt>출처</dt><dd>{source}</dd>", "</dl></div>",
+           "<div>"]
     human = entry["judged_by"] == "사람" or not entry["criteria"]
+    plan = None if human else next_steps(entry["criteria"])
     if human:
-        out.append(f'<p>지금 {_badge(entry["verdict"])} <span class="muted">사람이 정한 판정이라 자동 확인하지 않는다</span></p>')
-        return out + ["</article>"]
-    plan = next_steps(entry["criteria"])
-    if plan["blocked"]:
-        out.append(f'<p>지금 {_badge(plan["now"])} 올릴 수 없다: {_e(plan["blocked"])}</p>')
-    elif plan["next"]:
-        out.append(f'<p>지금 {_badge(plan["now"])} 다음 {_badge(plan["next"])}</p>')
-    else:
-        out.append(f'<p>지금 {_badge(plan["now"])} <span class="muted">더 올릴 단계가 없다</span></p>')
-    if plan["steps"]:
-        out.append("<ul>")
-        for step in plan["steps"]:
-            out.append(f'<li>질문 {step["number"]} {_e(step["question"])}: 지금 {_e(step["current"])}, '
-                       f'{_e(step["needed"])}로. {_e(step["todo"])}</li>')
-        out.append("</ul>")
-    if card is None:
-        out.append('<p class="muted">이 항목의 카드를 찾지 못했다</p>')
-    elif busy:
-        out.append('<p class="muted">다른 작업이 도는 동안은 누를 수 없다</p>')
-    elif plan["now"] == "연구":
-        out.append(f'<form method="post" action="/promote">{_hidden(key, card)}'
-                   '<button type="submit">자동 확인</button></form>')
+        out.append('<h4>다음 단계</h4><p class="note">사람이 정한 판정이라 자동 확인하지 않는다.</p>')
     elif plan["now"] == "시범":
-        out.append(f'<form method="post" action="/proof">{_hidden(key, card)}'
-                   f'<p><label>{_e(CHECK_TODO["proof"])}<br><input type="text" name="note" maxlength="300" required></label></p>'
-                   '<button type="submit" name="result" value="효과 있음">효과 있음</button>'
-                   '<button type="submit" name="result" value="효과 없음">효과 없음</button></form>')
-    out.append("</article>")
-    return out
+        if card is None:
+            out.append('<h4>다음 단계</h4><p class="note">이 항목의 카드를 찾지 못했다.</p>')
+        elif busy:
+            out.append('<h4>다음 단계</h4><p class="note">다른 작업이 도는 동안은 결과를 적을 수 없다.</p>')
+        else:
+            out += _proof_form(key, card)
+    else:
+        out.append("<h4>다음 단계</h4>")
+        if plan["blocked"]:
+            out.append(f'<p class="note">올릴 수 없다: {_e(plan["blocked"])}</p>')
+        elif plan["next"]:
+            out.append(f'<p>{_badge(plan["now"])} <span class="arrow">→</span> {_badge(plan["next"])}</p>')
+        else:
+            out.append('<p class="note">더 올릴 단계가 없다.</p>')
+        if plan["steps"]:
+            out.append('<ol class="todo">')
+            out += [f'<li>질문 {s["number"]} {_e(s["question"])}: 지금 {_e(s["current"])}, {_e(s["needed"])}로. '
+                    f'{_e(s["todo"])}</li>' for s in plan["steps"]]
+            out.append("</ol>")
+        if plan["now"] == "연구":
+            if card is None:
+                out.append('<p class="note">이 항목의 카드를 찾지 못했다.</p>')
+            elif busy:
+                out.append('<p class="note">다른 작업이 도는 동안은 누를 수 없다.</p>')
+            else:
+                out.append(f'<form class="actions" method="post" action="/promote">'
+                           f'{_hidden(key, card["week"], card["file"])}'
+                           '<button type="submit" class="primary">자동 확인</button>'
+                           '<span class="note">에이전트가 남은 질문을 확인한다. 20분까지 걸릴 수 있다.</span></form>')
+    out.append("</div>")
+    if verdict == "시범":
+        out += _prompts(entry["name"], url, _section_text((card or {}).get("body", ""), FIELD_HEADING))
+    return out + ["</div>", "</details>"]
 
 
-def render_admin(entries: list[dict], cards: list[dict], key: str, jobs: list[dict]) -> str:
-    """The first page: entries grouped by verdict with what it takes to raise each one."""
+def _job_link(job: dict, key: str) -> str:
+    return f'<a href="/job/{_e(job["id"])}?k={quote(key)}">{_e(job["title"])}</a>'
+
+
+def render_admin(entries: list[dict], cards: list[dict], key: str, jobs: list[dict], agent: str = "") -> str:
+    """The first page: one section per next step, each entry a row that opens to its card summary and actions."""
     by_title = {(c["week"], c["title"].casefold()): c for c in cards}
     running = next((j for j in jobs if j["status"] == "running"), None)
-    body = ["<h1>AX 레이더 운영자 화면</h1>",
-            '<p class="muted">이 컴퓨터에서만 열린다. 자동 확인은 운영자가 고른 에이전트를 한 번 실행한다.</p>']
+    groups = {"promote": [e for e in entries if e["verdict"] == "연구"],
+              "proof": [e for e in entries if e["verdict"] == "시범"],
+              "other": [e for e in entries if e["verdict"] not in ("연구", "시범")]}
+    leads = {"promote": "AI가 판정한 연구 항목은 자동 확인으로 남은 질문을 에이전트에게 확인시킨다. 판정은 서버가 다시 계산한다.",
+             "proof": "업무에 써 본 뒤 체크리스트를 고른다. 고른 항목으로 효과 있음과 효과 없음이 정해지고 카드에 남는다.",
+             "other": "채택, 참고, 보류 항목이다. 자동으로 올릴 단계가 없거나 막힌 이유가 있다."}
+    main = []
     if running:
-        body.append(f'<p>작업 중: <a href="/job/{_e(running["id"])}?k={quote(key)}">{_e(running["title"])}</a></p>')
-    for job in reversed([j for j in jobs if j["status"] == "done"][-3:]):
-        body.append(f'<p class="muted">지난 작업: <a href="/job/{_e(job["id"])}?k={quote(key)}">{_e(job["title"])}</a></p>')
-    for verdict in VERDICTS:
-        group = [e for e in entries if e["verdict"] == verdict]
-        body.append(f"<h2>{_e(verdict)} ({len(group)})</h2>")
+        main.append(f'<p class="banner"><span class="state s-run">확인 중</span>작업 중: {_job_link(running, key)}</p>')
+    for section, label in NAV[:3]:
+        group = groups[section]
+        main += [f'<section id="{section}" data-route>', f"<h2>{_e(label)}</h2>", f'<p class="lead">{_e(leads[section])}</p>']
         if not group:
-            body.append('<p class="muted">없다</p>')
-        for entry in group:
-            card = by_title.get((entry["week"], entry["name"].casefold()))
-            body += _entry_html(entry, card, key, running is not None)
-    return _page("AX 레이더 운영자 화면", body)
+            main.append('<p class="empty">해당하는 항목이 없다.</p>')
+        verdicts = ("채택", "참고", "보류") if section == "other" else (group[0]["verdict"],) if group else ()
+        for verdict in verdicts:
+            members = [e for e in group if e["verdict"] == verdict]
+            if not members:
+                continue
+            if section == "other":
+                main.append(f'<h3 class="group-head">{_badge(verdict)}<span class="group-count">{len(members)}건</span></h3>')
+            main.append('<div class="rows">')
+            for entry in members:
+                main += _row(entry, by_title.get((entry["week"], entry["name"].casefold())), key, running is not None)
+            main.append("</div>")
+        main.append("</section>")
+    main += ['<section id="jobs" data-route>', "<h2>작업 기록</h2>",
+             '<p class="lead">이 화면을 켠 뒤의 자동 확인이다. 화면을 끄면 목록은 비지만 실행 기록은 admin-runs/에 남는다.</p>']
+    if jobs:
+        main.append('<div class="rows"><table class="jobs"><tr><th>항목</th><th>상태</th><th>판정</th><th>시작</th></tr>')
+        for job in reversed(jobs):
+            result = job["result"]
+            state = ("run", "확인 중") if job["status"] == "running" else ("ok", "성공") if result["ok"] else ("fail", "실패")
+            verdicts = f"{job.get('before') or (result or {}).get('before', '')} → {(result or {}).get('after') or '그대로'}"
+            started = time.strftime("%H:%M:%S", time.localtime(job["started"])) if job.get("started") else ""
+            main.append(f'<tr><td>{_job_link(job, key)}</td><td><span class="state s-{state[0]}">{state[1]}</span></td>'
+                        f"<td>{_e(verdicts if job['status'] == 'done' else '')}</td><td>{_e(started)}</td></tr>")
+        main.append("</table></div>")
+    else:
+        main.append('<p class="empty">아직 작업이 없다.</p>')
+    main.append("</section>")
+    counts = {key_: len(group) for key_, group in groups.items()} | {"jobs": len(jobs)}
+    foot = f"<p>자동 확인 에이전트: <code>{_e(agent)}</code></p>" if agent else ""
+    return _page("AX 레이더 운영자 화면", "", main, counts, foot=foot)
+
+
+def _seconds(value: float | None) -> str:
+    if value is None:
+        return ""
+    if value < 60:
+        return f"{value:.1f}초"
+    return f"{int(value // 60)}분 {int(value % 60)}초"
+
+
+def _stage_time(stage: dict) -> str:
+    if stage["status"] == "run" and stage.get("since") is not None:
+        return _seconds(time.monotonic() - stage["since"])
+    return _seconds(stage.get("seconds"))
+
+
+def _log_tail(run_dir: str | None) -> list[str]:
+    if not run_dir:
+        return []
+    try:
+        data = (Path(run_dir) / "agent.log").read_bytes()
+    except OSError:
+        return []
+    return data.decode("utf-8", errors="replace").splitlines()[-LOG_LINES:]
+
+
+def _result_text(job: dict, stages: list[dict], steps: list[dict]) -> str:
+    result = job["result"]
+    lines = ["AX 레이더 자동 확인 결과", f"도구: {job['title']}",
+             f"판정: {result['before'] or job.get('before', '')} → {result['after'] or '바뀌지 않음'}",
+             f"결과: {'성공' if result['ok'] else '실패'} - {result['message']}", "단계:"]
+    lines += [f"- {s['name']}: {STATE_TEXT[s['status']]}" + (f" ({_stage_time(s)})" if _stage_time(s) else "")
+              for s in stages]
+    for title, values in (("바뀐 답", result.get("answers")), ("되돌린 파일", result.get("restored")),
+                          ("목록에만 적은 파일", result.get("outside"))):
+        lines.append(f"{title}: " + (", ".join(values) if values else "없음"))
+    if steps:
+        lines.append("에이전트 확인 항목:")
+        lines += [f"- {s['step']}: {s['result']}" + (f" ({s['note']})" if s["note"] else "") for s in steps]
+    return "\n".join(lines)
 
 
 def render_job(job: dict, key: str) -> str:
+    """The job page: a step rail with each stage's status and time, the stage in view, and the result when done."""
     result = job["result"]
-    running = job["status"] == "running"
-    body = [f"<h1>{_e(job['title'])}</h1>", f'<p><a href="/?k={quote(key)}">처음 화면으로</a></p>']
-    if running or result is None:
-        body.append("<p>작업 중이다. 5초마다 새로 고친다. 20분까지 걸릴 수 있다.</p>")
-        return _page("작업 중", body, refresh=True)
-    body.append("<p>작업 끝</p>")
-    body.append(f'<p class="{"ok" if result["ok"] else "fail"}">{"성공" if result["ok"] else "실패"}: {_e(result["message"])}</p>')
-    after = result["after"] or "바뀌지 않음"
-    body.append(f"<p>판정: {_e(result['before'])} → {_e(after)}</p>")
-    if result.get("outside"):
-        body.append('<p class="fail">카드 밖에서 바뀐 파일이다. 되돌리지 않았으니 git으로 확인하고 되돌린다:</p><ul>')
-        body += [f"<li>{_e(rel)}</li>" for rel in result["outside"]]
-        body.append("</ul>")
-    if result["steps"]:
-        body.append("<table><tr><th>단계</th><th>결과</th><th>메모</th></tr>")
-        body += [f'<tr><td>{_e(s["step"])}</td><td>{_e(s["result"])}</td><td>{_e(s["note"])}</td></tr>'
-                 for s in result["steps"]]
-        body.append("</table>")
+    running = job["status"] == "running" or result is None
+    stages = job.get("stages") or [{"name": n, "status": "wait", "since": None, "seconds": None} for n in STAGES]
+    finished = sum(s["status"] in ("ok", "fail", "skip") for s in stages)
+    statuses = [s["status"] for s in stages]
+    if running:
+        now = statuses.index("run") if "run" in statuses else statuses.index("wait") if "wait" in statuses else 0
     else:
-        body.append('<p class="muted">단계 기록이 없다</p>')
-    return _page("작업 결과", body)
+        now = statuses.index("fail") if "fail" in statuses else len(stages) - 1
+    steps = result["steps"] if result else _read_steps(Path(job["run_dir"]) / "steps.json") if job.get("run_dir") else []
+    before = job.get("before") or (result or {}).get("before", "")
+    main = ['<header class="job-head"><p class="eyebrow">자동 확인</p>', f"<h2>{_e(job['title'])}</h2>",
+            f'<p class="goal">지금 {_badge(before) if before else ""} <span class="arrow">→</span> 목표 '
+            f'{_badge(job.get("target") or "시범")}</p></header>', '<div class="wizard">',
+            '<aside class="rail-box" aria-label="단계">',
+            f'<p class="rail-count"><b>{finished}/{len(stages)}</b>단계 끝</p>',
+            f'<progress max="{len(stages)}" value="{finished}">{finished}/{len(stages)}</progress>', '<ol class="rail">']
+    for index, stage in enumerate(stages):
+        mark = ' class="now" aria-current="step"' if index == now else ""
+        main.append(f'<li{mark}><span class="rail-name">{_e(stage["name"])}</span>'
+                    f'<span class="state s-{stage["status"]}">{STATE_TEXT[stage["status"]]}</span>'
+                    f'<span class="rail-time">{_e(_stage_time(stage))}</span>')
+        if index == 1 and steps:
+            main.append('<ul class="sub">' + "".join(f"<li>{_e(s['step'])}: {_e(s['result'])}</li>" for s in steps) + "</ul>")
+        main.append("</li>")
+    main += ["</ol>", "</aside>", '<div class="panel">']
+    stage = stages[now]
+    main += [f'<div><p class="eyebrow">{now + 1}단계 / {len(stages)} · {STATE_TEXT[stage["status"]]}</p>',
+             f'<h3>{_e(stage["name"])}</h3><p class="note">{_e(STAGE_DOES[now])}</p></div>']
+    if running:
+        main.append('<div class="busy" role="progressbar" aria-label="진행 중"><i></i></div>')
+        main.append('<p class="note">2초마다 새로 고친다. 20분까지 걸릴 수 있다.</p>')
+    else:
+        ok = result["ok"]
+        main.append(f'<p class="outcome {"yes" if ok else "no"}">작업 끝 · {"성공" if ok else "실패"}: {_e(result["message"])}'
+                    f' <span>판정 {_e(result["before"] or before)} → {_e(result["after"] or "바뀌지 않음")}</span></p>')
+        if stage["status"] == "fail":
+            main.append(f'<div class="guide"><h4>무엇을 하면 되나</h4>{render_text(STAGE_GUIDE[now])}</div>')
+    if job.get("command"):
+        main += ["<div><h4>실행한 명령</h4>", _code(job["command"]), "</div>"]
+    if not running:
+        main.append('<div><h4>단계별 결과</h4><table class="result-table"><tr><th>단계</th><th>상태</th><th>걸린 시간</th></tr>')
+        main += [f'<tr><td>{_e(s["name"])}</td><td><span class="state s-{s["status"]}">{STATE_TEXT[s["status"]]}</span></td>'
+                 f"<td>{_e(_stage_time(s))}</td></tr>" for s in stages]
+        main.append("</table></div>")
+        main.append('<div class="lists">')
+        for title, values, empty in (("바뀐 답", result.get("answers"), "없다"),
+                                     ("되돌린 파일", result.get("restored"), "없다"),
+                                     ("목록에만 적은 파일", result.get("outside"), "없다")):
+            items = "".join(f"<li>{_e(v)}</li>" for v in values or [])
+            main.append(f"<div><h4>{title}</h4>" + (f"<ul>{items}</ul>" if items else f'<p class="note">{empty}</p>') + "</div>")
+        main.append("</div>")
+        if result.get("outside"):
+            main.append('<p class="guide">카드 밖에서 바뀐 파일이다. 되돌리지 않았으니 git으로 확인하고 되돌린다.</p>')
+    if steps:
+        main.append("<div><h4>에이전트 확인 항목</h4><table><tr><th>단계</th><th>결과</th><th>메모</th></tr>")
+        main += [f'<tr><td>{_e(s["step"])}</td><td>{_e(s["result"])}</td><td>{_e(s["note"])}</td></tr>' for s in steps]
+        main.append("</table></div>")
+    elif not running:
+        main.append('<p class="note">단계 기록이 없다.</p>')
+    log = _log_tail(job.get("run_dir"))
+    main += [f"<div><h4>실행 기록(마지막 {LOG_LINES}줄)</h4>",
+             f'<pre class="log" role="log">{_e(chr(10).join(log)) if log else "아직 실행 기록 없음"}</pre></div>']
+    if not running:
+        main += [f'<pre id="result-text" hidden>{_e(_result_text(job, stages, steps))}</pre>',
+                 '<div class="actions"><button type="button" class="secondary" id="copy-result" hidden>결과 복사</button>',
+                 f'<a class="{"primary" if result["ok"] else "secondary"}" href="/?k={quote(key)}">처음 화면으로</a>']
+        if job.get("week") and job.get("file"):
+            main.append(f'<form method="post" action="/promote">{_hidden(key, job["week"], job["file"])}'
+                        f'<button type="submit" class="{"secondary" if result["ok"] else "primary"}">같은 항목 다시 확인'
+                        '</button></form>')
+        main.append("</div>")
+    main += ["</div>", "</div>"]
+    return _page("작업 중" if running else "작업 결과", "jobs", main, refresh=running, home=f"/?k={quote(key)}")
 
 
 # ---- the server ----
@@ -541,10 +1137,14 @@ def make_admin_server(root: Path, key: str, agent_argv: list[str], zone: str, no
             entry = _entry(root, card["title"])
             if entry is None or entry["verdict"] != "연구" or entry["judged_by"] != "AI":
                 raise ValueError("AI가 판정한 연구 항목만 자동 확인할 수 있음")
-            return card["title"]
+            return {"title": card["title"], "before": entry["verdict"],
+                    "target": next_steps(entry["criteria"])["next"] or "시범", "command": shlex.join(agent_argv),
+                    "week": path.parent.parent.name, "file": path.name, "run_dir": None}
 
-        def work(job_id: str) -> dict:
-            return run_promote(root, path, agent_argv, zone, root / "admin-runs" / job_id, now=now)
+        def work(job_id: str, progress) -> dict:
+            run_dir = root / "admin-runs" / job_id
+            jobs.get(job_id)["run_dir"] = str(run_dir)
+            return run_promote(root, path, agent_argv, zone, run_dir, now=now, progress=progress)
 
         job, problem = jobs.start(prepare, work)
         if job is None:
@@ -555,9 +1155,10 @@ def make_admin_server(root: Path, key: str, agent_argv: list[str], zone: str, no
         path, problem = card_from(form)
         if path is None:
             return 400, TEXT, problem + "\n", ()
-        result = form.get("result", [""])[0]
-        if result not in ("효과 있음", "효과 없음"):
-            return 400, TEXT, "결과를 고르지 않음\n", ()
+        given = form.get("c", [])
+        if any(value not in ("1", "2", "3", "4", "5") for value in given):
+            return 400, TEXT, "체크리스트 값이 잘못됨\n", ()
+        checked = {int(value) for value in given}
         with jobs.lock:
             if jobs.running() is not None:
                 return 409, TEXT, "다른 작업이 돌고 있음\n", ()
@@ -566,7 +1167,7 @@ def make_admin_server(root: Path, key: str, agent_argv: list[str], zone: str, no
                 entry = _entry(root, _read_card(path)["title"])
                 if entry is None or entry["verdict"] != "시범" or entry["judged_by"] != "AI":
                     raise ValueError("AI가 판정한 시범 항목만 결과를 적을 수 있음")
-                record_proof(root, path, result == "효과 있음", form.get("note", [""])[0],
+                record_proof(root, path, proof_result(checked), proof_note(checked, form.get("note", [""])[0]),
                              (now or datetime.now().astimezone()).date())
                 _apply_week(root, path.parent.parent.name, now)
             except Exception as error:
@@ -574,7 +1175,7 @@ def make_admin_server(root: Path, key: str, agent_argv: list[str], zone: str, no
                 lines = str(error).splitlines()
                 shown = lines[0] if lines and isinstance(error, ValueError) else "예상하지 못한 오류"
                 return 400, TEXT, f"오류: {shown}\n", ()
-        return 303, TEXT, "", (("Location", f"/?k={quote(key)}"),)
+        return 303, TEXT, "", (("Location", f"/?k={quote(key)}#proof"),)
 
     def cookie_key(headers: Mapping[str, str]) -> str:
         for part in (headers.get("Cookie") or "").split(";"):
@@ -609,7 +1210,8 @@ def make_admin_server(root: Path, key: str, agent_argv: list[str], zone: str, no
             if not from_cookie:
                 extra = (("Set-Cookie", f"{COOKIE}={key}; HttpOnly; SameSite=Strict; Path=/"),)
             if path == "/":
-                return 200, HTML, render_admin(load_radar(root / "radar.yaml"), _all_cards(root), key, jobs.items), extra
+                return 200, HTML, render_admin(load_radar(root / "radar.yaml"), _all_cards(root), key, jobs.items,
+                                             shlex.join(agent_argv)), extra
             if path.startswith("/job/") and JOB_ID.fullmatch(path[5:]) and jobs.get(path[5:]):
                 return 200, HTML, render_job(jobs.get(path[5:]), key), extra
             return 404, TEXT, "찾을 수 없음\n", ()

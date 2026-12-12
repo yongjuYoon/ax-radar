@@ -1,4 +1,6 @@
+import html
 import http.client
+import re
 import os
 import subprocess
 import sys
@@ -40,6 +42,10 @@ checked: 2026-12-11
 ## 무엇인가
 
 작은 도구다.
+
+## 업무 적용 분야
+
+문서 정리 업무에 쓴다.
 
 ## 판정과 근거
 
@@ -133,11 +139,11 @@ def test_get_with_key_shows_entries_and_steps(running):
     assert CHECK_TODO["clean"] in body
     assert "자동 확인" in body
     csp = response.getheader("Content-Security-Policy")
-    assert "form-action 'self'" in csp and "script" not in csp
+    assert "form-action 'self'" in csp and "script-src 'unsafe-inline'" in csp and "default-src 'none'" in csp
     assert response.getheader("Referrer-Policy") == "same-origin"
     assert response.getheader("X-Content-Type-Options") == "nosniff"
     assert response.getheader("Cache-Control") == "no-store"
-    assert "<script" not in body
+    assert "<script src" not in body and "http-equiv" not in body
 
 
 def test_post_with_other_origin_changes_nothing(running, repo):
@@ -166,9 +172,10 @@ def test_promote_through_the_page(running, repo):
         assert status == 200
         if "작업 끝" in body:
             break
-        assert 'http-equiv="refresh" content="5"' in body
+        assert 'http-equiv="refresh" content="2"' in body
         time.sleep(0.05)
     assert "작업 끝" in body and "통과" in body and "연구" in body and "시범" in body
+    assert "5/5" in body and "결과 복사" in body
     assert 'http-equiv="refresh"' not in body
     assert verdict_of(repo, "Tiny Tool") == "시범"
 
@@ -260,7 +267,7 @@ def test_proof_through_the_page(repo, running):
     promote(repo, "ok", repo.parent / "r")
     app = running()
     origin = {"Origin": f"http://127.0.0.1:{app.port}"}
-    form = {"k": KEY, "week": "2026-W50", "file": "tiny.md", "result": "효과 있음", "note": "잘 됐다"}
+    form = [("k", KEY), ("week", "2026-W50"), ("file", "tiny.md"), ("c", "1"), ("c", "3"), ("c", "4"), ("note", "잘 됐다")]
     status, response, _ = app.request("POST", "/proof", form, origin)
     assert status == 303
     assert verdict_of(repo, "Tiny Tool") == "채택"
@@ -270,7 +277,7 @@ def test_proof_through_the_page(repo, running):
 def test_job_page_refreshes_while_running():
     job = {"id": "20261212-000000-abcd", "title": "Tiny Tool", "status": "running", "result": None}
     page = admin.render_job(job, KEY)
-    assert 'http-equiv="refresh" content="5"' in page
+    assert 'http-equiv="refresh" content="2"' in page
 
 
 def alive(pid):
@@ -472,3 +479,132 @@ def test_cookie_post_needs_same_origin(running):
 def test_no_key_shows_guide(running):
     status, _, body = running().request("GET", "/")
     assert status == 403 and "열쇠 주소로 처음 연다" in body
+
+
+# ---- v0.5: shell, rows, proof checklist, job progress ----
+
+def test_proof_checklist_is_the_spec_text():
+    assert admin.PROOF_CHECKLIST == (
+        "실제 업무 과제에 한 번 이상 써 봤다.",
+        "같은 일을 기존 방식보다 빨리 끝냈다.",
+        "결과물의 품질이 기존 방식과 같거나 낫다.",
+        "사내 규칙(데이터 반출, 라이선스, 보안)을 어기지 않고 썼다.",
+        "다른 사람이 따라 할 수 있게 사용법을 적었다.",
+    )
+
+
+def test_proof_result_all_combinations():
+    for mask in range(32):
+        checked = {n for n in range(1, 6) if mask & (1 << (n - 1))}
+        expected = 1 in checked and 4 in checked and (2 in checked or 3 in checked)
+        assert admin.proof_result(checked) is expected, checked
+
+
+def test_proof_post_records_checked_items(repo, running):
+    promote(repo, "ok", repo.parent / "r4")
+    app = running()
+    origin = {"Origin": f"http://127.0.0.1:{app.port}"}
+    form = [("k", KEY), ("week", "2026-W50"), ("file", "tiny.md"), ("c", "1"), ("c", "2"), ("c", "4")]
+    status, _, _ = app.request("POST", "/proof", form, origin)
+    assert status == 303
+    text = (repo / "issues" / "2026-W50" / "cards" / "tiny.md").read_text(encoding="utf-8")
+    note = text.split("## 써 본 결과", 1)[1]
+    for number in (1, 2, 4):
+        assert admin.PROOF_CHECKLIST[number - 1].rstrip(".") in note
+    assert admin.PROOF_CHECKLIST[2].rstrip(".") not in note
+    assert "효과 있음" in note and "  proof: 예" in text
+    assert verdict_of(repo, "Tiny Tool") == "채택"
+
+
+def test_proof_post_without_rule_is_not_effective(repo, running):
+    promote(repo, "ok", repo.parent / "r5")
+    app = running()
+    origin = {"Origin": f"http://127.0.0.1:{app.port}"}
+    form = [("k", KEY), ("week", "2026-W50"), ("file", "tiny.md"), ("c", "1"), ("c", "5"), ("result", "효과 있음")]
+    assert app.request("POST", "/proof", form, origin)[0] == 303
+    assert verdict_of(repo, "Tiny Tool") == "보류"  # the server recomputes; the posted result is ignored
+    assert app.request("POST", "/proof", [*form[:3], ("c", "9")], origin)[0] == 400
+
+
+def test_trial_item_shows_three_prompts(repo, running):
+    promote(repo, "ok", repo.parent / "r6")
+    _, _, body = running().request("GET", f"/?k={KEY}")
+    blocks = [b for b in re.findall(r'<div class="code"><pre><code>(.*?)</code></pre>', body, re.S) if "Tiny Tool" in b]
+    assert len(blocks) == 3
+    assert all("https://example.com/tiny" in b and "문서 정리 업무에 쓴다" in b for b in blocks)
+    assert "한 시간 안에" in blocks[0] and "전후" in body and "다섯 줄 사용법" in blocks[2]
+    for line in admin.PROOF_CHECKLIST:
+        assert html.escape(line) in body
+    assert 'name="c" value="1"' in body and "<script>" in body
+
+
+def test_row_shows_card_summary(running):
+    _, _, body = running().request("GET", f"/?k={KEY}")
+    assert "Tiny Tool" in body and "2026-W50" in body and "작은 도구" in body and "확인할 것이 남았다." in body
+    assert '<a href="https://example.com/tiny" target="_blank" rel="noopener noreferrer">' in body
+    assert 'class="badge v-연구"' in body or 'v-연구' in body
+
+
+def test_nav_labels(running):
+    _, _, body = running().request("GET", f"/?k={KEY}")
+    nav = body.split('<nav', 1)[1].split("</nav>", 1)[0]
+    for label in ("연구 → 시범", "시범 → 채택", "그 밖", "작업 기록"):
+        assert label in nav
+
+
+STATE_WORDS = {"대기", "확인 중", "완료", "실패", "건너뜀"}
+
+
+def rail_states(page):
+    rail = re.search(r'<ol class="rail">(.*?)</ol>', page, re.S)
+    assert rail, "no step rail"
+    return re.findall(r'<span class="state [^"]*">[^<]*?([가-힣 ]+)</span>', rail.group(1))
+
+
+def test_job_page_steps(tmp_path):
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    (run_dir / "agent.log").write_text("".join(f"log-{n:03d}\n" for n in range(1, 51)), encoding="utf-8")
+    jobs = admin.Jobs()
+    gate = threading.Event()
+
+    def work(job_id, progress):
+        progress(0, "run")
+        progress(0, "ok")
+        progress(1, "run")
+        gate.wait(10)
+        progress(1, "fail")
+        return admin._fail("연구", [], "에이전트가 오류로 끝남(종료 코드 1)")
+
+    fields = {"title": "Tiny Tool", "before": "연구", "target": "시범", "command": "my-agent -p",
+              "run_dir": str(run_dir), "week": "2026-W50", "file": "tiny.md"}
+    job, _ = jobs.start(lambda: fields, work)
+    for _ in range(100):
+        if job["stages"][1]["status"] == "run":
+            break
+        time.sleep(0.01)
+    page = admin.render_job(job, KEY)
+    names = re.findall(r'<span class="rail-name">(.*?)</span>', page)
+    assert names == ["준비", "에이전트 실행", "바뀐 파일 점검", "다시 판정", "결과"]
+    states = rail_states(page)
+    assert len(states) == 5 and set(states) <= STATE_WORDS
+    assert states[:3] == ["완료", "확인 중", "대기"]
+    assert "1/5" in page and "<progress" in page
+    assert 'http-equiv="refresh" content="2"' in page
+    assert "Tiny Tool" in page and "연구" in page and "시범" in page
+    code = re.findall(r'<div class="code"><pre><code>(.*?)</code></pre>', page, re.S)
+    assert any("my-agent -p" in c for c in code)
+    assert "log-050" in page and "log-011" in page and "log-010" not in page
+    gate.set()
+    for _ in range(200):
+        if job["status"] == "done":
+            break
+        time.sleep(0.01)
+    page = admin.render_job(job, KEY)
+    states = rail_states(page)
+    assert states == ["완료", "실패", "건너뜀", "건너뜀", "완료"]
+    assert "5/5" in page and 'http-equiv="refresh"' not in page
+    assert 'class="guide"' in page
+    assert '<table class="result-table">' in page
+    assert "결과 복사" in page and "처음 화면으로" in page and "같은 항목 다시 확인" in page
+    assert 'name="file" value="tiny.md"' in page
