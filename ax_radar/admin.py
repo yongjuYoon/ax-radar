@@ -868,7 +868,7 @@ def _proof_form(key: str, card: dict) -> list[str]:
                      f"<span>{number}. {_e(line)}{hint}</span></label>")
     return [f'<form class="proof" method="post" action="/proof">{_hidden(key, card["week"], card["file"])}',
             "<fieldset><legend>시범 → 채택 체크리스트</legend>", *boxes, "</fieldset>",
-            '<p class="proof-out">결과 <span class="verdict-out">효과 없음</span>'
+            '<p class="proof-out">결과 <span class="verdict-out">고른 항목으로 정해진다</span>'
             '<span class="note">1과 4, 그리고 2나 3 가운데 하나 이상이면 효과 있음</span></p>',
             '<label class="memo">메모(선택)<input type="text" name="note" maxlength="300"></label>',
             '<div class="actions"><button type="submit" class="primary">결과 기록</button>'
@@ -880,7 +880,7 @@ def _row(entry: dict, card: dict | None, key: str, busy: bool) -> list[str]:
     line = (card or {}).get("one_liner") or entry.get("what", "")
     week = entry.get("week") or "초기 목록"
     url = (card or {}).get("url") or entry.get("url", "")
-    source = (f'<a href="{_e(url)}" target="_blank" rel="noopener noreferrer">{_e(url)}</a>' if url else "없음")
+    source = (f'<a href="{_e(url)}" target="_blank" rel="noopener noreferrer">{_e(url)}</a>' if url.startswith(("http://", "https://")) else _e(url) or "없음")
     out = [f'<details class="item v-{_e(verdict)}"><summary class="row">{_badge(verdict)}'
            f'<span class="row-name">{_e(entry["name"])}</span><span class="row-line">{_e(line)}</span>'
            f'<span class="row-meta">{_e(week)}</span><span class="row-go" aria-hidden="true"></span></summary>',
@@ -1227,6 +1227,8 @@ def make_admin_server(root: Path, key: str, agent_argv: list[str], zone: str, no
         if not given:
             return guide
         if not authorized(given):
+            if from_cookie:
+                return (*guide[:3], (("Set-Cookie", f"{COOKIE}=; Max-Age=0; HttpOnly; SameSite=Strict; Path=/"),))
             return denied
         extra: tuple = ()
         if method == "GET":

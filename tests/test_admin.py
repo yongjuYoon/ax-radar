@@ -464,6 +464,24 @@ def test_keyed_visit_sets_cookie_and_cookie_opens_root(running):
     assert status == 200 and "Tiny Tool" in body
 
 
+def test_stale_cookie_gets_the_guide_and_is_expired(running):
+    status, response, body = running().request("GET", "/", headers={"Cookie": "axradar_admin=old-key"})
+    assert status == 403 and "열쇠 주소로 처음 연다" in body and "열쇠가 맞지 않음" not in body
+    raw = response.getheader("Set-Cookie")
+    assert raw and raw.startswith("axradar_admin=;") and "Max-Age=0" in raw
+    assert "HttpOnly" in raw and "SameSite=Strict" in raw and "Path=/" in raw
+
+
+def test_wrong_query_key_is_denied_even_with_a_valid_cookie(running):
+    status, response, body = running().request("GET", "/?k=wrong", headers={"Cookie": f"axradar_admin={KEY}"})
+    assert status == 403 and "열쇠가 맞지 않음" in body and response.getheader("Set-Cookie") is None
+
+
+def test_cookie_visit_does_not_set_the_cookie_again(running):
+    status, response, _ = running().request("GET", "/", headers={"Cookie": f"axradar_admin={KEY}"})
+    assert status == 200 and response.getheader("Set-Cookie") is None
+
+
 def test_cookie_post_needs_same_origin(running):
     app = running("ok")
     cookie = {"Cookie": f"axradar_admin={KEY}"}
@@ -543,6 +561,20 @@ def test_row_shows_card_summary(running):
     assert "Tiny Tool" in body and "2026-W50" in body and "작은 도구" in body and "확인할 것이 남았다." in body
     assert '<a href="https://example.com/tiny" target="_blank" rel="noopener noreferrer">' in body
     assert 'class="badge v-연구"' in body or 'v-연구' in body
+
+
+def test_row_source_link_needs_http_scheme():
+    entry = {"name": "X", "verdict": "연구", "judged_by": "AI", "url": "javascript:alert(1)", "what": "w", "week": "2026-W50",
+             "criteria": {}, "tags": [], "checked": NOW.date(), "install": "불필요"}
+    out = "".join(admin._row(entry, None, KEY, False))
+    assert 'href="javascript' not in out
+    good = "".join(admin._row({**entry, "url": "https://example.com/x"}, None, KEY, False))
+    assert 'href="https://example.com/x"' in good
+
+
+def test_checklist_result_is_neutral_without_script():
+    form = "".join(admin._proof_form(KEY, {"week": "2026-W50", "file": "tiny.md"}))
+    assert '<span class="verdict-out">고른 항목으로 정해진다</span>' in form and "효과 없음</span>" not in form
 
 
 def test_nav_labels(running):
