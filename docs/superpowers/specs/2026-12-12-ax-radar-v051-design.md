@@ -15,12 +15,12 @@
 
 1. **준비**: 카드와 지금 답을 읽는다.
 2. **근거 수집**(LLM 없음):
-   - 카드 주소가 `https://github.com/<소유자>/<저장소>`이면 `git clone --depth 1`로 `admin-runs/<작업>/src`에 받는다. 시간 제한 3분.
-   - 받은 저장소에서 라이선스(LICENSE, LICENSE.md, COPYING의 첫 줄로 MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, GPL, AGPL, LGPL, MPL-2.0을 가린다)와 마지막 커밋 날짜(`git log -1 --format=%cI`)를 읽는다.
-   - 카드가 스킬, 플러그인, MCP 서버이면(태그나 제목, 요약에 `MCP`, `스킬`, `skill`, `플러그인`, `plugin`이 있으면) SkillSpector를 `--no-llm --format json`으로 돌린다. 시간 제한 15분. 설치돼 있지 않으면 건너뛰고 부족한 근거로 남긴다. 이때 밖으로 나가는 것은 공개 도구의 의존성 이름과 버전(OSV.dev 조회)뿐이다.
+   - 카드 주소가 `https://github.com/<소유자>/<저장소>`(뒤에 `/tree/...`, `/blob/...`, `/releases/...`가 붙어도 된다)이면 `git clone --depth 1`로 `admin-runs/<작업>/src`에 받는다. 시간 제한 3분.
+   - 받은 저장소에서 라이선스(LICENSE, LICENSE.md, LICENSE.txt, COPYING의 제목 문단, 곧 첫 문단 최대 10줄로 AGPL, LGPL, GPL, MPL-2.0, Apache-2.0, ISC, BSD, MIT를 가린다. 본문은 다른 라이선스를 인용하므로 보지 않고, 제목이 없을 때만 MIT, BSD, ISC의 허가 문구를 본다. 못 가리면 `확인 못함`)와 마지막 커밋 날짜(`git log -1 --format=%cI`)를 읽는다.
+   - 보안 검사가 필요한 항목(`scan.applies: 예`)은 저장소 루트에 `SKILL.md`, `skills/`, `.claude-plugin/plugin.json`이 있거나, 카드의 태그나 제목, 요약에 `MCP`, `스킬`, `skill`, `플러그인`, `plugin`이 있거나, 카드의 `install`이 `필요`인 것이다. SkillSpector는 루트 표시가 있을 때만 `--no-llm --format json`으로 돌린다. 시간 제한 1800초. 루트 표시 없이 카드만 해당하면 건너뛰고(일반 저장소에서는 느리고 지적이 많다) 다른 곳에서 한 검사를 근거 폼에 적으라고 안내한다. 설치돼 있지 않거나 저장소 안(`.venv`)에만 있으면 건너뛰고 부족한 근거로 남긴다. 상태가 `complete`이거나 범위가 80% 이상이면 `complete: 예`다. 이때 밖으로 나가는 것은 공개 도구의 의존성 이름과 버전(OSV.dev 조회)뿐이다.
    - 결과는 `issues/<주차>/evidence/<slug>.yaml`에 쓴다. 운영자가 적은 값은 지우지 않는다.
 3. **규칙 판정**: `rules/promote.yaml`의 규칙을 순서대로 본다. 질문마다 처음 맞는 규칙이 답을 정한다. 지금 `모름`인 답만 바꾼다. `proof`는 규칙이 정하지 않는다.
-4. **다시 판정**: 바뀐 답으로 카드를 고치고 그 주를 `judge`한다.
+4. **다시 판정**: 바뀐 답으로 카드를 고치고 그 주를 `judge`한다. 바뀐 질문의 "판정과 근거" 줄은 맞은 규칙의 `reason`으로 다시 쓴다. 카드 머리말의 `reason`은 고치지 않고 결과 화면이 사람이 고치라고 안내한다. 끝까지 한 자동 검사가 있으면 머리말 `scan:`을 `권고 (점수점)`으로 고친다(한 줄 값일 때만).
 5. **결과**: 맞은 규칙과 안 맞은 규칙, 바뀐 답, 판정 변화, 질문마다 부족한 근거와 얻는 방법.
 
 실패하거나 시간을 넘기면 v0.5처럼 `issues/`, `radar.yaml`, `RADAR.md`를 되돌린다.
@@ -43,11 +43,18 @@ scan:                       # 자동(SkillSpector), 해당 없으면 applies: �
   dependency_critical: 1    # surface가 config인 Supply Chain CRITICAL
   docs_high: 5              # surface가 docs나 comments인 HIGH 이상
   coverage: 99.1
+  complete: 예              # 상태 complete이거나 범위 80% 이상
+  score: 100
 operator:                   # 운영자가 화면에서 적는다
   archived: 아니오          # 예 / 아니오
   advisories: 없음          # 있음 / 없음
   data_out: 없음            # 없음 / 있음 (사내 자료가 밖으로 가는가)
   source_link: https://...
+  scan_tool: SkillSpector 2.13.8 (다른 PC)   # 다른 곳에서 한 검사
+  scan_date: 2026-12-10
+  scan_recommendation: SAFE
+  scan_code_critical: 0
+  scan_code_high: 0
   date: 2026-12-12
 ```
 

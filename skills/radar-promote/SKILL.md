@@ -72,10 +72,12 @@ description: Use when the operator page's 자동 확인 hands you one research-v
 규칙은 근거 파일 `issues/<주차>/evidence/<slug>.yaml`을 본다. 절은 셋이다.
 
 - `repo`: 받은 저장소에서 읽은 `license`, `last_commit` 등.
-- `scan`: SkillSpector 결과. `applies`(스킬류인가), `complete`(끝까지 했는가), `coverage`(검사 범위 %), `code_critical`, `code_high`, `recommendation` 등.
+- `scan`: SkillSpector 결과. `applies`(보안 검사가 필요한가), `complete`(끝까지 했는가), `coverage`(검사 범위 %), `code_critical`, `code_high`, `recommendation` 등.
 - `operator`: 운영자가 화면에서 적은 값. `archived`, `advisories`, `data_out`, `source_link`와 다른 곳에서 한 검사 결과 `scan_tool`, `scan_date`, `scan_recommendation`, `scan_code_critical`, `scan_code_high`.
 
-SkillSpector는 스킬류 저장소(루트에 `SKILL.md`, `skills/`, `.claude-plugin/plugin.json` 가운데 하나가 있는 곳)에만 `--no-llm`으로 돌고, 시간 제한은 1800초다. 범위가 80% 미만이거나 끝까지 하지 못한 부분 검사는 `scan.complete`가 `아니오`라서 지적 수를 세지 않는다(규칙이 `scan.complete = 예`를 요구한다). 이때는 운영자가 다른 곳에서 끝까지 한 검사 결과를 `operator.scan_*`에 적을 수 있다.
+`scan.applies`는 저장소 루트에 `SKILL.md`, `skills/`, `.claude-plugin/plugin.json` 가운데 하나가 있거나, 카드의 제목, 요약, 태그에 MCP, 스킬(skill), 플러그인(plugin)이 있거나, 카드의 `install`이 `필요`이면 `예`다. SkillSpector는 루트 표시가 있는 저장소에만 `--no-llm`으로 돌고, 시간 제한은 1800초다. 루트 표시 없이 카드만 해당하면 검사를 건너뛰고 `clean`은 `모름`으로 남는다. SkillSpector가 상태를 `complete`로 알리거나 검사 범위가 80% 이상이면 `scan.complete`가 `예`이고, 그 밖의 부분 검사는 `아니오`라서 지적 수를 세지 않는다(규칙이 `scan.complete = 예`를 요구한다). 이때는 운영자가 다른 곳에서 끝까지 한 검사 결과를 `operator.scan_*`에 적을 수 있다. 저장소 안(예: `.venv`)에 설치한 SkillSpector와 git은 쓰지 않는다(`pipx install skillspector`처럼 저장소 밖에 설치한다).
+
+규칙이 답을 바꾸면 화면이 그 질문의 "판정과 근거" 줄을 맞은 규칙의 `reason`으로 다시 쓴다. 카드 머리말의 `reason`은 고치지 않으므로 `reason`을 사람이 고쳐야 한다. 결과 화면도 그렇게 안내한다.
 
 ## 하지 않는 것
 

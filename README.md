@@ -80,7 +80,7 @@ flowchart LR
 2. Python 3.11 이상을 준비하고 가상 환경에 설치한다.
    - Ubuntu: `python3 -m venv .venv`, `source .venv/bin/activate`, `.venv/bin/pip install -e ".[dev]"`. `venv`가 없다고 나오면 `sudo apt install python3-venv`를 먼저 돌린다.
    - Windows(PowerShell): `py -m venv .venv`, `.venv\Scripts\Activate.ps1`, `.venv\Scripts\pip install -e ".[dev]"`.
-3. 항목을 모은다. 외부 접속은 기본으로 꺼져 있으므로 환경 변수를 주고 돌린다. PowerShell은 `$env:AX_RADAR_ALLOW_NETWORK = "1"; ax-radar collect`, bash는 `AX_RADAR_ALLOW_NETWORK=1 ax-radar collect`다. 변수 없이 `ax-radar collect`를 돌리면 `오류: 외부 접속이 꺼져 있음`으로 끝나고 아무것도 쓰지 않는다. 사내 구역에서는 이 단계를 하지 않는다(아래 "두 구역과 외부 전송").
+3. 항목을 모은다. 외부 접속은 기본으로 꺼져 있으므로 환경 변수를 주고 돌린다. PowerShell은 `$env:AX_RADAR_ALLOW_NETWORK = "1"; ax-radar collect`, bash는 `AX_RADAR_ALLOW_NETWORK=1 ax-radar collect`다. 변수 없이 `ax-radar collect`를 돌리면 `오류: 외부 접속이 꺼져 있음`으로 끝나고 아무것도 쓰지 않는다. 이 명령은 공개 피드만 읽으므로 사내 구역에서도 돌릴 수 있다. 어느 구역이 모을지는 아래 "두 구역과 외부 전송"의 나눔을 따른다.
 4. 에이전트에게 "skills/radar-triage/SKILL.md를 따라 이번 주 항목을 분류해 줘"라고 시킨다.
 5. `ax-radar issue`로 주간 브리핑을 만든다. `radar.yaml`에 사람 판정이 있는 카드는 그 판정에 `(사람 판정)`을 붙여 보인다.
 6. 후보의 위에서부터 카드가 없는 3건의 카드를 쓴다. `skills/radar-card/SKILL.md`를 따른다.
@@ -124,12 +124,12 @@ ax-radar admin
 - 읽는 화면의 `운영자 화면` 단추는 `http://127.0.0.1:8001/`를 새 탭으로 연다. `localhost`로 연 읽는 화면에서는 단추가 보이지 않는다(`localhost`에서 `127.0.0.1`로 가는 이동은 다른 사이트 이동이라 쿠키가 가지 않는다). 열쇠가 없으면 403 안내가 나오므로 `ax-radar admin`을 연 터미널에 출력된 열쇠 주소를 한 번 붙여 넣는다.
 - 화면은 항목마다 다음 판정과 올리려면 할 일을 보인다. 시범 항목에는 붙여 넣을 프롬프트(작은 시범 과제 설계, 전후 비교, 사용법 정리)가 있다.
 - 시범 항목에는 "시범 → 채택 체크리스트"가 있다. 다섯 항목을 고르면 서버가 같은 규칙으로 다시 계산해 카드에 적는다. 규칙은 "1과 4, 그리고 2나 3 가운데 하나 이상이면 효과 있음"이다(5는 권장이고 결과에 영향이 없다). 써 본 결과를 적는 메모는 선택이다.
-- 연구 항목의 "자동 확인(규칙)"은 에이전트 없이 `rules/promote.yaml`의 규칙으로 `모름`인 답을 정한다. 공개 GitHub 저장소를 `git clone`해 라이선스와 마지막 커밋을 읽고, 스킬류면 SkillSpector로 검사해 근거 파일에 쓴다. `--agent`는 선택이고 기본값이 없다. 줬을 때만 "에이전트로 확인" 단추가 따로 보이고, 그 단추가 에이전트 명령을 저장소 폴더에서 한 번 실행해 `skills/radar-promote/SKILL.md`를 따르게 한다. 에이전트 확인의 작업 화면은 왼쪽에 단계 레일(준비, 에이전트 실행, 바뀐 파일 점검, 다시 판정, 결과)과 "n/N" 진행 막대를 두고, 2초마다 새로 고쳐 지금 진행 중인 단계를 펼쳐 보인다. 실패하면 무엇을 하면 되는지 안내가 나온다.
+- 연구 항목의 "자동 확인(규칙)"은 에이전트 없이 `rules/promote.yaml`의 규칙으로 `모름`인 답을 정한다. 공개 GitHub 저장소(릴리스 주소도 된다)를 `git clone`해 라이선스(파일의 제목으로 가린다)와 마지막 커밋을 읽고, 스킬류면 SkillSpector로 검사해 근거 파일에 쓴다. `--agent`는 선택이고 기본값이 없다. 줬을 때만 "에이전트로 확인" 단추가 따로 보이고, 그 단추가 에이전트 명령을 저장소 폴더에서 한 번 실행해 `skills/radar-promote/SKILL.md`를 따르게 한다. 에이전트 확인의 작업 화면은 왼쪽에 단계 레일(준비, 에이전트 실행, 바뀐 파일 점검, 다시 판정, 결과)과 "n/N" 진행 막대를 두고, 2초마다 새로 고쳐 지금 진행 중인 단계를 펼쳐 보인다. 실패하면 무엇을 하면 되는지 안내가 나온다.
 - 작업 전후로 `issues/`, `radar.yaml`, `RADAR.md`의 내용과 git 상태를 비교한다. 카드 밖에서 git status가 보여 주는 파일이 바뀌었거나 에이전트가 커밋을 만들었거나 카드가 검증을 통과하지 못하거나 `proof`나 이미 정해진 답이 바뀌면 작업이 실패하고, `issues/`, `radar.yaml`, `RADAR.md`는 처음대로 되돌린다. 그 밖의 파일은 되돌리지 않고 작업 화면에 목록으로 보이니 운영자가 git으로 되돌린다.
 - 시간 제한을 넘기면 어느 운영체제에서나 에이전트와 그 자식 프로세스를 모두 끝낸다(스스로 새 세션으로 떨어져 나간 프로세스는 끝내지 못한다). 에이전트가 스스로 끝난 뒤에는 Linux와 macOS에서만 남은 프로세스를 정리한다. Windows에서는 에이전트가 끝난 뒤 남은 자식 프로세스가 계속 돌 수 있다.
 - 이 점검이 보지 못하는 것: `.git/` 안(훅, `.git/config`, 같은 커밋에 만든 새 브랜치와 태그), git이 무시하는 파일(`.venv/`, `site/`, `admin-runs/`, `.claude/settings.local.json`), 내용이 같은 채로 index만 바뀐 것, 저장소 밖(전역 설정, 다른 폴더). git이 없거나 저장소가 아니면 `issues/`, `radar.yaml`, `RADAR.md`만 본다.
 - 성공한 확인은 그 주차 전체를 다시 판정하므로 그 주차의 다른 카드도 다시 판정될 수 있다.
-- 에이전트에게 주는 "사내 데이터를 밖으로 보내지 않는다. 공개 자료를 읽으러 웹에 접속하는 것은 된다"는 지시이지 차단이 아니다. 에이전트에 쓸 수 있는 통제는 조직이 승인한 에이전트를 `--agent`로 고르는 것뿐이다(`docs/egress.md`).
+- 에이전트에게 주는 "사내 데이터를 밖으로 보내지 않는다. 공개 자료를 읽으러 웹에 접속하는 것은 된다"는 말은 지시이지 차단이 아니다. 에이전트에 쓸 수 있는 통제는 조직이 승인한 에이전트를 `--agent`로 고르는 것뿐이다(`docs/egress.md`).
 
 #### 자동 확인 규칙과 근거 파일
 
@@ -148,10 +148,12 @@ ax-radar admin
 규칙 파일에 오류가 있으면 운영자 화면이 자동 확인 단추를 끄고 오류를 보인다. 규칙이 보는 값은 근거 파일 `issues/<주차>/evidence/<slug>.yaml`에 있다.
 
 - `repo`: 받은 저장소에서 읽은 `license`, `last_commit`.
-- `scan`: SkillSpector 결과. `applies`(스킬류인가), `complete`(끝까지 했는가), `coverage`(검사 범위 %), `code_critical`, `code_high`, `recommendation`.
+- `scan`: SkillSpector 결과. `applies`(보안 검사가 필요한가), `complete`(끝까지 했는가), `coverage`(검사 범위 %), `code_critical`, `code_high`, `recommendation`.
 - `operator`: 운영자가 화면에서 적은 `archived`, `advisories`, `data_out`, `source_link`, 그리고 다른 곳에서 한 검사를 적는 `scan_tool`, `scan_date`, `scan_recommendation`, `scan_code_critical`, `scan_code_high`. 이 값으로 `clean-operator-scan-critical`, `clean-operator-scan-high`, `clean-ok-operator-scan` 규칙이 돈다.
 
-SkillSpector는 스킬류 저장소(루트에 `SKILL.md`, `skills/`, `.claude-plugin/plugin.json` 가운데 하나가 있는 곳)에만 `--no-llm`으로 돌고, 시간 제한은 1800초다. 범위가 80% 미만인 부분 검사는 지적 수를 세지 않는다.
+보안 검사가 필요한 항목(`scan.applies: 예`)은 저장소 루트에 `SKILL.md`, `skills/`, `.claude-plugin/plugin.json` 가운데 하나가 있거나, 카드의 제목, 요약(`one_liner`), 태그에 MCP, 스킬(skill), 플러그인(plugin)이 있거나, 카드의 `install`이 `필요`인 것이다. SkillSpector는 루트 표시가 있는 저장소에만 `--no-llm`으로 돌고, 시간 제한은 1800초다. 루트 표시 없이 카드만 해당하면 일반 저장소에서는 오래 걸리고 지적이 많아 돌리지 않는다. 이때 단계는 "건너뜀"이고 `clean`은 `모름`으로 남으니, 다른 곳에서 한 검사 결과를 근거 폼(`operator.scan_*`)에 적으면 `clean-ok-operator-scan`이 볼 수 있다. SkillSpector가 상태를 `complete`로 알리거나 검사 범위가 80% 이상이면 끝까지 한 검사(`scan.complete: 예`)로 세고, 그렇지 않은 부분 검사의 지적은 세지 않는다. 끝까지 한 자동 검사 뒤에는 카드 머리말의 `scan:`을 `권고 (점수점)` 꼴(예: `SAFE (12점)`)로 고친다. 그 줄이 한 줄 값이 아니면 고치지 않고 결과 화면에 적는다. SkillSpector와 git은 저장소 밖에 설치한다. 저장소 안(예: `.venv`)에 있는 것은 쓰지 않고 단계 메모에 그렇게 적는다. SkillSpector는 `pipx install skillspector`처럼 저장소 밖에 설치해 PATH에 둔다.
+
+규칙이 답을 바꾸면 그 질문의 "판정과 근거" 줄을 맞은 규칙의 `reason`, 규칙 이름, 근거 파일, 날짜로 다시 쓴다. 카드 머리말의 `reason`은 자동으로 고치지 않는다. `judge`가 그 값을 `radar.yaml`과 `RADAR.md`에 옮기므로, 결과 화면의 안내대로 `reason`을 사람이 고쳐야 한다.
 
 밖으로 접속하는 곳은 셋이다. `collect`의 `fetch_url`(공개 피드), 자동 확인의 `git clone`(공개 GitHub 저장소), SkillSpector `--no-llm`(공개 의존성 이름 조회). 사내 데이터는 어느 것으로도 나가지 않는다.
 
