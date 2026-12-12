@@ -27,7 +27,8 @@ ALLOWED_ATTRS = set("lang charset http-equiv content name type data-tags id clas
                     "placeholder aria-pressed role".split())
 ALLOWED_ATTRS |= set("viewbox d cx cy r x y x1 y1 x2 y2 fill stroke stroke-width stroke-linecap stroke-opacity "
                      "stroke-dasharray stroke-dashoffset clip-path gradientunits offset stop-color stop-opacity "
-                     "focusable aria-hidden tabindex style disabled data-jump data-group data-step".split())
+                     "focusable aria-hidden tabindex style disabled data-jump data-group data-step "
+                     "data-week data-week-panel data-month data-month-panel".split())
 ROLES = {"group"}
 BANNED_WORDS = ["fetch", "XMLHttpRequest", "sendBeacon", "WebSocket", "EventSource", "import", "url(", "http", "//",
                 "location", "window.open", "document.cookie", "Storage",
@@ -331,7 +332,7 @@ def test_render_site_deterministic():
 
 def test_page_order():
     page = render([entry()], [week("2026-W50", [card()], [candidate()]), week("2026-W49", [card("옛 카드")])])
-    marks = ['<header class="hero"', 'id="filters"', 'id="cards"', 'id="radar"', 'id="news"', 'id="weeks"',
+    marks = ['<header class="hero"', 'id="filters"', 'id="cards"', 'id="months"', 'id="radar"',
              'id="request"', '<dialog id="help"']
     assert [page.index(m) for m in marks] == sorted(page.index(m) for m in marks)
     assert 'id="open-help"' in between(page, '<header class="hero"', "</header>")
@@ -502,7 +503,7 @@ def test_groups_follow_verdict_order_and_say_when_empty():
 
 def test_news_items_are_labelled():
     page = render([], [week("2026-W50", [], [candidate("소식 하나", relevance=4)])])
-    news = first_item(between(page, 'id="news"', 'id="request"'), "news")
+    news = first_item(between(page, 'id="cards"', 'id="radar"'), "news")
     for text in ["소식 하나", "도구", "공정", "설비", "설치 없이 사용", "관련도 4/5", "요약", "요약 글", "우리와의 관련",
                  "관련 글"]:
         assert text in news
@@ -511,19 +512,88 @@ def test_news_items_are_labelled():
     assert "이 주에는 관련도 3 이상인 소식이 없다." in render([], [week("2026-W50", [card()], [])])
 
 
-def test_older_weeks_are_kept_apart():
-    one = render([], [week("2026-W50", [card("새 카드")])])
-    assert 'id="weeks"' not in one
-    two = render([], [week("2026-W50", [card("새 카드")]),
-                      week("2026-W49", [card("옛 카드")], [candidate("옛 소식")])])
-    older = between(two, 'id="weeks"', 'id="request"')
-    for text in ["지난 주간 브리핑", "2026년 49주차", "옛 카드", "옛 소식"]:
-        assert text in older
-    assert "새 카드" not in older and '<details class="week">' in older
-    three = render([], [week("2026-W50", [card("가")]), week("2026-W49", [card("나")]), week("2026-W48", [card("다")])])
-    kept = between(three, 'id="weeks"', 'id="request"')
-    assert kept.index("2026년 49주차") < kept.index("2026년 48주차") and "2026년 50주차" not in kept
-    assert "옛 카드" not in between(two, 'id="cards"', 'id="radar"')
+def panels(page, attr):
+    return [(attrs, outer) for _, attrs, outer in Elements(page).ordered() if attrs.get(attr) is not None]
+
+
+def three_weeks():
+    return [week("2026-W50", [card("새 카드")], [candidate("새 소식")]), week("2026-W49", [card("옛 카드")]),
+            week("2026-W45", [card("십일월 카드", file="n.md")])]
+
+
+def test_weeks_are_panels_in_the_cards_section():
+    page = render([], three_weeks())
+    assert 'id="weeks"' not in page and 'id="news"' not in page and "지난 주간 브리핑" not in page
+    section = between(page, '<section id="cards"', "</section>")
+    buttons = [(attrs, outer) for attrs, outer in panels(section, "data-week") if outer.startswith("<button")]
+    assert [a["data-week"] for a, _ in buttons] == ["2026-W50", "2026-W49", "2026-W45"]
+    assert [a["aria-pressed"] for a, _ in buttons] == ["true", "false", "false"]
+    assert all("control" in a["class"].split() for a, _ in buttons)
+    assert "2026년 45주차" in buttons[2][1]
+    found = panels(section, "data-week-panel")
+    assert [a["data-week-panel"] for a, _ in found] == ["2026-W50", "2026-W49", "2026-W45"]
+    assert "새 카드" in found[0][1] and "옛 카드" not in found[0][1] and "새 소식" in found[0][1]
+    assert "옛 카드" in found[1][1] and "십일월 카드" in found[2][1]
+    assert not any("hidden" in a for a, _ in found)          # the script hides the other panels
+    assert "이 주는 소식을 모으기 전이다" in found[1][1] and "이 주는 소식을 모으기 전이다" not in found[0][1]
+    assert 'id="c-n"' in found[2][1]
+
+
+def test_months_come_before_the_verdict_list_newest_first():
+    page = render([], three_weeks())
+    assert page.index('id="months"') < page.index('id="radar"') and page.index('id="cards"') < page.index('id="months"')
+    section = between(page, '<section id="months"', "</section>")
+    buttons = [(a, o) for a, o in panels(section, "data-month") if o.startswith("<button")]
+    assert [a["data-month"] for a, _ in buttons] == ["2026-12", "2026-11"]
+    assert [a["aria-pressed"] for a, _ in buttons] == ["true", "false"]
+    assert "2026년 12월" in buttons[0][1] and "2026년 11월" in buttons[1][1]
+    found = panels(section, "data-month-panel")
+    assert [a["data-month-panel"] for a, _ in found] == ["2026-12", "2026-11"]
+    assert "새 카드" in found[0][1] and "옛 카드" in found[0][1] and "십일월 카드" not in found[0][1]
+    assert "십일월 카드" in found[1][1] and "2026년 45주차" in found[1][1]
+
+
+def test_month_panel_groups_cards_by_verdict():
+    def make(title, **criteria):
+        return card(title, file=f"{title}.md", criteria={**GOOD, **criteria})
+    cards = [make("가"), make("나", proof="예"), make("다", proof="예", usable="아니오"), make("라", fit="아니오"),
+             make("마", source="모름")]
+    page = render([human("가", "채택")], [week("2026-W50", cards)])
+    (_, panel), = panels(between(page, '<section id="months"', "</section>"), "data-month-panel")
+    for text in ["써 볼 만한 것", "확인 중인 것", "그 밖", "2026년 50주차"]:
+        assert text in panel
+    assert panel.index("써 볼 만한 것") < panel.index("확인 중인 것") < panel.index("그 밖")
+    good = panel[panel.index("써 볼 만한 것"):panel.index("확인 중인 것")]
+    assert ">가<" in good and "badge v-채택" in good and "한 줄" in good and "사람 판정" not in good
+    other = panel[panel.index("그 밖"):]
+    assert "한 줄" not in other and "건" in other
+    empty = render([], [week("2026-W50", [make("가")])])
+    assert "이 달에는 아직 없다." in empty
+
+
+def test_month_rows_follow_the_filters_and_stay_visible_without_script():
+    page = render([], [week("2026-W50", [card("가")])])
+    rows = [a for a, _ in items(page, "card")] + [a for a, _ in items(page, "month")]
+    assert len(rows) == 2 and all("hidden" not in a for a in rows)
+    assert all(a["data-tags"] == "SW" for a in rows)
+
+
+def test_script_switches_week_and_month_panels():
+    script = collect(render([entry()], three_weeks())).code["script"]
+    for name in ["data-week", "data-week-panel", "data-month", "data-month-panel"]:
+        assert name in script, name
+
+
+def test_no_cards_means_empty_notes_in_both_sections():
+    page = render([], [week("2026-W50", [], [candidate()])])
+    assert "아직 소개 카드가 없다." in between(page, '<section id="cards"', "</section>")
+    assert "아직 월별 추천이 없다." in between(page, '<section id="months"', "</section>")
+    assert "아직 월별 추천이 없다." in render([])
+
+
+def test_verdict_entry_shows_its_week_label():
+    page = render([entry("가", week="2026-W49")])
+    assert "들어온 때 2026년 49주차" in item_html(page, "가")
 
 
 def test_empty_page_says_what_is_missing():

@@ -10,7 +10,8 @@ from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from ax_radar.issue import card_sections, iso_week, read_cards, week_candidates, week_label, week_range, week_span
+from ax_radar.issue import (card_sections, iso_week, month_label, month_of_week, read_cards, week_candidates,
+                            week_label, week_range, week_span)
 from ax_radar.render import STALE_DAYS, human_verdicts
 from ax_radar.rubric import CRITERIA, RULE_CONDITIONS, RULES, VERDICT_INFO, VERDICT_SHORT
 from ax_radar.vocab import TAGS, VERDICTS
@@ -22,6 +23,8 @@ LIST_EMPTY_NOTE = ('<p class="empty" id="no-match" hidden>고른 조건에 맞�
                    "직군이나 판정을 전체로 바꾸거나 찾는 낱말을 지워 본다.</p>")
 FILTER_TAGS = tuple(tag for tag in TAGS if tag != "공통")
 STATEMENT = ("우리 일에 쓸 만한 AI 도구를 매주 고르고,", "써도 되는지를 알려 준다.")
+MONTH_GROUPS = (("써 볼 만한 것", ("채택", "시범")), ("확인 중인 것", ("연구",)), ("그 밖", ("참고", "보류")))
+NO_NEWS_YET = "이 주는 소식을 모으기 전이다."
 STEPS = (("내 직군을 고른다", ""), ("소개 카드를 읽는다", "#cards"), ("써도 되는지 판정을 본다", "#radar"))
 SCOPE_CAPTION = "점 하나가 판정 목록의 도구 하나다. 안쪽 고리일수록 바로 쓸 수 있다."
 SCOPE_CROWDED = "자리가 모자라 점을 다 그리지 못했다. 건수는 위 숫자가 맞다."
@@ -350,6 +353,21 @@ h2 { font-size: 1.5rem; font-weight: 800; letter-spacing: -0.02em; }
 .week-body { padding: 0 1.25rem 1.25rem; }
 .week-body h3 { margin: 1rem 0 0.625rem; font-size: 1rem; font-weight: 800; }
 
+/* weekly panels and monthly recommendations */
+.switch { margin: 0 0 1.125rem; }
+.week-panel > .week-of { margin-bottom: 0.875rem; }
+.week-panel h3, .month-group h3 { margin: 1.5rem 0 0.625rem; font-size: 1rem; font-weight: 800; }
+.week-panel > h3:first-of-type { margin-top: 0; }
+.month-panel { display: grid; gap: 0.5rem; }
+.month-group h3 { display: flex; flex-wrap: wrap; gap: 0 0.625rem; align-items: baseline; }
+.month-group h3 span { color: var(--sub); font-size: 0.9375rem; font-weight: 400; }
+.month-group > .none { padding: 0; border: 0; font-size: 0.9375rem; }
+.month-list { list-style: none; margin: 0; padding: 0; }
+.month-row { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: baseline; padding: 0.625rem 1.25rem; }
+.month-row strong { font-weight: 800; }
+.month-row .one-liner { flex: 1 1 14rem; color: var(--sub); }
+.month-row .month-week { color: var(--muted); font-size: 0.875rem; }
+
 /* request */
 .request { padding: 1.375rem 1.5rem; border-radius: 16px; border: 1px solid var(--accent-line); background: var(--accent-soft); }
 .request h2 { font-size: 1.1875rem; }
@@ -460,6 +478,10 @@ SCRIPT = """\
   var tagButtons = document.querySelectorAll("button[data-filter-tag]");
   var verdictButtons = document.querySelectorAll("button[data-filter-verdict]");
   var dots = document.querySelectorAll("a[data-jump]");
+  var weekButtons = document.querySelectorAll("button[data-week]");
+  var weekPanels = document.querySelectorAll("[data-week-panel]");
+  var monthButtons = document.querySelectorAll("button[data-month]");
+  var monthPanels = document.querySelectorAll("[data-month-panel]");
   var chosen = { tag: "전체", verdict: "전체" };
   var texts = [];
   var dotOf = {};
@@ -487,6 +509,27 @@ SCRIPT = """\
     for (var b = 0; b < buttons.length; b++) {
       buttons[b].setAttribute("aria-pressed", buttons[b].getAttribute(name) === value ? "true" : "false");
     }
+  }
+
+  function pick(buttons, panels, name, value) {
+    press(buttons, name, value);
+    for (var p = 0; p < panels.length; p++) {
+      panels[p].hidden = panels[p].getAttribute(name + "-panel") !== value;
+    }
+  }
+
+  function tabs(buttons, panels, name) {
+    if (!buttons.length) {
+      return;
+    }
+    buttons[0].parentNode.hidden = false;
+    for (var b = 0; b < buttons.length; b++) {
+      buttons[b].addEventListener("click", function () {
+        pick(buttons, panels, name, this.getAttribute(name));
+        apply();
+      });
+    }
+    pick(buttons, panels, name, buttons[0].getAttribute(name));
   }
 
   function apply() {
@@ -574,6 +617,8 @@ SCRIPT = """\
     });
   }
   filters.hidden = false;
+  tabs(weekButtons, weekPanels, "data-week");
+  tabs(monthButtons, monthPanels, "data-month");
   apply();
   var step = document.querySelector("[data-step]");
   if (step) {
@@ -929,7 +974,9 @@ def _card(card: dict, overrides: dict[str, dict]) -> list[str]:
     facts = [_e(INSTALL_TEXT.get(card["install"], "")), f"처음 써 보는 데 약 {_e(card['time'])}" if card["time"] else ""]
     where = _first_paragraph(card_sections(card["body"]).get("우리 일의 어디에", ""))
     excerpts = [("판정 이유", card["reason"]), ("우리 일의 어디에", where)]
-    lines = [f'<details class="item card v-{_e(verdict)}" {_item_attrs("card", card["tags"], verdict)}>', "<summary>",
+    slug = card.get("slug") or Path(card["file"]).stem
+    lines = [f'<details class="item card v-{_e(verdict)}" id="c-{_e(slug)}" {_item_attrs("card", card["tags"], verdict)}>',
+             "<summary>",
              f'<span class="card-verdict">{_badge(verdict)}'
              f'<span class="verdict-do">{_e(VERDICT_SHORT.get(verdict, ""))}</span>'
              f'<span class="judged">{judged}</span></span>',
@@ -997,39 +1044,80 @@ def _week_of(week: str, count: int) -> str:
             f"<span>{count}건</span></p>")
 
 
-def _cards_section(latest: dict | None, overrides: dict[str, dict], today: date) -> list[str]:
-    if latest is None:
+def _switch(attr: str, label: str, choices: list[tuple[str, str]]) -> str:
+    """Buttons that pick one panel; hidden until the script can act on them."""
+    buttons = "".join(f'<button type="button" class="control" {attr}="{_e(value)}" aria-pressed="{"true" if n == 0 else "false"}">'
+                      f"{_e(text)}</button>" for n, (value, text) in enumerate(choices))
+    return f'<div class="choices switch" role="group" aria-label="{label}" hidden>{buttons}</div>'
+
+
+def _week_panel(issue: dict, overrides: dict[str, dict], today: date) -> list[str]:
+    week = issue["week"]
+    if issue["candidates"] or week == iso_week(today):
+        news = _news_grid(issue["candidates"])
+    else:
+        news = [f'<p class="none">{NO_NEWS_YET}</p>']
+    return [f'<div class="week-panel" data-week-panel="{_e(week)}">', _week_of(week, len(issue["cards"])),
+            f"<h3>소개 카드 {len(issue['cards'])}건</h3>", *_card_grid(issue["cards"], overrides),
+            f"<h3>눈여겨볼 소식 {len(issue['candidates'])}건</h3>", *news, "</div>"]
+
+
+def _cards_section(issues: list[dict], overrides: dict[str, dict], today: date) -> list[str]:
+    if not issues:
         return ['<section id="cards">', '<div class="section-head"><h2>이번 주 소개 카드</h2></div>',
                 '<p class="none">아직 주간 브리핑이 없다.</p>', "</section>"]
-    week = latest["week"]
-    title, when = ("이번 주 소개 카드", "이번 주에") if week == iso_week(today) else ("최근 소개 카드", "이 주에")
-    return ['<section id="cards">',
-            f'<div class="section-head"><h2>{title}</h2>{_week_of(week, len(latest["cards"]))}</div>',
-            f'<p class="lead">{when} 고른 도구다. 카드를 누르면 써 보는 방법과 판정 근거가 펼쳐진다.</p>',
-            *_card_grid(latest["cards"], overrides), "</section>"]
+    title, when = (("이번 주 소개 카드", "이번 주에") if issues[0]["week"] == iso_week(today)
+                   else ("최근 소개 카드", "이 주에"))
+    lines = ['<section id="cards">', f'<div class="section-head"><h2>{title}</h2></div>',
+             '<p class="lead">주차를 고르면 그 주에 고른 도구와 눈여겨볼 소식이 보인다. '
+             f'카드를 누르면 써 보는 방법과 판정 근거가 펼쳐진다. 기본은 가장 최근 주차({when} 고른 것)다.</p>',
+             _switch("data-week", "주차", [(i["week"], week_label(i["week"])) for i in issues])]
+    for issue in issues:
+        lines += _week_panel(issue, overrides, today)
+    return lines + ["</section>"]
 
 
-def _news_section(latest: dict | None, today: date) -> list[str]:
-    if latest is None:
-        return []
-    when = "이번 주에" if latest["week"] == iso_week(today) else "이 주에"
-    return ['<section id="news">',
-            f'<div class="section-head"><h2>눈여겨볼 소식</h2>{_week_of(latest["week"], len(latest["candidates"]))}</div>',
-            f'<p class="lead">{when} 모은 소식 가운데 우리 업무와 가까운 것이다. 판정은 아직 없다.</p>',
-            *_news_grid(latest["candidates"]), "</section>"]
+def _month_rows(rows: list[dict]) -> list[str]:
+    if not rows:
+        return ['<p class="none">이 달에는 아직 없다.</p>']
+    lines = ['<ul class="panel month-list">']
+    for row in rows:
+        card = row["card"]
+        one = f'<span class="one-liner">{_e(card["one_liner"])}</span>' if row["full"] else ""
+        lines.append(f'<li class="item month-row" {_item_attrs("month", card["tags"], row["verdict"])}>'
+                     f'{_badge(row["verdict"])}<strong>{_e(card["title"])}</strong>{one}'
+                     f'<span class="month-week">{_e(week_label(row["week"]))}</span></li>')
+    return lines + ["</ul>"]
 
 
-def _week_section(issue: dict, overrides: dict[str, dict]) -> list[str]:
-    """One older weekly briefing, collapsed, on the timeline."""
-    week = issue["week"]
-    counts = [f"소개 카드 {len(issue['cards'])}건", f"눈여겨볼 소식 {len(issue['candidates'])}건"]
-    return ['<details class="week">',
-            f'<summary><span>{_e(week_label(week))}</span><span class="span">({_e(week_span(week))})</span>'
-            f"{_facts(counts, inline=True)}</summary>",
-            '<div class="week-body">', f"<h3>소개 카드 {len(issue['cards'])}건</h3>",
-            *_card_grid(issue["cards"], overrides),
-            f"<h3>눈여겨볼 소식 {len(issue['candidates'])}건</h3>", *_news_grid(issue["candidates"]),
-            "</div>", "</details>"]
+def _months_section(issues: list[dict], entries: list[dict], overrides: dict[str, dict]) -> list[str]:
+    lines = ['<section id="months">', '<div class="section-head"><h2>월별 추천</h2></div>']
+    if not any(issue["cards"] for issue in issues):
+        return lines + ['<p class="none">아직 월별 추천이 없다.</p>', "</section>"]
+    named = {e["name"].casefold(): e["verdict"] for e in entries}
+    months: dict[str, list[dict]] = {}
+    for issue in issues:                                  # newest week first, so rows keep that order
+        rows = months.setdefault(month_of_week(issue["week"]), [])
+        for card in issue["cards"]:
+            key = card["title"].casefold()
+            verdict = overrides[key]["verdict"] if key in overrides else named.get(key, card["verdict"])
+            rows.append({"card": card, "verdict": verdict, "week": issue["week"]})
+    ordered = sorted(months, reverse=True)
+    lines += ['<p class="lead">달마다 그 달 주차의 카드를 판정 순으로 모았다. 기본은 가장 최근 달이다.</p>',
+              _switch("data-month", "달", [(m, month_label(m)) for m in ordered])]
+    for month in ordered:
+        lines.append(f'<div class="month-panel" data-month-panel="{_e(month)}">')
+        if not months[month]:
+            lines.append('<p class="none">이 달에는 소개한 카드가 없다.</p>')
+        for name, verdicts in MONTH_GROUPS:
+            rows = sorted((r for r in months[month] if r["verdict"] in verdicts),
+                          key=lambda r: verdicts.index(r["verdict"]))
+            if not months[month]:
+                break
+            rows = [{**r, "full": verdicts[0] != "참고"} for r in rows]
+            lines += ['<div class="month-group">', f"<h3>{name}<span>{len(rows)}건</span></h3>", *_month_rows(rows), "</div>"]
+        lines.append("</div>")
+    return lines + ["</section>"]
 
 
 # -- page ------------------------------------------------------------------------------
@@ -1056,7 +1144,7 @@ def render_site(entries: list[dict], issues: list[dict], today: date, contact: s
               for verdict in verdicts]
     ids = {id(entry): number for number, entry in
            enumerate((entry for _, group in groups for entry in group), start=1)}
-    latest, older = (issues[0], issues[1:]) if issues else (None, [])
+    latest = issues[0] if issues else None
     contact = contact.strip()
     lines = ["<!DOCTYPE html>", '<html lang="ko">', "<head>", '<meta charset="utf-8">',
              f'<meta http-equiv="Content-Security-Policy" content="{CSP}">',
@@ -1064,14 +1152,8 @@ def render_site(entries: list[dict], issues: list[dict], today: date, contact: s
              '<meta name="viewport" content="width=device-width, initial-scale=1">',
              "<title>AX 레이더</title>", "<style>", STYLE, "</style>", "</head>", "<body>",
              *_hero(groups, ids, latest, today), *_filters(), '<main class="wrap">',
-             *_cards_section(latest, overrides, today), *_radar_section(groups, ids, today),
-             *_news_section(latest, today)]
-    if older:
-        lines += ['<section id="weeks">', '<div class="section-head"><h2>지난 주간 브리핑</h2></div>',
-                  '<div class="timeline">']
-        for issue in older:
-            lines += _week_section(issue, overrides)
-        lines += ["</div>", "</section>"]
+             *_cards_section(issues, overrides, today), *_months_section(issues, entries, overrides),
+             *_radar_section(groups, ids, today)]
     lines += ['<section id="request" class="request">', "<h2>검토 요청</h2>",
               f"<p>보고 싶은 도구가 있다면 도구 이름과 주소를 {_e(contact) if contact else '운영자'}에게 보낸다.</p>",
               "</section>", *_help_dialog(), "</main>", "<script>", SCRIPT, "</script>", "</body>", "</html>"]
