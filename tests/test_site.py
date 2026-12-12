@@ -21,22 +21,26 @@ from helpers import NOW, ROOT
 
 TODAY = date(2026, 12, 11)
 ALLOWED_TAGS = set("html head meta title style body h1 h2 h3 h4 p nav button section ul li a code span script "
-                   "details summary dialog pre input header footer main ol dl dt dd strong label div".split())
+                   "details summary dialog pre input header footer main ol dl dt dd strong label div article aside".split())
 ALLOWED_TAGS |= set("svg defs clippath lineargradient radialgradient stop path line circle g text figure figcaption "
-                    "i b".split())
+                    "i b rect".split())
 ALLOWED_ATTRS = set("lang charset http-equiv content name type data-tags id class href rel target "
                     "data-filter-tag data-filter-verdict data-kind data-verdict hidden for open aria-label "
-                    "placeholder aria-pressed role".split())
-ALLOWED_ATTRS |= set("viewbox d cx cy r x y x1 y1 x2 y2 fill stroke stroke-width stroke-linecap stroke-opacity "
-                     "stroke-dasharray stroke-dashoffset clip-path gradientunits offset stop-color stop-opacity "
-                     "focusable aria-hidden tabindex style disabled data-jump data-group data-step "
-                     "data-week data-week-panel data-month data-month-panel data-trial data-copy".split())
-ROLES = {"group"}
+                    "placeholder aria-pressed role aria-labelledby aria-expanded aria-controls".split())
+ALLOWED_ATTRS |= set("viewbox d cx cy r x y x1 y1 x2 y2 fill stroke stroke-width stroke-linecap stroke-linejoin "
+                     "stroke-opacity stroke-dasharray stroke-dashoffset clip-path gradientunits offset stop-color "
+                     "stop-opacity width height rx focusable aria-hidden tabindex style disabled data-jump data-group "
+                     "data-step data-week data-week-panel data-month data-month-panel data-trial data-copy "
+                     "data-route data-pick data-home".split())
+ROLES = {"group", "dialog", "search"}
 BANNED_WORDS = ["fetch", "XMLHttpRequest", "sendBeacon", "WebSocket", "EventSource", "import", "url(", "http", "//",
-                "location", "window.open", "document.cookie", "Storage",
+                "location.href", "location.assign", "location.replace", "location.reload", "window.location",
+                "window.open", "document.cookie", "Storage",
                 "innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval("]
 STYLE_BANNED = ["@import", "@font-face", "http", "//", "expression(", "text-transform", "monospace"]
-FRAGMENT = re.compile(r"#(v[1-9]\d*|cards|radar)")
+SECTIONS = ["overview", "week", "weeks", "months", "radar", "criteria"]
+FRAGMENT = re.compile(r"#(overview|week|weeks|months|radar|criteria|item/[^\s\"/]+|weeks/\d{4}-W\d\d|months/\d{4}-\d\d)")
+ADMIN = "http://127.0.0.1:8001/"
 VOID = {"meta", "input", "br", "img", "hr", "link"}
 GOOD = {"usable": "예", "fit": "예", "data": "예", "source": "예", "clean": "예", "proof": "모름"}
 
@@ -116,7 +120,8 @@ def check_structure(page):
     assert set(collector.attrs) <= ALLOWED_ATTRS, set(collector.attrs) - ALLOWED_ATTRS
     parsed = Elements(page, strict=True)
     assert not parsed.stack
-    ids = {attrs["id"] for _, attrs, _ in parsed.ordered() if "id" in attrs}
+    ids = [attrs["id"] for _, attrs, _ in parsed.ordered() if "id" in attrs]
+    assert len(ids) == len(set(ids)), [i for i in ids if ids.count(i) > 1]
     for anchor in collector.anchors:
         if anchor["href"].startswith(("http://", "https://")):
             assert set(anchor["rel"].split()) == {"noreferrer", "noopener"} and anchor["target"] == "_blank"
@@ -140,6 +145,8 @@ def check_structure(page):
             assert value in ("true", "false")
         if name == "role":
             assert value in ROLES
+        if name == "src":
+            raise AssertionError(f"src={value}")
     return collector
 
 
@@ -156,19 +163,50 @@ def between(page, start, end):
     return page[first:page.index(end, first) + len(end)]
 
 
+def element(page, id_):
+    """Outer HTML of the element with this id."""
+    (outer,) = [outer for _, attrs, outer in Elements(page).ordered() if attrs.get("id") == id_]
+    return outer
+
+
+def section(page, name):
+    outer = element(page, name)
+    assert outer.startswith("<section"), name
+    return outer
+
+
 def items(page, kind=None):
     return [(attrs, outer) for _, attrs, outer in Elements(page).ordered()
             if "item" in attrs.get("class", "").split() and (kind is None or attrs.get("data-kind") == kind)]
 
 
+def rows(page, kind=None):
+    return [(attrs, outer) for attrs, outer in items(page, kind) if outer.startswith('<a class="row')]
+
+
+def details(page):
+    """Every card or verdict detail, by id."""
+    return {attrs["id"]: outer for _, attrs, outer in Elements(page).ordered()
+            if outer.startswith("<article") and "detail" in attrs.get("class", "").split()}
+
+
 def item_html(page, name):
-    matches = [outer for attrs, outer in items(page, "verdict") if f">{esc(name)}</a>" in outer]
+    """The detail of the verdict-list entry with this name."""
+    matches = [outer for id_, outer in details(page).items() if re.fullmatch(r"v\d+", id_) and f">{esc(name)}</a>" in outer]
     assert len(matches) == 1, name
     return matches[0]
 
 
-def first_item(page, kind):
-    return items(page, kind)[0][1]
+def card_details(page):
+    return {id_: outer for id_, outer in details(page).items() if id_.startswith("c-")}
+
+
+def first_card(page):
+    return next(iter(card_details(page).values()))
+
+
+def row_name(outer):
+    return re.search(r'<span class="row-name">([^<]*)</span>', outer).group(1)
 
 
 def button_texts(page, attr):
@@ -326,43 +364,145 @@ def test_render_site_deterministic():
     assert render(entries, issues) == render(entries, issues)
 
 
-# v0.3 contract: the reader page
+# v0.5 contract: nav, one section at a time, rows and a detail drawer
 
 
-def test_page_order():
-    page = render([entry()], [week("2026-W50", [card()], [candidate()]), week("2026-W49", [card("옛 카드")])])
-    marks = ['<header class="hero"', 'id="filters"', 'id="cards"', 'id="months"', 'id="radar"',
-             'id="request"', '<dialog id="help"']
-    assert [page.index(m) for m in marks] == sorted(page.index(m) for m in marks)
-    assert 'id="open-help"' in between(page, '<header class="hero"', "</header>")
-    assert 'id="close-help"' in between(page, '<dialog id="help"', "</dialog>")
+def full_page():
+    cards = [card(f"카드{i}", file=f"k{i}.md", verdict=v) for i, v in enumerate(["보류", "시범", "채택", "참고", "연구",
+                                                                                  "시범", "참고"])]
+    return render([entry("가"), entry("나", "보류")],
+                  [week("2026-W50", cards, [candidate()]), week("2026-W49", [card("옛 카드")])])
 
 
-def test_hero_says_what_the_page_is():
-    hero = between(render([entry("가"), entry("나", "보류")], [week("2026-W50", [card()])]), '<header class="hero"',
-                   "</header>")
-    for text in ["AX 레이더", "2026년 50주차", "12.7 ~ 12.13", "업무에 쓸 만한 AI 도구를 매주 고르고,",
+def test_csp_is_unchanged():
+    assert site.CSP == ("default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; "
+                        "form-action 'none'")
+
+
+def test_side_nav_links_the_six_sections_in_order():
+    page = full_page()
+    nav = between(page, '<nav class="side"', "</nav>")
+    assert re.findall(r'href="#(overview|week|weeks|months|radar|criteria)"', nav) == SECTIONS
+    assert '<nav class="side" id="side" aria-label="' in page and page.count("<nav") == 1
+    assert 'href="#weeks/2026-W50"' in nav and 'href="#weeks/2026-W49"' in nav
+    for text in ["개요", "이번 주", "주차별", "월별 추천", "판정 목록", "판정 기준", "화면 갱신 2026-12-11", "판정 2건"]:
+        assert text in nav, text
+
+
+def test_sections_follow_the_nav_and_none_is_hidden_without_script():
+    page = full_page()
+    found = [(attrs, outer) for _, attrs, outer in Elements(page).ordered() if outer.startswith("<section")
+             and attrs.get("id") in SECTIONS]
+    assert [a["id"] for a, _ in found] == SECTIONS
+    assert not re.search(r"<section[^>]*\bhidden\b", page)
+    main_html = between(page, '<main id="main"', "</main>")
+    assert all(f'<section id="{name}"' in main_html for name in SECTIONS)
+
+
+def test_overview_holds_the_radar_five_tiles_and_at_most_five_rows():
+    page = full_page()
+    overview = section(page, "overview")
+    assert '<svg class="scope-svg"' in overview
+    tiles = [a for _, a, o in Elements(overview).ordered() if "tile" in a.get("class", "").split()]
+    assert [t["data-pick"] for t in tiles] == list(VERDICTS) and all(t["href"] == "#radar" for t in tiles)
+    shown = rows(overview)
+    assert len(shown) == 5
+    assert [a["data-verdict"] for a, _ in shown] == ["채택", "시범", "시범", "연구", "참고"]
+    assert 'href="#week"' in overview and "전체 보기" in overview
+    assert len(rows(section(render([], [week("2026-W50", [card()])]), "overview"))) == 1
+
+
+def test_each_card_is_a_row_and_one_detail():
+    page = render([], [week("2026-W50", [card("가", file="ga.md")])])
+    targets = {a["href"] for a, _ in rows(page)}
+    assert targets == {"#item/c-2026-W50-ga"}
+    (outer,) = [o for i, o in details(page).items() if i == "c-2026-W50-ga"]
+    assert outer.startswith('<article class="detail v-시범" id="c-2026-W50-ga"')
+    assert 'id="item/c-2026-W50-ga"' in page            # the row target exists, so it also works without script
+    assert re.search(r'aria-labelledby="c-2026-W50-ga-title"', outer) and 'id="c-2026-W50-ga-title"' in outer
+    week_rows = rows(section(page, "week"), "card")
+    assert len(week_rows) == 1
+    shown = week_rows[0][1]
+    assert "badge v-시범" in shown and row_name(shown) == "가" and "한 줄" in shown
+
+
+def test_drawer_is_one_aside_closed_in_the_static_page():
+    page = full_page()
+    drawer = element(page, "drawer")
+    assert drawer.startswith('<aside id="drawer"') and 'role="dialog"' in drawer and " hidden" in drawer.split(">")[0]
+    assert 'id="close-drawer"' in drawer and "닫기" in drawer
+    assert page.index("</main>") < page.index('<aside id="drawer"')
+
+
+def test_admin_link_is_present_and_hidden():
+    page = full_page()
+    (anchor,) = [a for a in collect(page).anchors if a.get("id") == "admin-link"]
+    assert anchor["href"] == ADMIN and anchor["target"] == "_blank" and "hidden" in anchor
+    assert "운영자 화면" in element(page, "admin-link")
+    script = collect(page).code["script"]
+    assert "location.hostname" in script and '"127.0.0.1"' in script and '"localhost"' in script
+
+
+def test_only_source_links_leave_the_page():
+    body = "## 출처\n\n공식 문서는 https://x.example/doc 이다."
+    page = render([entry("가", url="https://x.example/t")],
+                  [week("2026-W50", [card("나", body=body, url="https://x.example/c")], [candidate(url="https://x.example/k")])])
+    outside = {a["href"] for a in collect(page).anchors if not a["href"].startswith("#")}
+    assert outside == {"https://x.example/t", "https://x.example/c", "https://x.example/doc", "https://x.example/k", ADMIN}
+
+
+def test_script_routes_by_hash_and_closes_the_drawer_with_escape():
+    script = collect(full_page()).code["script"]
+    for name in ["hashchange", "location.hash", "aria-current", "Escape", "focus()", "data-home", "nav-open",
+                 "aria-expanded", "scrollTo", "decodeURIComponent"]:
+        assert name in script, name
+
+
+def test_groups_fold_by_verdict():
+    page = full_page()
+    for name in ("week", "radar"):
+        groups = [(a, o) for _, a, o in Elements(section(page, name)).ordered() if o.startswith("<details")
+                  and "group" in a.get("class", "").split()]
+        assert groups and all("open" in a for a, _ in groups)
+        assert all("<summary" in o and "badge v-" in o.split("</summary>")[0] for _, o in groups)
+    week_groups = re.findall(r'data-group="([^"]+)"', section(page, "week"))
+    assert week_groups == ["채택", "시범", "연구", "참고", "보류"]
+
+
+def test_style_has_the_layout_and_the_mobile_rules():
+    style = collect(full_page()).code["style"]
+    for token in [".side", ".drawer", ".row", "@media (max-width: 767px)", ".nav-open", "grid-template-columns: 15rem"]:
+        assert token in style, token
+
+
+# v0.3 contract kept: the reader page
+
+
+def test_overview_says_what_the_page_is():
+    page = render([entry("가"), entry("나", "보류")], [week("2026-W50", [card()])])
+    hero = section(page, "overview")
+    for text in ["2026년 50주차", "12.7 ~ 12.13", "업무에 쓸 만한 AI 도구를 매주 고르고,",
                  "써도 되는지를 알려 준다.", "처음이라면", "내 직군을 고른다", "소개 카드를 읽는다",
-                 "써도 되는지 판정을 본다", "화면 갱신 2026-12-11",
-                 "점 하나가 판정 목록의 도구 하나다. 안쪽 고리일수록 바로 쓸 수 있다."]:
-        assert text in hero
+                 "써도 되는지 판정을 본다", "점 하나가 판정 목록의 도구 하나다. 안쪽 고리일수록 바로 쓸 수 있다."]:
+        assert text in hero, text
+    assert "AX 레이더" in between(page, '<nav class="side"', "</nav>")
     legend = between(hero, '<ul class="scope-legend"', "</ul>")
     assert [" ".join(re.sub(r"<[^>]+>", " ", row).split()) for row in legend.split("</li>")[:5]] == [
         "채택 0", "시범 1", "연구 0", "참고 0", "보류 1"]
-    no_briefing = between(render([entry()]), '<header class="hero"', "</header>")
-    assert "2026년" not in no_briefing.replace("2026-12-11", "")   # no briefing: no edition chip
+    no_briefing = section(render([entry()]), "overview")
+    assert "2026년" not in no_briefing   # no briefing: no edition chip
 
 
 def test_scope_draws_one_dot_per_entry_and_links_to_it():
     entries = [entry("나", "시범"), entry("가", "시범"), entry("다", "보류"), human("라", "채택")]
     page = render(entries)
-    blips = re.findall(r'<a class="blip v-(\S+)" href="#(v\d+)" data-jump tabindex="-1">'
+    blips = re.findall(r'<a class="blip v-(\S+)" href="#item/(v\d+)" data-jump tabindex="-1">'
                        r'<circle [^>]*><title>([^<]*)</title></circle></a>', page)
     assert [(v, t) for v, _, t in blips] == [("채택", "라 (채택)"), ("시범", "가 (시범)"), ("시범", "나 (시범)"),
                                              ("보류", "다 (보류)")]
+    found = details(page)
     for verdict, target, title in blips:
-        outer = [o for a, o in items(page, "verdict") if a.get("id") == target]
-        assert len(outer) == 1 and f">{title.split(' (')[0]}</a>" in outer[0]
+        assert f">{title.split(' (')[0]}</a>" in found[target]
     assert '<svg class="scope-svg"' in page and 'aria-hidden="true"' in between(page, '<svg class="scope-svg"', ">")
 
 
@@ -398,7 +538,11 @@ def test_tiles_count_and_say_what_to_do():
     assert all("disabled" in t and "tile" in t["class"].split() for t in tiles)
     assert [t["aria-pressed"] for t in tiles] == ["true", "false", "false", "false", "false", "false"]
     assert tag_buttons(page) == ["전체", "기구", "공정", "설비", "로봇", "SW", "스태프", "마케팅"]
-    assert re.search(r'<nav[^>]*id="filters"[^>]*hidden', page)
+    assert re.search(r'<div[^>]*id="filters"[^>]*hidden', page)
+    overview_tiles = [" ".join(re.sub(r"<[^>]+>", " ", o).split()) for _, a, o in Elements(section(page, "overview")).ordered()
+                      if a.get("data-pick")]
+    assert overview_tiles == ["채택 0 건 바로 쓴다", "시범 2 건 작게 써 본다", "연구 0 건 확인을 기다린다",
+                              "참고 0 건 알아만 둔다", "보류 1 건 쓰지 않는다"]
 
 
 def test_filters_and_counts():
@@ -408,45 +552,39 @@ def test_filters_and_counts():
     pressed = [attrs for _, attrs, _ in Elements(page).ordered() if "data-filter-tag" in attrs]
     assert [a["data-filter-tag"] for a in pressed if a["aria-pressed"] == "true"] == ["전체"]
     assert "아직 채택 판정을 받은 것이 없다." in page and 'data-group="채택"' in page
-    assert page.count('class="group-count"') == 5
+    assert section(page, "radar").count('class="group-count"') == 5
 
 
-def test_every_empty_note_sits_beside_its_items():
+def test_every_empty_note_is_hidden_and_sits_with_rows_it_speaks_for():
     page = render([entry("가"), entry("다", "보류")], [week(cards=[card()], candidates=[candidate()])])
     found = Elements(page).ordered()
 
     def parent(start):
-        around = [(s, attrs, len(outer)) for s, attrs, outer in found if s < start < s + len(outer)]
-        return min(around, key=lambda trio: trio[2])
+        around = [(s, attrs, outer) for s, attrs, outer in found if s < start < s + len(outer)]
+        return min(around, key=lambda trio: len(trio[2]))
 
     notes = [start for start, attrs, _ in found if "empty" in attrs.get("class", "").split()]
-    assert len(notes) == 4 and all("hidden" in attrs for _, attrs, _ in found if "empty" in attrs.get("class", "").split())
-    item_parents = {parent(start)[0] for start, attrs, _ in found if "item" in attrs.get("class", "").split()}
-    beside = [note for note in notes if parent(note)[0] in item_parents]
-    assert len(beside) == 2                      # the card grid and the news grid
-    others = [parent(note)[1] for note in notes if note not in beside]
-    assert sorted(a.get("id") or a["class"] for a in others) == ["month-group", "radar"]   # month list and verdict list
+    assert len(notes) >= 5
+    assert all("hidden" in attrs for _, attrs, _ in found if "empty" in attrs.get("class", "").split())
+    for note in notes:
+        assert 'class="row item' in parent(note)[2] or 'class="item news' in parent(note)[2]
 
 
-def test_cards_show_the_latest_week_first():
+def test_this_week_shows_the_latest_week():
     body = ("## 무엇인가\n\n설명\n\n## 업무 적용 분야\n\n공정 `기록`을 [정리](https://x.example/a)한다.\n\n둘째 문단\n\n"
             "## 써 보려면\n\n- 하나")
     page = render([], [week("2026-W50", [card("가", body=body, install="필요", time="10분", reason="카드 근거",
                                               scan="통과")])])
-    section = between(page, 'id="cards"', 'id="radar"')
-    assert "이번 주 소개 카드" in section and "2026년 50주차" in section and "12.7 ~ 12.13" in section
-    assert "1건" in section
-    shown = first_item(section, "card")
-    assert shown.startswith('<details class="item card') and " open" not in shown.split(">")[0]
-    summary = between(shown, "<summary", "</summary>")
+    shown = section(page, "week")
+    assert "이번 주 소개 카드" in shown and "2026년 50주차" in shown and "12.7 ~ 12.13" in shown and "1건" in shown
+    (row,) = rows(shown, "card")
+    assert row[0]["href"] == "#item/c-2026-W50-c" and row_name(row[1]) == "가"
+    detail = first_card(page)
     for text in ["badge v-시범", "작게 써 본다", "설치 필요", "처음 써 보는 데 약 10분", "AI 판정", ">가<", "한 줄",
-                 "판정 이유", "카드 근거", "업무 적용 분야", "공정 기록을 정리한다.", "자세히 보기", "접기"]:
-        assert text in summary
-    assert "둘째 문단" not in summary and "x.example/a" not in summary
-    rest = shown[shown.index("</summary>"):]
-    for text in ["왜 이 판정인가", "규칙 9", RULE_CONDITIONS[9], RULES[8][2], "출처", "보안 검사", "확인",
-                 "<h4>써 보려면</h4>", "둘째 문단"]:
-        assert text in rest
+                 "판정 이유", "카드 근거", "왜 이 판정인가", "규칙 9", RULE_CONDITIONS[9], RULES[8][2], "출처",
+                 "보안 검사", "확인", "<h4>써 보려면</h4>", "둘째 문단", "공정 <code>기록</code>"]:
+        assert text in detail, text
+    assert 'data-home="week"' in detail
     assert "최근 소개 카드" in render([], [week("2026-W48", [card()])])
     assert "이번 주 소개 카드" not in render([], [week("2026-W48", [card()])])
 
@@ -454,24 +592,25 @@ def test_cards_show_the_latest_week_first():
 def test_person_verdict_never_shows_the_computed_rule():
     kept = human("가", "보류", criteria=dict(GOOD), rule=9, rule_text=RULES[8][2])
     page = render([kept], [week("2026-W50", [card("가")])])
-    for shown in (item_html(page, "가"), first_item(between(page, 'id="cards"', 'id="radar"'), "card")):
+    for shown in (item_html(page, "가"), first_card(page)):
         assert "사람 판정" in shown and "badge v-보류" in shown and "규칙 9" not in shown
         assert RULES[8][2] not in shown
     assert "사람이 정한 판정이다." in item_html(page, "가")
-    assert 'data-verdict="보류"' in first_item(between(page, 'id="cards"', 'id="radar"'), "card")
+    assert all(a["data-verdict"] == "보류" for a, _ in rows(page, "card"))
 
 
 def test_verdict_entry_shows_everything_a_reader_needs():
     page = render([entry("가", install="필요", week="2026-W50"), human("나", checked=TODAY - timedelta(days=200))])
     item = item_html(page, "가")
     for text in ["badge v-시범", "설치 필요", "AI 판정", "확인 2026-12-11", "2026년 50주차", "왜 이 판정인가", "규칙 9",
-                 RULE_CONDITIONS[9], RULES[8][2]]:
+                 RULE_CONDITIONS[9], RULES[8][2], "무엇", "근거"]:
         assert text in item
     for c in CRITERIA:
         assert esc(c["question"]) in item
     assert item.count("<dd>예</dd>") == 5 and item.count("<dd><strong>모름</strong></dd>") == 1
-    assert re.search(r'id="v\d+"', item) and 'data-kind="verdict"' in item and 'data-verdict="시범"' in item
-    assert 'data-tags="SW"' in item
+    assert re.search(r'id="v\d+"', item) and 'data-home="radar"' in item
+    (row,) = [o for a, o in rows(page, "verdict") if row_name(o) == "가"]
+    assert 'data-verdict="시범"' in row and 'data-tags="SW"' in row and "무엇" in row
     person = item_html(page, "나")
     for text in ["사람 판정", "사람이 정한 판정이다.", "확인한 지 오래됨", "초기 목록"]:
         assert text in person
@@ -486,23 +625,23 @@ def test_install_wording():
 def test_verdicts_are_ordered_and_named():
     page = render([entry("b", "참고"), entry("B2", "채택"), entry("a", "채택"), entry("z", "보류"),
                    entry("m", "시범")])
-    radar = between(page, '<section id="radar"', "</section>")
-    found = [(attrs["data-verdict"], re.search(r">([^<]+)</a>", outer).group(1)) for attrs, outer in items(radar)]
+    found = [(attrs["data-verdict"], row_name(outer)) for attrs, outer in rows(section(page, "radar"))]
     assert found == [("채택", "a"), ("채택", "B2"), ("시범", "m"), ("참고", "b"), ("보류", "z")]
 
 
 def test_groups_follow_verdict_order_and_say_when_empty():
     page = render([entry("나"), entry("가"), entry("다", "보류")])
-    groups = re.findall(r'data-group="([^"]+)"', between(page, 'id="radar"', 'id="request"'))
+    groups = re.findall(r'data-group="([^"]+)"', section(page, "radar"))
     assert groups == list(VERDICTS)
-    assert [a["id"] for a, _ in items(page, "verdict")] == ["v1", "v2", "v3"]   # 가, 나 (시범) then 다 (보류)
+    assert [a["href"] for a, _ in rows(page, "verdict")] == ["#item/v1", "#item/v2", "#item/v3"]
+    assert [i for i in details(page)] == ["v1", "v2", "v3"]
     assert "아직 채택 판정을 받은 것이 없다." in page and "아직 시범 판정을 받은 것이 없다." not in page
     assert "아직 판정이 없다." in render([])
 
 
 def test_news_items_are_labelled():
     page = render([], [week("2026-W50", [], [candidate("소식 하나", relevance=4)])])
-    news = first_item(between(page, 'id="cards"', 'id="radar"'), "news")
+    news = items(section(page, "week"), "news")[0][1]
     for text in ["소식 하나", "도구", "공정", "설비", "설치 없이 사용", "관련도 4/5", "요약", "요약 글", "업무 연관성",
                  "관련 글"]:
         assert text in news
@@ -520,33 +659,31 @@ def three_weeks():
             week("2026-W45", [card("십일월 카드", file="n.md")])]
 
 
-def test_weeks_are_panels_in_the_cards_section():
+def test_weeks_section_has_one_panel_per_week():
     page = render([], three_weeks())
-    assert 'id="weeks"' not in page and 'id="news"' not in page and "지난 주간 브리핑" not in page
-    section = between(page, '<section id="cards"', 'id="months"')
-    buttons = [(attrs, outer) for attrs, outer in panels(section, "data-week") if outer.startswith("<button")]
-    assert [a["data-week"] for a, _ in buttons] == ["2026-W50", "2026-W49", "2026-W45"]
-    assert [a["aria-pressed"] for a, _ in buttons] == ["true", "false", "false"]
-    assert all("control" in a["class"].split() for a, _ in buttons)
-    assert "2026년 45주차" in buttons[2][1]
-    found = panels(section, "data-week-panel")
+    shown = section(page, "weeks")
+    links = [(attrs, outer) for attrs, outer in panels(shown, "data-week") if outer.startswith("<a")]
+    assert [a["href"] for a, _ in links] == ["#weeks/2026-W50", "#weeks/2026-W49", "#weeks/2026-W45"]
+    assert all("control" in a["class"].split() for a, _ in links)
+    assert "2026년 45주차" in links[2][1]
+    found = panels(shown, "data-week-panel")
     assert [a["data-week-panel"] for a, _ in found] == ["2026-W50", "2026-W49", "2026-W45"]
+    assert [a["id"] for a, _ in found] == ["weeks/2026-W50", "weeks/2026-W49", "weeks/2026-W45"]
     assert "새 카드" in found[0][1] and "옛 카드" not in found[0][1] and "새 소식" in found[0][1]
     assert "옛 카드" in found[1][1] and "십일월 카드" in found[2][1]
     assert not any("hidden" in a for a, _ in found)          # the script hides the other panels
     assert "이 주는 소식을 모으기 전이다" in found[1][1] and "이 주는 소식을 모으기 전이다" not in found[0][1]
-    assert 'id="c-2026-W45-n"' in found[2][1]
+    assert 'href="#item/c-2026-W45-n"' in found[2][1] and "c-2026-W45-n" in details(page)
+    assert 'data-home="weeks/2026-W45"' in details(page)["c-2026-W45-n"]
 
 
-def test_months_come_before_the_verdict_list_newest_first():
+def test_months_section_newest_first():
     page = render([], three_weeks())
-    assert page.index('id="months"') < page.index('id="radar"') and page.index('id="cards"') < page.index('id="months"')
-    section = between(page, '<section id="months"', "</section>")
-    buttons = [(a, o) for a, o in panels(section, "data-month") if o.startswith("<button")]
-    assert [a["data-month"] for a, _ in buttons] == ["2026-12", "2026-11"]
-    assert [a["aria-pressed"] for a, _ in buttons] == ["true", "false"]
-    assert "2026년 12월" in buttons[0][1] and "2026년 11월" in buttons[1][1]
-    found = panels(section, "data-month-panel")
+    shown = section(page, "months")
+    links = [(a, o) for a, o in panels(shown, "data-month") if o.startswith("<a")]
+    assert [a["href"] for a, _ in links] == ["#months/2026-12", "#months/2026-11"]
+    assert "2026년 12월" in links[0][1] and "2026년 11월" in links[1][1]
+    found = panels(shown, "data-month-panel")
     assert [a["data-month-panel"] for a, _ in found] == ["2026-12", "2026-11"]
     assert "새 카드" in found[0][1] and "옛 카드" in found[0][1] and "십일월 카드" not in found[0][1]
     assert "십일월 카드" in found[1][1] and "2026년 45주차" in found[1][1]
@@ -558,45 +695,45 @@ def test_month_panel_groups_cards_by_verdict():
     cards = [make("가"), make("나", proof="예"), make("다", proof="예", usable="아니오"), make("라", fit="아니오"),
              make("마", source="모름")]
     page = render([human("가", "채택")], [week("2026-W50", cards)])
-    (_, panel), = panels(between(page, '<section id="months"', "</section>"), "data-month-panel")
+    (_, panel), = panels(section(page, "months"), "data-month-panel")
     for text in ["써 볼 만한 것", "확인 중인 것", "그 밖", "2026년 50주차"]:
         assert text in panel
     assert panel.index("써 볼 만한 것") < panel.index("확인 중인 것") < panel.index("그 밖")
     good = panel[panel.index("써 볼 만한 것"):panel.index("확인 중인 것")]
-    assert ">가<" in good and "badge v-채택" in good and "한 줄" in good and "사람 판정" not in good
+    assert '<span class="row-name">가</span>' in good and "badge v-채택" in good and "한 줄" in good
     other = panel[panel.index("그 밖"):]
     assert "한 줄" not in other and "건" in other
     empty = render([], [week("2026-W50", [make("가")])])
     assert "이 달에는 아직 없다." in empty
 
 
-def test_month_rows_follow_the_filters_and_stay_visible_without_script():
+def test_rows_follow_the_filters_and_stay_visible_without_script():
     page = render([], [week("2026-W50", [card("가")])])
-    rows = [a for a, _ in items(page, "card")] + [a for a, _ in items(page, "month")]
-    assert len(rows) == 2 and all("hidden" not in a for a in rows)
-    assert all(a["data-tags"] == "SW" for a in rows)
+    found = rows(page)
+    assert {a["data-kind"] for a, _ in found} == {"card", "month"}
+    assert len(found) == 4             # overview, this week, the week panel and the month panel
+    assert all("hidden" not in a and a["data-tags"] == "SW" for a, _ in found)
 
 
 def test_card_ids_name_the_week_so_equal_file_names_stay_unique():
     page = render([], [week("2026-W50", [card("가", file="same.md")]), week("2026-W49", [card("나", file="same.md")])])
-    ids = [a["id"] for a, _ in items(page, "card")]
-    assert ids == ["c-2026-W50-same", "c-2026-W49-same"] and len(set(ids)) == 2
+    assert list(card_details(page)) == ["c-2026-W50-same", "c-2026-W49-same"]
 
 
 def test_month_group_counts_follow_the_filters_and_say_when_nothing_matches():
     page = render([], [week("2026-W50", [card("가")])])
-    (_, panel), = panels(between(page, '<section id="months"', "</section>"), "data-month-panel")
+    (_, panel), = panels(section(page, "months"), "data-month-panel")
     good = panel[panel.index("써 볼 만한 것"):panel.index("확인 중인 것")]
-    assert '<span class="group-n">1건</span>' in good and 'class="empty" hidden' in good
+    assert '<span class="group-count">1건</span>' in good and 'class="empty" hidden' in good
     assert "아직 없다" in panel[panel.index("확인 중인 것"):] and panel.count('class="empty"') == 1
     script = collect(page).code["script"]
-    for name in [".month-group", "group-n", "monthGroups", "querySelector(\".empty\")"]:
+    for name in [".group", "group-count", ".empty"]:
         assert name in script, name
 
 
 def test_dead_timeline_styles_are_gone():
     style = collect(render([entry()])).code["style"]
-    for name in [".timeline", ".week-body", ".span", ".week > summary", ".week::before"]:
+    for name in [".timeline", ".week-body", ".span", ".week > summary", ".week::before", ".card-grid", ".excerpt"]:
         assert name not in style, name
 
 
@@ -606,10 +743,10 @@ def test_script_switches_week_and_month_panels():
         assert name in script, name
 
 
-def test_no_cards_means_empty_notes_in_both_sections():
+def test_no_cards_means_empty_notes_in_the_sections():
     page = render([], [week("2026-W50", [], [candidate()])])
-    assert "아직 소개 카드가 없다." in between(page, '<section id="cards"', 'id="months"')
-    assert "아직 월별 추천이 없다." in between(page, '<section id="months"', "</section>")
+    assert "아직 소개 카드가 없다." in section(page, "week")
+    assert "아직 월별 추천이 없다." in section(page, "months")
     assert "아직 월별 추천이 없다." in render([])
 
 
@@ -627,7 +764,7 @@ def test_empty_page_says_what_is_missing():
 
 def test_card_without_override_shows_computed_verdict():
     page = render([], [week(cards=[card("가", scan="통과", body="## 써 보기\n\n- 하나")])])
-    shown = first_item(page, "card")
+    shown = first_card(page)
     assert "badge v-시범" in shown and "AI 판정" in shown and "처음 써 보는 데" not in shown
     for text in ["https://x.example/c", "통과", "2026-12-10", "카드 근거", "<h4>써 보기</h4>"]:
         assert text in shown
@@ -686,7 +823,7 @@ def test_style_keeps_the_floor():
 
 def test_script_contract():
     script = collect(render([entry()])).code["script"]
-    for name in ["data-filter-tag", "data-filter-verdict", "data-jump", "data-step", "focus", "showModal",
+    for name in ["data-filter-tag", "data-filter-verdict", "data-jump", "data-step", "data-pick", "focus", "showModal",
                  "textContent", "hidden", "aria-pressed", "disabled", "공통", "toLowerCase", "close()"]:
         assert name in script, name
 
@@ -699,13 +836,21 @@ def test_script_search_text_leaves_out_the_six_answers_and_the_rule_line():
 
 def test_no_script_page_is_readable():
     page = render([entry()], [week("2026-W50", [card()], [candidate()])])
-    assert re.search(r'<nav[^>]*id="filters"[^>]*\bhidden\b', page) and re.search(r'<dialog id="help"[^>]*\bopen\b', page)
-    assert not re.search(r'class="item[^"]*"[^>]*\bhidden\b', page)
+    assert re.search(r'<div[^>]*id="filters"[^>]*\bhidden\b', page)
+    assert not re.search(r'class="(row )?item[^"]*"[^>]*\bhidden\b', page)
+    library = element(page, "library")
+    assert " hidden" not in library.split(">")[0]
+    assert set(details(page)) <= set(re.findall(r'<article class="detail[^"]*" id="([^"]+)"', library))
+    assert 'id="criteria"' in page and "<dialog id=\"help\"" not in page
 
 
-def test_help_dialog_comes_from_rubric():
+def criteria_html(page=None):
+    return section(page or render(), "criteria")
+
+
+def test_criteria_section_comes_from_rubric():
     page = render([entry()])
-    help_html = between(page, '<dialog id="help"', "</dialog>")
+    help_html = criteria_html(page)
     for verdict, (meaning, action) in VERDICT_INFO.items():
         assert f"badge v-{verdict}" in help_html and esc(meaning) in help_html and esc(action) in help_html
     for c in CRITERIA:
@@ -715,19 +860,17 @@ def test_help_dialog_comes_from_rubric():
         assert esc(sentence) in help_html
     for word in ["관련도", "설치 필요", "공통", "AI 판정", "사람 판정", "확인한 지 오래됨"]:
         assert word in help_html
-    assert re.search(r'<button type="button" id="open-help">.*판정 기준 보기</button>', page)
-    assert '<button type="button" id="close-help">닫기</button>' in help_html
-    assert 'aria-label="' in help_html.split(">", 1)[0]
+    assert re.search(r'<a class="help-link" href="#criteria">.*판정 기준 보기</a>', page)
 
 
-def test_help_dialog_lists_verdicts_in_order():
-    help_html = between(render(), '<ul class="legend">', "</ul>")
+def test_criteria_lists_verdicts_in_order():
+    help_html = between(criteria_html(), '<ul class="legend">', "</ul>")
     positions = [help_html.index(f'<span class="badge v-{v}">{v}</span>') for v in VERDICT_INFO]
     assert positions == sorted(positions)
 
 
-def test_help_dialog_numbers_questions_and_shows_conditions():
-    help_html = between(render(), '<dialog id="help"', "</dialog>")
+def test_criteria_numbers_questions_and_shows_conditions():
+    help_html = criteria_html()
     for number, c in enumerate(CRITERIA, start=1):
         assert f"{number}. {esc(c['question'])}" in help_html
     for number, verdict, sentence in RULES:
@@ -749,9 +892,9 @@ def test_why_shows_condition_numbers_and_bold_non_yes():
 
 
 def test_card_detail_shows_rule_and_one_liner_line():
-    shown = first_item(render([], [week(cards=[card()])]), "card")
+    shown = first_card(render([], [week(cards=[card()])]))
     assert RULE_CONDITIONS[9] in shown and "규칙 9" in shown
-    assert '<span class="one-liner">한 줄</span>' in shown
+    assert '<p class="one-liner">한 줄</p>' in shown
 
 
 @pytest.fixture
@@ -793,14 +936,14 @@ def test_build_site_on_real_repo():
     page, verdicts, issues = build_site(Context(root=ROOT, now=NOW, fetch=None))
     check_structure(page)
     assert verdicts > 0 and issues >= 1
+    assert len(rows(section(page, "overview"))) <= 5
 
 
-def test_hero_steps_link_to_their_sections():
+def test_overview_steps_link_to_their_sections():
     page = render([entry()], [week("2026-W50", [card()])])
     steps = between(page, '<ol class="steps">', "</ol>")
-    assert '<a href="#cards">소개 카드를 읽는다</a>' in steps and '<a href="#radar">써도 되는지 판정을 본다</a>' in steps
+    assert '<a href="#week">소개 카드를 읽는다</a>' in steps and '<a href="#radar">써도 되는지 판정을 본다</a>' in steps
     assert re.search(r"<[a-z]+[^>]*\bdata-step\b[^>]*>내 직군을 고른다<", steps) and "<a" not in steps.split("</li>")[0]
-    assert 'id="cards"' in page and 'id="radar"' in page
     style = collect(page).code["style"]
     assert re.search(r"\.steps a[^{]*\{[^}]*color: #ffffff", style) and contrast("#ffffff", tokens(style, False)["hero-c"]) >= 4.5
 
@@ -840,21 +983,23 @@ def test_try_button_only_on_tryable_verdicts_with_a_trial():
     cards = [trial_card("채택", verdict="채택"), trial_card("시범"), study,
              trial_card("참고", verdict="참고"), trial_card("보류", verdict="보류"), card("없음", file="n.md", verdict="채택")]
     page = render([], [week("2026-W50", cards)])
-    cards_html = between(page, '<section id="cards"', 'id="months"')
-    ids = [a["data-trial"] for a, _ in try_buttons(cards_html)]
+    shown = card_details(page)
+    ids = [a["data-trial"] for a, _ in try_buttons("".join(shown.values()))]
     assert ids == ["c-2026-W50-채택", "c-2026-W50-시범", "c-2026-W50-연구"]
-    assert all("바로 써 보기" in o and "control" in a["class"].split() for a, o in try_buttons(cards_html))
-    assert len(folded(cards_html)) == 3
-    shown = {a["id"]: o for a, o in items(cards_html, "card")}
+    assert all(a["data-trial"] in shown[a["data-trial"]] for a, _ in try_buttons("".join(shown.values())))
+    assert all("바로 써 보기" in o and "control" in a["class"].split() for a, o in try_buttons(page))
+    assert len(folded(page)) == 3
     assert all("data-trial" not in shown[f"c-2026-W50-{name}"] for name in ("참고", "보류", "n"))
     assert all("details class=\"trial\"" not in shown[f"c-2026-W50-{name}"] for name in ("참고", "보류", "n"))
+    marked = {a["href"] for a, o in rows(section(page, "week")) if 'class="row-try"' in o}
+    assert marked == {"#item/c-2026-W50-채택", "#item/c-2026-W50-시범", "#item/c-2026-W50-연구"}
 
 
 def test_person_verdict_decides_whether_the_card_has_a_try_button():
     page = render([human("도구", "보류")], [week("2026-W50", [trial_card("도구")])])
-    assert not try_buttons(between(page, '<section id="cards"', 'id="months"'))
+    assert not try_buttons(page)
     page = render([human("도구", "채택")], [week("2026-W50", [trial_card("도구", verdict="참고")])])
-    assert len(try_buttons(between(page, '<section id="cards"', 'id="months"'))) == 1
+    assert len(try_buttons(first_card(page))) == 1
 
 
 def test_folded_trial_has_three_steps_and_reads_without_script():
@@ -909,10 +1054,12 @@ def test_try_popup_is_one_dialog_filled_by_the_script():
 def test_verdict_entry_gets_the_try_button_of_the_card_with_the_same_name():
     cards = [trial_card("Tool", file="tool.md")]
     page = render([entry("tool", "시범"), entry("다른", "시범")], [week("2026-W50", cards)])
-    radar = between(page, '<section id="radar"', 'id="request"')
-    (button,) = try_buttons(radar)
+    (button,) = try_buttons(item_html(page, "tool"))
     assert button[0]["data-trial"] == "c-2026-W50-tool" and "바로 써 보기" in button[1]
-    assert "data-trial" in item_html(page, "tool") and "data-trial" not in item_html(page, "다른")
+    assert 'href="#item/c-2026-W50-tool"' in item_html(page, "tool")      # and a way to its card
+    assert "data-trial" not in item_html(page, "다른")
+    marked = [row_name(o) for a, o in rows(section(page, "radar")) if 'class="row-try"' in o]
+    assert marked == ["tool"]
     plain = render([entry("tool", "참고")], [week("2026-W50", [trial_card("Tool", verdict="참고")])])
     assert not try_buttons(plain)
 
@@ -920,20 +1067,20 @@ def test_verdict_entry_gets_the_try_button_of_the_card_with_the_same_name():
 def test_card_text_is_split_into_labelled_blocks():
     body = "## 무엇인가\n\n설명\n\n## 써 보려면\n\n- 하나\n- 둘"
     page = render([], [week("2026-W50", [card("가", body=body)])])
-    shown = first_item(page, "card")
+    shown = first_card(page)
     blocks = re.findall(r'<section class="block">(.*?)</section>', shown, re.S)
     assert len(blocks) == 2 and blocks[0].startswith("<h4>무엇인가</h4>") and "<li>둘</li>" in blocks[1]
     assert "max-width: 68ch" in collect(page).code["style"]
 
 
-def test_month_row_has_the_try_button_of_its_own_card():
+def test_month_row_marks_the_try_of_its_own_card():
     page = render([], [week("2026-W50", [trial_card("도구"), card("없는 것", file="n.md")])])
-    months = between(page, '<section id="months"', "</section>")
-    assert [a["data-trial"] for a, _ in try_buttons(months)] == ["c-2026-W50-도구"]
+    months = section(page, "months")
+    assert [a["href"] for a, o in rows(months) if 'class="row-try"' in o] == ["#item/c-2026-W50-도구"]
 
 
 def test_criteria_is_titled_blocks_each_a_list():
-    help_html = between(render(), '<dialog id="help"', "</dialog>")
+    help_html = criteria_html()
     titles = ["판정이란", "여섯 질문", "규칙 순서", "판정별 뜻"]
     positions = [help_html.index(f"<h3>{t}</h3>") for t in titles]
     assert positions == sorted(positions)
@@ -953,6 +1100,6 @@ def test_trial_commands_are_a_copyable_code_block():
 
 def test_card_text_links_open_in_a_new_tab():
     body = "## 출처\n\n공식 문서는 https://x.example/doc 이다. `x --help`도 본다."
-    shown = first_item(render([], [week(cards=[card("가", body=body)])]), "card")
+    shown = first_card(render([], [week(cards=[card("가", body=body)])]))
     assert '<a href="https://x.example/doc" target="_blank" rel="noopener noreferrer">' in shown
     assert "<code>x --help</code>" in shown
