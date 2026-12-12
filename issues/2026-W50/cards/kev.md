@@ -1,0 +1,62 @@
+---
+title: Kev
+url: https://github.com/jaredpalmer/kev
+one_liner: 문서를 읽고 예/아니오, 선택, 점수 질문에 확률로 답하는 소형 판정 모델 모음(내 PC에서 서버로 돌린다)
+tags: [SW]
+install: 필요
+time: 1시간
+criteria:
+  usable: 예
+  fit: 예
+  data: 예
+  source: 예
+  clean: 예
+  proof: 모름
+reason: 내 PC에서 돌리는 Apache-2.0 소형 모델이다. 최근까지 갱신되고 보고된 보안 문제는 찾지 못했다. 판정 정확도는 만든 쪽의 수치이므로 우리 자료로 재 봐야 한다.
+scan: 미검사
+checked: 2026-12-12
+trial:
+  needs: [Python 3.12 또는 3.13, uv, git, NVIDIA GPU 또는 Apple Silicon 권장]
+  setup:
+    - git clone https://github.com/jaredpalmer/kev
+    - uv sync --directory kev --extra serve
+  check: uv run --directory kev --extra serve python -m kev.serve --help
+  prompt: |
+    Kev-4B 서버를 uv run --directory kev --extra serve python -m kev.serve --run jaredpalmer/kev-4b --port 8009로 띄워 줘(처음에는 모델을 내려받아 오래 걸린다). 그다음 내가 지어낸 설비 알람 문구 열 개를 만들고, 각각에 대해 "지금 사람이 확인해야 하는가"를 예/아니오 확률로 묻는 짧은 스크립트를 README의 /v1/systemone 형식으로 써서 돌려 줘. 끝나면 서버를 꺼 줘.
+  verified: 2026-12-12
+  verified_on: Windows 11, Python 3.13, uv (설치와 서버 도움말까지 확인. 모델을 내려받아 서버를 띄우지는 않음)
+  verified_result: "usage: serve.py [-h] [--run RUN] [--fallback FALLBACK] [--host HOST]"
+---
+
+## 무엇인가
+
+Qwen 기반의 소형 판정 모델(0.8B, 4B, 9B, 27B) 모음이다. 긴 글(최대 6만 5천 토큰)을 읽고 예/아니오, 선택지, 점수 질문에 보정된 확률로 답한다. 서버는 127.0.0.1에서 받고 TypeSafe의 System One API와 같은 형식이라, 호스팅 서비스 Jev를 부르던 코드를 그대로 돌릴 수 있다고 한다. 라이선스는 Apache-2.0이다.
+
+## 우리 일의 어디에
+
+설비 직군의 알람 문구나 점검 기록을 "즉시 조치 필요 여부"로 분류하는 일, 스태프의 계약서나 구매 문서에서 특정 조항이 있는지 거르는 일에 댈 수 있다. 에이전트가 쓰는 도구가 아니라 코드에서 부르는 분류기이므로 SW 직군이 서버를 띄워 연결해야 한다.
+
+## 써 보려면
+
+설치 없이 쓰는 방법은 Hugging Face의 데모 페이지뿐이고, 이 경우 입력이 외부로 가므로 가상의 글만 넣는다. 내 PC에서 쓰려면 저장소를 받아 `uv sync --extra serve`로 설치하고 `kev.serve`로 서버를 띄운다. 첫 실행에서 Hugging Face로부터 모델을 내려받는다. PyPI의 kev는 다른 패키지이니 pip로 설치하지 않는다.
+
+## 판정과 근거
+
+- 지금 쓸 수 있는 물건인가: 예. Kev 1.0(2026-10-02 KST)이 나왔고 저장소는 2026-12-10까지 갱신됐다. https://github.com/jaredpalmer/kev/releases/tag/kev-1.0
+- 우리 업무에 쓸 곳이 있는가: 예. 설비 알람 분류와 문서 조항 확인에 댈 수 있다. (CONTEXT.md)
+- 사내 자료를 밖으로 보내지 않고 쓸 수 있는가: 예. 모델을 받은 뒤에는 내 PC의 서버에서 추론한다. 서버는 기본으로 로컬만 받는다. https://github.com/jaredpalmer/kev#run-it-locally
+- 출처와 이용 조건이 확인되는가: 예. 저장소는 Apache-2.0이고 기반 모델 Qwen3.5와 Qwen3.8도 Apache-2.0으로 표기돼 있다. 27B는 Qwen의 후속 학습본을 쓰며 학습 자료를 모른다고 적는다. https://github.com/jaredpalmer/kev
+- 알려진 결격 사유가 없는가: 예. 최근 1년 안에 갱신됐고 보관 처리되지 않았으며 보안 권고는 0건이다. 스킬이 따로 있으나 이 카드의 대상은 모델과 서버다.
+- 우리 조직에서 써 보고 효과를 확인했는가: 모름. 아직 써 보지 않았다.
+
+## 주의
+
+- 정확도 수치(새 출처 4B 0.817/0.838 등)는 만든 쪽이 잰 것이다. 우리 알람 문구나 한국어 문서에서의 정확도는 확인 필요.
+- GPU가 필요하다. 4B는 L40S급을 권하고 0.8B는 4GB 급 GPU로 돈다고 한다. CPU만으로는 느릴 수 있어 확인 필요.
+- 서버는 기본으로 인증이 없다. `--host 0.0.0.0`으로 열면 KEV_API_KEY를 설정한다. 문서의 Modal 배포는 외부 서비스이므로 쓰지 않는다.
+- 6만 5천 토큰까지 받지만 0.8B, 4B, 9B가 정확한 길이는 8,192 토큰까지다.
+
+## 출처
+
+- [Kev 저장소와 README](https://github.com/jaredpalmer/kev) (2026-12-12)
+- [Kev 1.0 릴리스](https://github.com/jaredpalmer/kev/releases/tag/kev-1.0) (2026-12-12)

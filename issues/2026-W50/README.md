@@ -6,9 +6,18 @@
 
 | 카드 | 한 줄 | 직군 | 판정 |
 | --- | --- | --- | --- |
+| [AI-DLC](cards/ai-dlc.md) | 단계와 승인 게이트가 있는 AI 개발 방법론 | SW | 연구 |
+| [aidlc.sh](cards/aidlc-sh.md) | AI 개발 워크플로를 비교하고 추천하는 사이트 | SW | 참고 |
+| [claudeskills.info](cards/claudeskills-info.md) | 공개 스킬의 랭킹 디렉터리 | 공통 | 참고 |
 | [GitHub Copilot 앱의 Office 파일 작업](cards/copilot-app-office-files.md) | Copilot 앱 안에서 Word, Excel, PowerPoint 파일을 만들고 고치는 공개 프리뷰 기능 | 공통 | 보류 |
 | [Datasette에서 로컬 LLM 돌리기 (Qwen)](cards/datasette-local-llm.md) | SQLite 데이터를 Datasette 안에서 로컬 모델에 묻고 분석 화면까지 만드는 방법 | SW, 설비, 공정 | 연구 |
+| [Graphify](cards/graphify.md) | 코드와 문서, PDF를 질문할 수 있는 지식 그래프로 바꾸는 코딩 에이전트용 스킬 | 설비, SW | 연구 |
+| [jev-router](cards/jev-router.md) | 턴마다 프롬프트를 외부 서비스로 보내 저가 모델이나 고성능 모델을 고르는 Claude Code, Codex 라우터 | SW | 보류 |
+| [Kev](cards/kev.md) | 문서를 읽고 예/아니오, 선택, 점수 질문에 확률로 답하는 소형 판정 모델 모음(내 PC에서 서버로 돌린다) | SW | 시범 |
+| [Langfuse](cards/langfuse.md) | LLM 호출을 추적하고 평가하는 계측 도구. 자체 호스팅을 할 수 있다 | SW, 공통 | 시범 |
+| [mattpocock/skills](cards/mattpocock-skills.md) | 작고 조합할 수 있는 엔지니어링 스킬 모음 | SW | 연구 |
 | [STAFF AI MES](cards/staff-ai-mes.md) | 말로 묻고 시키는 소규모 공장용 MES를 가입 없이 써 보는 웹 시연 | 공정, SW | 연구 |
+| [Strata](cards/strata.md) | 계정 없이 내 PC의 그래픽 카드로 큰 언어 모델을 돌리고 코딩 에이전트에 연결하는 로컬 추론 앱 | SW, 공통 | 시범 |
 
 ## 후보
 

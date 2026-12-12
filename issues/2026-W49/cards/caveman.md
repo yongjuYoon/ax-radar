@@ -1,0 +1,63 @@
+---
+title: caveman
+url: https://github.com/juliusbrussee/caveman
+one_liner: 에이전트의 답변을 짧게 하고 도구 출력을 줄여 토큰을 아끼는 스킬과 로컬 프록시
+tags: [SW, 공통]
+install: 필요
+time: 10분
+criteria:
+  usable: 예
+  fit: 예
+  data: 예
+  source: 예
+  clean: 모름
+  proof: 모름
+reason: 스킬만 쓰면 내용이 밖으로 나가지 않는다. 전체 설치(CLI)는 사용 통계가 기본으로 켜져 있어 꺼야 한다. 절감 수치는 만든 쪽의 보고이고 보안 검사는 아직 하지 않았다.
+scan: 미검사
+checked: 2026-12-12
+trial:
+  needs: [git]
+  setup:
+    - git clone https://github.com/JuliusBrussee/caveman
+  check: git -C caveman ls-files skills/caveman/SKILL.md
+  prompt: |
+    받은 caveman 저장소의 skills/caveman 폴더에 있는 스킬만 지금 쓰는 에이전트에 등록해 줘(프록시와 CLI는 설치하지 마). 등록한 뒤 /caveman으로 켜고, 이 저장소의 테스트 실패 로그를 읽고 원인을 세 줄로 설명해 줘. 같은 질문을 스킬 없이 했을 때와 답변 길이를 비교해 줘.
+  verified: 2026-12-12
+  verified_on: Windows 11, git (저장소를 받아 스킬 파일 존재만 확인. 에이전트 등록과 실행은 하지 않음)
+  verified_result: skills/caveman/SKILL.md
+---
+
+## 무엇인가
+
+에이전트가 군더더기 없이 짧게 답하게 하는 스킬이다. 5.0부터는 도구 출력(로그, diff, JSON)을 모델이 읽기 전에 줄이는 로컬 프록시와 모델 자동 선택(Auto) 같은 부분이 더해졌다. 이 카드는 그중 스킬 부분을 중심으로 본다. 라이선스는 Apache-2.0이다(3.0.0 이후).
+
+## 우리 일의 어디에
+
+SW 직군이 긴 로그와 테스트 출력을 다루는 에이전트 세션의 토큰을 줄이는 데 쓴다. 공통 업무에서는 에이전트의 장황한 답을 줄여 읽는 시간을 아끼는 정도다. 한국어 답변에서 효과가 어떤지는 확인하지 못했다.
+
+## 써 보려면
+
+설치 없이는 쓸 수 없다. 스킬만 받으려면 저장소를 받아 skills/caveman 폴더를 에이전트의 스킬 위치에 등록하거나, 공식 명령 `npx skills add JuliusBrussee/caveman -g`를 쓴다. 전체 설치(`npx @caveman-ai/cli@latest`)는 Node.js 22.13 이상이 필요하고 프록시까지 들이므로, 처음에는 스킬만 쓴다.
+
+## 판정과 근거
+
+- 지금 쓸 수 있는 물건인가: 예. v5.1.0(2026-11-30 KST)이 나와 있다. https://github.com/JuliusBrussee/caveman/releases/tag/v5.1.0
+- 우리 업무에 쓸 곳이 있는가: 예. SW 직군의 로그와 테스트 출력 요약, 공통의 답변 줄이기에 댈 수 있다. (CONTEXT.md)
+- 사내 자료를 밖으로 보내지 않고 쓸 수 있는가: 예. 스킬과 기본 출력 훅은 Caveman 서비스를 부르지 않는다고 적는다. 전체 설치의 CLI는 명령 사용, 토큰 수, 설치 ID, OS, IP를 기본으로 보내므로 끈다. Auto는 로그인한 뒤에만 최근 요청을 보낸다. https://github.com/JuliusBrussee/caveman/blob/main/SECURITY.md
+- 출처와 이용 조건이 확인되는가: 예. 3.0.0 이후 저장소 전체가 Apache-2.0이다. 호스팅 서비스 Caveman Cloud는 별도 상용이다. https://github.com/JuliusBrussee/caveman/blob/main/LICENSING.md
+- 알려진 결격 사유가 없는가: 모름. 최근 갱신되고 보안 권고는 0건이다. 그러나 스킬인데 보안 검사를 아직 하지 않았다.
+- 우리 조직에서 써 보고 효과를 확인했는가: 모름. 아직 써 보지 않았다.
+
+## 주의
+
+- 통계는 `caveman telemetry off` 또는 `DO_NOT_TRACK=1`로 끈다. 사내 구역에서는 스킬만 쓴다.
+- "42.9% 저렴", "397에서 76 토큰" 같은 수치는 만든 쪽이 자기 과제 32건과 한 건의 예로 잰 것이고 우리가 재지 않았다. `/caveman`은 "간결하게 답해"라고 시키는 것보다 중앙값으로 3%만 더 줄인다고 같은 README가 적는다(3.1.0 규칙 기준, 다시 재지 않았다고 한다).
+- 프록시는 요청 내용을 줄여 보내므로 모델이 읽는 내용이 달라질 수 있다. 원본은 로컬에 저장된다고 한다.
+- 새로 낸 Caveman Code 앱과 Caveman Cloud는 이 카드의 대상이 아니다.
+
+## 출처
+
+- [caveman 저장소와 README](https://github.com/juliusbrussee/caveman) (2026-12-12)
+- [v5.1.0 릴리스](https://github.com/JuliusBrussee/caveman/releases/tag/v5.1.0) (2026-12-12)
+- [SECURITY.md](https://github.com/JuliusBrussee/caveman/blob/main/SECURITY.md) (2026-12-12)
+- [LICENSING.md](https://github.com/JuliusBrussee/caveman/blob/main/LICENSING.md) (2026-12-12)

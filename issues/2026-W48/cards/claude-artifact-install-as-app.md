@@ -1,0 +1,48 @@
+---
+title: Claude 아티팩트를 앱으로 설치
+url: https://claude.com/changelog/install-claude-artifacts-as-apps
+one_liner: Claude가 만든 작은 도구 화면(아티팩트)을 Mac, Windows 바탕화면 앱으로 설치하는 베타 기능
+tags: [스태프, 마케팅, 공통]
+install: 불필요
+time: 10분
+criteria:
+  usable: 예
+  fit: 예
+  data: 아니오
+  source: 예
+  clean: 모름
+  proof: 모름
+reason: 코딩 없이 업무용 화면을 만들 수 있으나 앱이 Claude로 요청을 보내고 보관 제로 정책이 적용되지 않는다
+scan: 미검사
+checked: 2026-12-12
+---
+
+## 무엇인가
+
+Claude와 대화하며 만든 아티팩트(작은 웹 화면 형태의 도구)를 공유 메뉴의 "Install as app"으로 설치하면, 자기 아이콘과 창을 가진 데스크톱 앱이 된다. 앱은 내 Claude 계정으로 Claude와 커넥터를 쓰고, 원래 아티팩트를 고치면 자동으로 갱신된다. 2026-11-24에 베타로 나왔고 Claude Desktop(Mac, Windows)에서 쓴다.
+
+## 우리 일의 어디에
+
+스태프와 마케팅이 매일 여는 점검 화면에 쓸 수 있다. 예를 들어 구매 담당이 오늘 발주할 건을 모아 보는 표나, 회의 준비 페이지를 앱으로 둔다. 공식 글의 예도 회의 준비, 당일 출하 추적이다.
+
+## 써 보려면
+
+코딩 없이 쓸 수 있다. Claude Desktop을 업데이트하고, 자주 쓰는 아티팩트를 열어 공유 메뉴에서 "Install as app"을 고른다. Team은 기본으로 켜져 있지만(조직에 따라 꺼진 채 시작할 수 있다) Enterprise는 소유자가 켜야 한다. 앱 권한은 기본, 앱 권한, 전체 컴퓨터 접근 세 단계로 앱마다 고른다.
+
+## 판정과 근거
+
+- 지금 쓸 수 있는 물건인가: 예. 모든 요금제의 Claude Desktop에서 베타로 쓴다. (https://claude.com/changelog/install-claude-artifacts-as-apps)
+- 우리 업무에 쓸 곳이 있는가: 예. 스태프와 마케팅의 반복 점검 화면에 댈 수 있다. (https://claude.com/resources/articles/install-as-app)
+- 사내 자료를 밖으로 보내지 않고 쓸 수 있는가: 아니오. 앱이 Claude에 요청을 보내고 커넥터 자료를 쓰며, changelog는 설치한 앱이 보관 제로 정책 대상이 아니라고 적는다. (changelog)
+- 출처와 이용 조건이 확인되는가: 예. 만든 곳은 Anthropic이고 도움말 문서가 있다. (https://support.claude.com/en/articles/18516354)
+- 알려진 결격 사유가 없는가: 모름. 공식 글은 Anthropic이 설치 전에 앱을 검토하지 않는다고 적고, 다른 사이트 내용이 묻지 않고 바뀔 수 있다고 한다. 보안 검사 대상이 아니다.
+- 우리 조직에서 써 보고 효과를 확인했는가: 모름. 아직 써 보지 않았다.
+
+## 주의
+
+전체 컴퓨터 접근은 파일을 묻지 않고 바꾸거나 지울 수 있으므로 믿는 앱에만 준다. 권한은 앱을 고칠 때마다 다시 묻는다. HIPAA 대응 조직과 하이브리드 배포는 쓸 수 없고 Docs, Slides, Sheets는 설치할 수 없다. 앱을 열려면 온라인 로그인이 필요하고 사용량이 요금제 한도에 들어간다.
+
+## 출처
+
+- [Claude changelog](https://claude.com/changelog/install-claude-artifacts-as-apps) (2026-12-12)
+- [Claude 블로그: Install as app](https://claude.com/resources/articles/install-as-app) (2026-12-12)

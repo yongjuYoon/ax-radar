@@ -1,0 +1,61 @@
+---
+title: Graphify
+url: https://github.com/Graphify-Labs/graphify
+one_liner: 코드와 문서, PDF를 질문할 수 있는 지식 그래프로 바꾸는 코딩 에이전트용 스킬
+tags: [설비, SW]
+install: 필요
+time: 15분
+criteria:
+  usable: 예
+  fit: 예
+  data: 예
+  source: 예
+  clean: 모름
+  proof: 모름
+reason: 코드는 내 PC에서 분석한다. 문서와 PDF는 쓰는 모델을 거치므로 사내 문서에는 사내 모델로만 쓴다. 과거 보안 권고 2건은 고쳐졌으나 이 스킬의 보안 검사는 아직 하지 않았다.
+scan: 미검사
+checked: 2026-12-12
+trial:
+  needs: [Python 3.11.5 이상 3.14 이하, uv]
+  setup:
+    - uv tool install graphifyy
+  check: graphify --version
+  prompt: |
+    Graphify를 지금 쓰는 에이전트에 등록한 뒤(graphify install), 이 저장소를 코드만 그래프로 만들어 줘. 문서, PDF, 이미지는 모델로 보내지 않도록 --code-only를 쓰고, GRAPHIFY_BACKEND=none으로 모델 호출을 꺼 줘. 만들어진 GRAPH_REPORT.md를 읽고 가장 많이 연결된 모듈 다섯 개와 서로의 의존 관계를 쉬운 말로 설명해 줘.
+  verified: 2026-12-12
+  verified_on: Windows 11, Python 3.13 (폴더 안 venv의 pip로 같은 패키지 확인)
+  verified_result: graphify 0.9.129
+---
+
+## 무엇인가
+
+코드, SQL 스키마, 설정, 문서, PDF를 읽어 노드와 연결로 이루어진 그래프로 만들고, 파일을 다시 읽지 않고 그래프에 질문하게 하는 스킬이다. 코드는 tree-sitter로 분석해 모델을 쓰지 않고 로컬에서 끝난다. 각 연결에는 소스에 직접 있는 것(EXTRACTED)인지 추정한 것(INFERRED)인지 표시가 붙는다. 라이선스는 Apache-2.0이다.
+
+## 우리 일의 어디에
+
+SW 직군이 낯선 제조 소프트웨어 저장소의 구조를 파악하는 일에 쓴다. 설비 직군은 설비 제어 코드와 설정, 매뉴얼 PDF를 한 그래프로 묶어 알람 처리 흐름을 따라가는 데 쓸 수 있다. 다만 문서와 PDF는 모델을 거친다.
+
+## 써 보려면
+
+설치 없이는 쓸 수 없다. `uv tool install graphifyy`로 설치하고 `graphify install`로 Claude Code에 연결한 뒤, 에이전트에서 `/graphify .`를 입력한다. Codex는 `$graphify`다. 결과는 graph.html, GRAPH_REPORT.md, graph.json 세 파일이다.
+
+## 판정과 근거
+
+- 지금 쓸 수 있는 물건인가: 예. v0.9.129(2026-12-09 KST)가 PyPI와 GitHub에 나와 있다. https://github.com/Graphify-Labs/graphify/releases/tag/v0.9.129
+- 우리 업무에 쓸 곳이 있는가: 예. SW 직군의 코드 구조 파악, 설비 직군의 제어 코드와 매뉴얼 연결에 댈 수 있다. (CONTEXT.md)
+- 사내 자료를 밖으로 보내지 않고 쓸 수 있는가: 예. 코드와 로컬 음성 변환은 내 PC에서 끝난다. 문서, PDF, 이미지는 쓰는 모델로 가므로 사내 모델로만 쓰거나 코드만 처리한다. 사용 통계는 없다고 적는다. https://github.com/Graphify-Labs/graphify#privacy
+- 출처와 이용 조건이 확인되는가: 예. Graphify Labs가 만들고 Apache-2.0이다. https://github.com/Graphify-Labs/graphify
+- 알려진 결격 사유가 없는가: 모름. 갱신은 활발하고 보관 처리되지 않았다. 고위험 권고 2건(2026-09-27, 2026-11-23 공개)은 각각 0.9.70, 0.9.115에서 고쳐졌다. 그러나 스킬인데 보안 검사를 아직 하지 않았다. https://github.com/Graphify-Labs/graphify/security/advisories
+- 우리 조직에서 써 보고 효과를 확인했는가: 모름. 아직 써 보지 않았다.
+
+## 주의
+
+- 권고 두 건은 신뢰하지 않는 저장소를 색인할 때 파일을 읽거나 SMB 인증을 유도하는 문제였다. 외부에서 받은 저장소는 최신 버전으로만 색인한다.
+- 모델 서비스를 설정하지 않아도 되지만, 키가 환경에 있으면 자동으로 그 서비스를 고른다. 사내 구역에서는 GRAPHIFY_BACKEND를 명시한다.
+- README 상단에 호스팅 제품(app.graphify.com) 안내가 있다. 이 카드는 로컬 도구만 다룬다.
+
+## 출처
+
+- [Graphify 저장소와 README](https://github.com/Graphify-Labs/graphify) (2026-12-12)
+- [v0.9.129 릴리스](https://github.com/Graphify-Labs/graphify/releases/tag/v0.9.129) (2026-12-12)
+- [보안 권고 목록](https://github.com/Graphify-Labs/graphify/security/advisories) (2026-12-12)
