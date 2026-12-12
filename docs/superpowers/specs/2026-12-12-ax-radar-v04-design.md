@@ -81,7 +81,8 @@ trial:
 
 - `setup`은 비지 않은 글 목록, `check`와 `prompt`는 비지 않은 글, `needs`는 글 목록이다. 모르는 키는 오류다.
 - `verified`, `verified_on`, `verified_result`는 셋 다 있거나 셋 다 없다. `verified`는 날짜다.
-- `setup`과 `check`의 한 줄에 `| sh`, `| bash`, `| iex`, `Invoke-Expression`, `iwr`, `irm`과 `|`의 조합처럼 받은 것을 바로 실행하는 꼴이 있으면 오류다(정규식으로 막는다: `\|\s*(sh|bash|zsh|iex|pwsh|powershell)\b`, `Invoke-Expression`, `\biex\b`).
+- `setup`과 `check`의 한 줄에 받은 것을 바로 실행하는 꼴이 있으면 오류다. 막는 꼴: `\|\s*(sudo\s+)?(\S*/)?(env\s+)?(sh|bash|zsh|iex|pwsh|powershell|python\d*|node|perl|xargs)\b`, `Invoke-Expression`, `\biex\b`, 그리고 내려받는 도구(`curl`, `wget`, `iwr`, `irm`, `Invoke-WebRequest`, `Invoke-RestMethod`, `Start-BitsTransfer`)가 `|`, `$(`, `<(`, `` ` ``, `;`, `&&`, `||`와 한 줄에 함께 있는 것. 내려받기만 하는 줄(`curl -o 파일 주소`)은 된다.
+- `setup`의 각 줄과 `check`는 한 줄이어야 하고 ```` ``` ````를 담을 수 없다(지시 글의 코드 블록을 깨지 않게).
 - `trial`이 있는데 `usable`이 `예`가 아니거나 `data`가 `아니오`이면 오류다.
 
 ## 바로 써 보기 (요구 5, 8)
@@ -98,7 +99,7 @@ trial:
      4. 확인: `check`를 실행한다.
      5. 결격 점검: 라이선스 파일과 종류, 마지막 갱신 날짜, 공개된 보안 권고, 밖으로 자료를 보내는 기본 설정(사용 통계, 원격 호출)이 있는지. 찾은 것과 못 찾은 것을 적는다.
      6. 등록: 스킬이나 MCP 서버면 지금 쓰는 에이전트의 방식대로 등록한다. 방식을 모르면 등록하지 않고 알린다.
-     7. 보고: 단계마다 `통과`, `실패`, `확인 못함`을 표로 낸다. 모두 통과면 "설치 완료, 점검 완료"와 아래 예시 요청을 보여 준다.
+     7. 보고: 단계마다 `통과`, `실패`, `확인 못함`을 표로 낸다. 모두 통과면 "설치 완료, 점검 완료"와 아래 예시 요청을 보여 준다. 예시 요청은 코드 블록에 담고 "실행하지 말고 보여 주기만 한다"고 적는다.
   3. **써 보기 예시**: `prompt`를 코드 블록으로, 복사 단추와 함께.
 - 복사는 `navigator.clipboard.writeText`, 안 되면 블록 글을 선택해 둔다. 스크립트가 꺼져 있으면 단추는 `<details>`처럼 펼쳐 볼 수 있다(팝업은 `dialog`, 열기는 스크립트, 스크립트가 없으면 카드 안에 같은 내용이 접혀 있다).
 
