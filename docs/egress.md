@@ -11,7 +11,7 @@
 
 ## 복제 후 첫 명령
 
-복제한 폴더에서 `python3 tools/clone_setup.py`를 돌린다(Windows는 `python`). Claude Code 세션이 시작될 때 훅이 자동으로 돌리지만, 조직이나 사용자 설정에서 훅이 꺼져 있으면 돌지 않으므로 직접 돌린다. 이 스크립트는 구역(`git config --local axradar.zone`, 기본은 `internal`)을 읽고 `core.hooksPath`를 `.githooks`로 맞춘 뒤, 사내 구역이면 공개 호스트로 가는 원격의 푸시 주소를 막는다. 끝에 `ax-radar egress-check`를 돌려 그 출력을 그대로 보인다. 공개 구역에서 쓰려면 한 번 `python tools/clone_setup.py --zone public`을 돌린다. 출력의 줄은 이렇게 읽는다.
+복제한 폴더에서 `python3 tools/clone_setup.py`를 돌린다(Windows는 `python`). Claude Code 세션이 시작될 때 훅이 자동으로 돌리지만, 조직이나 사용자 설정에서 훅이 꺼져 있으면 돌지 않으므로 직접 돌린다. 이 스크립트는 구역(`git config --local axradar.zone`, 기본은 `internal`)을 읽고 `core.hooksPath`를 `.githooks`로 맞춘 뒤, 사내 구역이면 공개 호스트로 가는 원격의 푸시 주소를 막는다. 끝에 `ax-radar egress-check`를 돌려 그 출력을 그대로 보인다. 공개 구역에서 쓰려면 한 번 `python3 tools/clone_setup.py --zone public`(Windows는 `python tools/clone_setup.py --zone public`)을 돌린다. 출력의 줄은 이렇게 읽는다.
 
 - `푸시 막음: origin → github.com`: 그 원격의 푸시 주소를 `DISABLED` 하나로 바꿨고 다시 읽어 확인했다.
 - `푸시 막기 실패`: 바꾸려 했으나 다시 읽은 푸시 주소가 `DISABLED` 하나가 아니다. git 설정을 쓰지 못한 것이므로 `git remote set-url --push` 결과를 직접 본다.
@@ -64,7 +64,7 @@
    ```
    git clone <공개 저장소 주소>
    ```
-2. 공개 원격의 푸시 주소를 막는다. 복제한 폴더 안에서 돌린다. `python tools/clone_setup.py`가 같은 일을 하므로 그것을 돌려도 된다.
+2. 공개 원격의 푸시 주소를 막는다. 복제한 폴더 안에서 돌린다. `python3 tools/clone_setup.py`(Windows는 `python`)가 같은 일을 하므로 그것을 돌려도 된다.
    ```
    git remote set-url --push origin DISABLED
    ```
@@ -114,8 +114,8 @@
 
 - `--agent`에 조직이 승인한 에이전트 명령을 준다. 기본값 `claude -p`가 승인된 것인지 확인한다.
 - "웹을 열지 않는다"는 에이전트에게 주는 지시일 뿐 차단이 아니다. 지시는 구역이 사내이면 웹을 열지 말라고 하고, 구역 값은 `axradar.zone`(없으면 사내)에서 읽는다. 에이전트는 운영자의 설정과 환경으로 실행되므로 사내에서 쓸 수 있는 통제는 조직이 승인한 에이전트를 `--agent`로 고르는 것 하나뿐이다.
-- 화면이 확인하고 되돌리는 것은 정확히 이것이다. 작업 전후로 `issues/` 아래 모든 파일, `radar.yaml`, `RADAR.md`의 내용과 git 상태(`git status`, 파일 내용 해시, `HEAD`)를 비교한다. 카드 한 장 밖에서 무엇이든 바뀌었거나 에이전트가 커밋을 만들었거나 시간 제한(20분)을 넘기면 작업이 실패한다. 이때 `issues/`, `radar.yaml`, `RADAR.md`는 처음 내용으로 되돌리고(새 파일은 지운다) 에이전트와 그 자식 프로세스를 모두 끝낸다. 그 밖의 파일(`data/`, 코드, 설정, 훅 등)은 되돌리지 않는다. 작업 화면이 바뀐 파일 목록을 보이니 운영자가 git으로 확인하고 되돌린다. 커밋이 생겼으면 그것도 git으로 되돌린다.
-- 이 점검은 파일 변경을 알릴 뿐 에이전트의 접속을 막지 않고, 저장소 밖의 변경(전역 설정, 다른 폴더)은 알지 못한다.
+- 화면이 확인하고 되돌리는 것은 정확히 이것이다. 작업 전후로 `issues/` 아래 모든 파일, `radar.yaml`, `RADAR.md`의 내용과 git 상태(`git status`, 파일 내용 해시, `HEAD`)를 비교한다. 카드 한 장 밖에서 git status가 보여 주는 파일이 바뀌었거나 에이전트가 커밋을 만들었거나 시간 제한(20분)을 넘기면 작업이 실패한다. 이때 `issues/`, `radar.yaml`, `RADAR.md`는 처음 내용으로 되돌리고(새 파일은 지운다). 시간 제한을 넘기면 어느 운영체제에서나 에이전트와 그 자식 프로세스를 모두 끝낸다. 에이전트가 스스로 끝난 뒤에는 Linux와 macOS에서만 남은 프로세스를 정리한다. Windows에서는 에이전트가 끝난 뒤 남은 자식 프로세스가 계속 돌 수 있다. 그 밖의 파일(`data/`, 코드, 설정, 훅 등)은 되돌리지 않는다. 작업 화면이 바뀐 파일 목록을 보이니 운영자가 git으로 확인하고 되돌린다. 커밋이 생겼으면 그것도 git으로 되돌린다.
+- 이 점검은 파일 변경을 알릴 뿐 에이전트의 접속을 막지 않는다. 이 점검이 보지 못하는 것: `.git/` 안(훅, `.git/config`, 같은 커밋에 만든 새 브랜치와 태그), git이 무시하는 파일(`.venv/`, `site/`, `admin-runs/`, `.claude/settings.local.json`), 내용이 같은 채로 index만 바뀐 것, 저장소 밖(전역 설정, 다른 폴더). git이 없거나 저장소가 아니면 `issues/`, `radar.yaml`, `RADAR.md`만 본다.
 
 ## 구역별로 하는 일과 충돌
 

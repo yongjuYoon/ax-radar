@@ -76,7 +76,7 @@ def test_default_zone_seals_public_remote_and_sets_hooks(repo):
     assert git(repo, "config", "core.hooksPath") == ".githooks"
     assert git(repo, "remote", "get-url", "--push", "--all", "origin") == "DISABLED"
     assert git(repo, "remote", "get-url", "origin") == "https://github.com/a/b.git"
-    assert "푸시 막음: origin → github.com (공개 구역이면 python tools/clone_setup.py --zone public)" in out
+    assert "푸시 막음: origin → github.com (공개 구역이면 python3 tools/clone_setup.py --zone public, Windows는 python tools/clone_setup.py --zone public)" in out
     assert "개발 절차: docs/process/DEVELOPMENT.md" in out and "도구 기록: docs/tool-log/README.md" in out
 
 

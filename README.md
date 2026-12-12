@@ -17,7 +17,7 @@ flowchart LR
 
 ## 빠른 시작
 
-1. 복제한 폴더에서 `python3 tools/clone_setup.py`를 돌린다(Windows는 `python tools/clone_setup.py`). Claude Code 세션이 시작될 때 자동으로 돌지만 조직이나 사용자 설정에서 훅이 꺼져 있으면 돌지 않으므로 직접 돌린다. 푸시 전 훅을 켜고, 사내 구역이면 공개 원격의 푸시를 막고, 끝에 `ax-radar egress-check`를 돌린다. 패키지는 다음 단계에서 설치하므로 이 단계의 마지막 줄은 `점검을 돌리지 못함 …`이다. 2단계 뒤에 같은 명령을 다시 돌리거나 `ax-radar egress-check`를 돌리면 사라진다. 출력의 뜻은 `docs/egress.md`에 있다. 공개 구역(개인 PC)에서 쓰려면 `python tools/clone_setup.py --zone public`을 한 번 돌린다.
+1. 복제한 폴더에서 `python3 tools/clone_setup.py`를 돌린다(Windows는 `python tools/clone_setup.py`). Claude Code 세션이 시작될 때 자동으로 돌지만 조직이나 사용자 설정에서 훅이 꺼져 있으면 돌지 않으므로 직접 돌린다. 푸시 전 훅을 켜고, 사내 구역이면 공개 원격의 푸시를 막고, 끝에 `ax-radar egress-check`를 돌린다. 패키지는 다음 단계에서 설치하므로 이 단계의 마지막 줄은 `점검을 돌리지 못함 …`이다. 2단계 뒤에 같은 명령을 다시 돌리거나 `ax-radar egress-check`를 돌리면 사라진다. 출력의 뜻은 `docs/egress.md`에 있다. 공개 구역(개인 PC)에서 쓰려면 `python3 tools/clone_setup.py --zone public`(Windows는 `python tools/clone_setup.py --zone public`)을 한 번 돌린다.
 2. Python 3.11 이상을 준비하고 가상 환경에 설치한다.
    - Ubuntu: `python3 -m venv .venv`, `source .venv/bin/activate`, `.venv/bin/pip install -e ".[dev]"`. `venv`가 없다고 나오면 `sudo apt install python3-venv`를 먼저 돌린다.
    - Windows(PowerShell): `py -m venv .venv`, `.venv\Scripts\Activate.ps1`, `.venv\Scripts\pip install -e ".[dev]"`.
@@ -92,7 +92,7 @@ flowchart LR
 ax-radar admin
 ```
 
-그러면 `http://127.0.0.1:8001/?k=<열쇠>`가 출력된다. 열쇠는 시작할 때마다 새로 만든다. 열쇠가 없거나 틀린 요청은 403이다. `127.0.0.1`에만 열리고 주소를 바꾸는 옵션이 없다. 화면은 항목마다 다음 판정과 올리려면 할 일을 보인다. 연구 항목의 "자동 확인"은 `--agent`로 준 에이전트 명령(기본 `claude -p`)을 저장소 폴더에서 한 번 실행하고, `skills/radar-promote/SKILL.md`를 따르게 한다. 작업 전후로 `issues/`, `radar.yaml`, `RADAR.md`의 내용과 git 상태를 비교한다. 카드 밖의 어떤 파일이 바뀌었거나 에이전트가 커밋을 만들었거나 카드가 검증을 통과하지 못하면 작업이 실패하고, `issues/`, `radar.yaml`, `RADAR.md`는 처음대로 되돌린다. 그 밖의 파일은 되돌리지 않고 작업 화면에 목록으로 보이니 운영자가 git으로 되돌린다. 시범 항목에는 써 본 결과를 적는 단추가 있다. 사내 구역의 "웹을 열지 않는다"는 에이전트에게 주는 지시이지 차단이 아니다. 사내에서 쓸 수 있는 통제는 조직이 승인한 에이전트를 `--agent`로 고르는 것뿐이다(`docs/egress.md`).
+그러면 `http://127.0.0.1:8001/?k=<열쇠>`가 출력된다. 열쇠는 시작할 때마다 새로 만든다. 열쇠가 없거나 틀린 요청은 403이다. `127.0.0.1`에만 열리고 주소를 바꾸는 옵션이 없다. 화면은 항목마다 다음 판정과 올리려면 할 일을 보인다. 연구 항목의 "자동 확인"은 `--agent`로 준 에이전트 명령(기본 `claude -p`)을 저장소 폴더에서 한 번 실행하고, `skills/radar-promote/SKILL.md`를 따르게 한다. 작업 전후로 `issues/`, `radar.yaml`, `RADAR.md`의 내용과 git 상태를 비교한다. 카드 밖에서 git status가 보여 주는 파일이 바뀌었거나 에이전트가 커밋을 만들었거나 카드가 검증을 통과하지 못하면 작업이 실패하고, `issues/`, `radar.yaml`, `RADAR.md`는 처음대로 되돌린다. 그 밖의 파일은 되돌리지 않고 작업 화면에 목록으로 보이니 운영자가 git으로 되돌린다. 시간 제한을 넘기면 어느 운영체제에서나 에이전트와 그 자식 프로세스를 모두 끝낸다. 에이전트가 스스로 끝난 뒤에는 Linux와 macOS에서만 남은 프로세스를 정리한다. Windows에서는 에이전트가 끝난 뒤 남은 자식 프로세스가 계속 돌 수 있다. 이 점검이 보지 못하는 것: `.git/` 안(훅, `.git/config`, 같은 커밋에 만든 새 브랜치와 태그), git이 무시하는 파일(`.venv/`, `site/`, `admin-runs/`, `.claude/settings.local.json`), 내용이 같은 채로 index만 바뀐 것, 저장소 밖(전역 설정, 다른 폴더). git이 없거나 저장소가 아니면 `issues/`, `radar.yaml`, `RADAR.md`만 본다. 시범 항목에는 써 본 결과를 적는 단추가 있다. 사내 구역의 "웹을 열지 않는다"는 에이전트에게 주는 지시이지 차단이 아니다. 사내에서 쓸 수 있는 통제는 조직이 승인한 에이전트를 `--agent`로 고르는 것뿐이다(`docs/egress.md`).
 
 ## 화면으로 보기
 
@@ -128,7 +128,7 @@ ax-radar serve
 코드, 테스트, 스킬, 설정을 바꾸려면 `docs/process/DEVELOPMENT.md`의 절차를 따른다. `tools/process_gate.py`가 CI와 푸시 전 훅에서 이 절차의 산출물을 검사한다. 복제본마다 한 번 할 일은 둘이다.
 
 ```
-python tools/clone_setup.py
+python3 tools/clone_setup.py   # Windows: python tools/clone_setup.py
 claude plugin install superpowers@claude-plugins-official --scope project
 ```
 

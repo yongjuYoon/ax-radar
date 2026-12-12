@@ -1,6 +1,6 @@
 """Process gate: fail when protected files changed without a development record or tests.
 
-Usage: python tools/process_gate.py <base> <head>
+Usage: python3 tools/process_gate.py <base> <head>
 """
 import re
 import subprocess

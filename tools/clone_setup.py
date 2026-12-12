@@ -120,7 +120,7 @@ def _setup(args, root: Path) -> None:
             if public:
                 _seal(root, name)
                 if _push_urls(root, name) == [SEALED]:
-                    done.append(f"푸시 막음: {name} → {public[0]} (공개 구역이면 python tools/clone_setup.py --zone public)")
+                    done.append(f"푸시 막음: {name} → {public[0]} (공개 구역이면 python3 tools/clone_setup.py --zone public, Windows는 python tools/clone_setup.py --zone public)")
                 else:
                     done.append(f"푸시 막기 실패: {name} (git 설정을 쓰지 못함)")
         elif _git(root, "config", "--get-all", f"remote.{name}.pushurl").stdout.split() == [SEALED]:
