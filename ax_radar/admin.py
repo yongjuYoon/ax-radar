@@ -52,7 +52,7 @@ SCAN_TIMEOUT = 1800
 COMPLETE_COVERAGE = 80  # a scan with at least this coverage (percent) counts as complete
 GITHUB_REPO = re.compile(r"https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?(?:/(?:tree|blob)/.*|/)?")
 LICENSE_FILES = ("LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING", "COPYING.md")
-LICENSE_UNKNOWN = "확인 못함"
+LICENSE_UNKNOWN = "확인 못함"  # also what repo and scan values say when nothing could be collected
 # What makes a repository skill-type, so SkillSpector is run on it: a file or folder at its root.
 SKILL_MARKERS = ("SKILL.md", "skills", ".claude-plugin/plugin.json")
 # Git must never ask for or send the operator's credentials, nor fetch LFS objects.
@@ -592,10 +592,12 @@ def _collect(root: Path, card: dict, run_dir: Path, today: date, steps: list[dic
             why = f"시간 제한({CLONE_TIMEOUT}초)을 넘김" if code is None else f"git이 오류로 끝남(종료 코드 {code})"
             steps.append({"step": "저장소 받기", "result": "실패", "note": f"{url}: {why}"})
     name = "보안 검사(SkillSpector)"
-    if src is None:
-        steps.append({"step": name, "result": "건너뜀", "note": "저장소를 받지 못해 검사하지 못했다"})
-        return {"repo": repo} if repo else {}
     repo["collected"] = today
+    if src is None:
+        # Replace what an earlier run collected, with values no rule matches, so old evidence is not reused.
+        steps.append({"step": name, "result": "건너뜀", "note": "저장소를 받지 못해 검사하지 못했다"})
+        return {"repo": {**repo, "license": LICENSE_UNKNOWN, "last_commit": LICENSE_UNKNOWN},
+                "scan": {"applies": LICENSE_UNKNOWN}}
     kind, file = _license(src)
     if kind is None:
         steps.append({"step": "라이선스", "result": "확인 못함", "note": "LICENSE, COPYING 파일이 없다"})
@@ -652,7 +654,7 @@ def _set_answers(card_path: Path, answers: dict[str, str]) -> None:
         if re.fullmatch(r"criteria:\s*", body):
             inside = True
             continue
-        if inside and body and not body[0].isspace():
+        if inside and body and not body[0].isspace() and not body.startswith("#"):
             inside = False
         match = re.fullmatch(r"(\s+)(\w+):\s*모름\s*", body) if inside else None
         if match and match.group(2) in answers:
@@ -1728,7 +1730,7 @@ def operator_values(form: Mapping[str, list[str]]) -> dict:
     when = form.get("scan_date", [""])[0].strip()
     if when:
         try:
-            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", when):
+            if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", when):
                 raise ValueError
             values["scan_date"] = date.fromisoformat(when)
         except ValueError:
@@ -1736,7 +1738,7 @@ def operator_values(form: Mapping[str, list[str]]) -> dict:
     for field in OPERATOR_COUNTS:
         value = form.get(field, [""])[0].strip()
         if value:
-            if not re.fullmatch(r"\d{1,6}", value):
+            if not re.fullmatch(r"[0-9]{1,6}", value):
                 raise ValueError(f"{OPERATOR_LABELS[field]}는 0 이상의 정수로 적음")
             values[field] = int(value)
     return values

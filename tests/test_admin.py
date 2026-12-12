@@ -18,7 +18,7 @@ from ax_radar import admin
 from ax_radar.cli import main
 from ax_radar.issue import read_cards
 from ax_radar.rubric import CHECK_TODO
-from ax_radar.rules import load_rules, read_evidence, write_operator_evidence
+from ax_radar.rules import load_rules, read_evidence, write_evidence, write_operator_evidence
 from helpers import NOW, ROOT
 
 FAKE = str(ROOT / "tests" / "fake_agent.py")
@@ -834,7 +834,8 @@ def test_non_github_url_skips_the_clone(repo, tools, tmp_path):
     clone = step_of(result, "저장소")
     assert clone["result"] == "건너뜀" and "GitHub" in clone["note"]
     evidence = read_evidence(evidence_path(repo, "tiny"))
-    assert "scan" not in evidence and "license" not in (evidence.get("repo") or {})
+    assert evidence["scan"] == {"applies": "확인 못함"}
+    assert evidence["repo"] == {"collected": date(2026, 12, 11), "license": "확인 못함", "last_commit": "확인 못함"}
     assert result["after"] == "연구" and result["rules"]["missing"]["clean"]
 
 
@@ -894,7 +895,7 @@ def test_failed_clone_is_noted_and_the_job_still_ends(repo, skill, tools, tmp_pa
     result = check_rules(repo, skill, tmp_path)
     assert result["ok"] is True, result
     assert step_of(result, "저장소")["result"] == "실패"
-    assert "license" not in (read_evidence(evidence_path(repo, "skill")).get("repo") or {})
+    assert read_evidence(evidence_path(repo, "skill"))["repo"]["license"] == "확인 못함"
 
 
 def test_rule_job_restores_everything_on_failure(repo, skill, tools, tmp_path, monkeypatch):
@@ -1224,3 +1225,57 @@ def test_answers_change_only_the_criteria_block(tmp_path):
     admin._set_answers(card, {"clean": "예"})
     out = card.read_text(encoding="utf-8")
     assert "  clean: 예\n" in out and "    clean: 모름\n" in out
+
+
+# ---- v0.5.1 fix round 2 ----
+
+STALE = {"repo": {"license": "MIT", "last_commit": date(2026, 12, 1), "collected": date(2026, 12, 1)},
+         "scan": {"applies": "예", "complete": "예", "code_critical": 0, "code_high": 0, "coverage": 99.0}}
+
+
+@pytest.mark.parametrize("how", ["clone fails", "not github"])
+def test_a_run_without_a_clone_replaces_old_evidence(repo, skill, tools, tmp_path, how):
+    path = evidence_path(repo, "skill")
+    write_evidence(path, STALE)
+    write_operator_evidence(path, {"archived": "아니오", "advisories": "없음"})
+    skill.write_text(skill.read_text(encoding="utf-8").replace("  source: 예", "  source: 모름"), encoding="utf-8")
+    if how == "not github":
+        skill.write_text(skill.read_text(encoding="utf-8").replace("https://github.com/example/skill-tool",
+                                                                    "https://example.com/skill-tool"), encoding="utf-8")
+        tools()
+    else:
+        tools(FAKE_GIT="fail")
+    result = check_rules(repo, skill, tmp_path)
+    assert result["ok"] is True, result
+    evidence = read_evidence(path)
+    assert evidence["scan"] == {"applies": "확인 못함"}
+    assert evidence["repo"]["license"] == "확인 못함" and evidence["repo"]["last_commit"] == "확인 못함"
+    assert evidence["operator"] == {"archived": "아니오", "advisories": "없음"}
+    assert result["answers"] == []  # clean and source stay 모름 instead of using the old scan
+    assert result["rules"]["missing"]["clean"] and result["rules"]["missing"]["source"]
+
+
+def test_evidence_then_rules_saves_and_starts_the_rule_check(repo, skill, tools, running):
+    tools()
+    app = running()
+    origin = {"Origin": f"http://127.0.0.1:{app.port}"}
+    form = {"k": KEY, "week": "2026-W50", "file": "skill.md", "archived": "아니오", "advisories": "없음", "then": "rules"}
+    status, response, _ = app.request("POST", "/evidence", form, origin)
+    assert status == 303 and response.getheader("Location").startswith("/job/")
+    body = finish(app, response.getheader("Location"))
+    assert "자동 확인(규칙)" in body and verdict_of(repo, "Skill Tool") == "시범"
+
+
+def test_a_comment_line_inside_criteria_does_not_end_the_block(tmp_path):
+    card = tmp_path / "issues" / "2026-W50" / "cards" / "x.md"
+    card.parent.mkdir(parents=True)
+    card.write_text(CARD.format(title="X", slug="x", clean="모름").replace("  source: 예", "# note\n  source: 예"),
+                    encoding="utf-8")
+    admin._set_answers(card, {"clean": "예"})
+    assert "  clean: 예\n" in card.read_text(encoding="utf-8")
+
+
+def test_operator_counts_take_ascii_digits_only():
+    with pytest.raises(ValueError):
+        admin.operator_values({"scan_code_high": ["\u0663"]})  # Arabic-Indic three
+    assert admin.operator_values({"scan_code_high": ["3"]}) == {"scan_code_high": 3}
