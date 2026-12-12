@@ -1,4 +1,4 @@
-"""A stand-in for the operator's coding agent. Reads the prompt on stdin; the mode is argv[1]: ok, stray, broken, idle."""
+"""A stand-in for the operator's coding agent. Reads the prompt on stdin; the mode is argv[1]: ok, stray, broken, idle, proof, decided."""
 import json
 import re
 import subprocess
@@ -18,6 +18,10 @@ if mode == "broken":
     card.write_bytes(data.replace(b"---", b"xxx", 1))
 else:
     card.write_bytes(data.replace("  clean: 모름".encode(), "  clean: 예".encode()))
+if mode == "proof":
+    card.write_bytes(card.read_bytes().replace("  proof: 모름".encode(), "  proof: 예".encode()))
+if mode == "decided":
+    card.write_bytes(card.read_bytes().replace("  usable: 예".encode(), "  usable: 아니오".encode()))
 if mode == "outside":
     Path("notes.txt").write_bytes(b"changed by the agent\n")
 if mode == "commit":

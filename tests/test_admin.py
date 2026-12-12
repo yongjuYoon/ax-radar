@@ -200,6 +200,15 @@ def test_run_promote_restores_after_stray_changes(repo, tmp_path):
     assert snapshot(repo) == before
 
 
+@pytest.mark.parametrize("mode", ["proof", "decided"])
+def test_run_promote_refuses_a_change_to_a_decided_answer(repo, tmp_path, mode):
+    before = snapshot(repo)
+    result = promote(repo, mode, tmp_path)
+    assert result["ok"] is False and "바꿀 수 없는 것이 바뀜" in result["message"]
+    assert snapshot(repo) == before
+    assert verdict_of(repo, "Tiny Tool") == "연구"
+
+
 def test_run_promote_restores_a_broken_card(repo, tmp_path):
     before = snapshot(repo)
     result = promote(repo, "broken", tmp_path)

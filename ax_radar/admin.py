@@ -331,6 +331,9 @@ def run_promote(root: Path, card_path: Path, agent_argv: list[str], zone: str, r
             raise ValueError(f"카드가 검증을 통과하지 못함: {str(error).splitlines()[0] if str(error) else ''}") from None
         if changed["title"] != card["title"]:
             raise ValueError("카드 제목이 바뀜")
+        if changed["criteria"].get("proof") != card["criteria"].get("proof") or any(
+                old != "모름" and changed["criteria"].get(key) != old for key, old in card["criteria"].items()):
+            raise ValueError("카드의 답 가운데 바꿀 수 없는 것이 바뀜")
         _apply_week(root, week, now)
     except Exception as error:
         _restore(root, saved)
