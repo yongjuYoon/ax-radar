@@ -669,7 +669,7 @@ def test_hostile_agent_log_is_escaped(tmp_path):
 
 
 def test_side_shows_the_agent_shortened():
-    full = "C:/a/very/long/folder/that/goes/on/and/on/Scripts/python.exe C:/x/" + "y" * 60 + "/fake_agent.py slow"
+    full = "/opt/a/very/long/folder/that/goes/on/and/on/bin/python.exe /srv/x/" + "y" * 60 + "/fake_agent.py slow"
     page = admin.render_admin([], [], KEY, [], full)
     foot = page.split('class="side-foot"', 1)[1].split("</nav>", 1)[0]
     assert f'title="{html.escape(full)}"' in foot
