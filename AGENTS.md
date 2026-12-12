@@ -6,7 +6,7 @@
 
 ## 주간 작업
 
-먼저 `CONTEXT.md`를 읽는다. 저장소를 복제한 뒤 첫 명령은 `python tools/clone_setup.py`다. Claude Code 세션이 시작될 때 훅이 자동으로 돌리지만, 훅이 꺼져 있으면 직접 돌린다. 그다음 작업에 맞는 스킬을 읽고 따른다.
+먼저 `CONTEXT.md`를 읽는다. 저장소를 복제한 뒤 첫 명령은 `python3 tools/clone_setup.py`다(Windows는 `python tools/clone_setup.py`). Claude Code 세션이 시작될 때 훅이 자동으로 돌리지만, 훅이 꺼져 있으면 직접 돌린다. 그다음 작업에 맞는 스킬을 읽고 따른다.
 
 - 분류: `skills/radar-triage/SKILL.md`
 - 카드: `skills/radar-card/SKILL.md`
@@ -15,7 +15,7 @@
 
 ```
 pip install -e ".[dev]"
-python -m pytest -q
+python3 -m pytest -q   # Windows: python -m pytest -q
 ```
 
 - `ax-radar collect`: 소스에서 새 항목을 모은다.

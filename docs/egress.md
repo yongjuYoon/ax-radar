@@ -11,7 +11,7 @@
 
 ## 복제 후 첫 명령
 
-복제한 폴더에서 `python tools/clone_setup.py`를 돌린다. Claude Code 세션이 시작될 때 훅이 자동으로 돌리지만, 조직이나 사용자 설정에서 훅이 꺼져 있으면 돌지 않으므로 직접 돌린다. 이 스크립트는 구역(`git config --local axradar.zone`, 기본은 `internal`)을 읽고 `core.hooksPath`를 `.githooks`로 맞춘 뒤, 사내 구역이면 공개 호스트로 가는 원격의 푸시 주소를 막는다. 끝에 `ax-radar egress-check`를 돌려 그 출력을 그대로 보인다. 공개 구역에서 쓰려면 한 번 `python tools/clone_setup.py --zone public`을 돌린다. 출력의 줄은 이렇게 읽는다.
+복제한 폴더에서 `python3 tools/clone_setup.py`를 돌린다(Windows는 `python`). Claude Code 세션이 시작될 때 훅이 자동으로 돌리지만, 조직이나 사용자 설정에서 훅이 꺼져 있으면 돌지 않으므로 직접 돌린다. 이 스크립트는 구역(`git config --local axradar.zone`, 기본은 `internal`)을 읽고 `core.hooksPath`를 `.githooks`로 맞춘 뒤, 사내 구역이면 공개 호스트로 가는 원격의 푸시 주소를 막는다. 끝에 `ax-radar egress-check`를 돌려 그 출력을 그대로 보인다. 공개 구역에서 쓰려면 한 번 `python tools/clone_setup.py --zone public`을 돌린다. 출력의 줄은 이렇게 읽는다.
 
 - `푸시 막음: origin → github.com`: 그 원격의 푸시 주소를 `DISABLED` 하나로 바꿨고 다시 읽어 확인했다.
 - `푸시 막기 실패`: 바꾸려 했으나 다시 읽은 푸시 주소가 `DISABLED` 하나가 아니다. git 설정을 쓰지 못한 것이므로 `git remote set-url --push` 결과를 직접 본다.
@@ -82,7 +82,7 @@
    ```
 6. 테스트를 돌려 모두 통과하는지 본다.
    ```
-   python -m pytest -q
+   python3 -m pytest -q   # Windows: python -m pytest -q
    ```
 7. 복제한 폴더 안에서 `ax-radar egress-check`를 돌려 0으로 끝나는지 본다. 끝에 `외부 전송 경로: 모두 막힘`이 나와야 한다. `외부 전송 경로: 열림 N개`가 나오면 `[열림]` 줄을 보고 고친 뒤 다시 돌린다. 이 명령은 `--root`로 준 폴더(기본은 현재 폴더)에서 시작해 부모 폴더로 올라가며 `.git`을 찾는다. 저장소가 전혀 없을 때만 `[막힘] 원격 저장소 푸시: git 저장소가 아님`이 나오는데, 이때는 푸시 점검이 적용되지 않은 것이다. 복제본을 확인하는 사람은 `원격 저장소 푸시` 줄이 그 복제본의 결과(`공개 호스트로 가는 푸시 주소 없음`)를 말하는지 본다. `git 저장소가 아님`이면 확인된 것이 아니다. `.git`이 파일인 경우(워크트리나 서브모듈)는 `확인하지 못함`으로 나오고 열린 것으로 센다. `.git/config`가 다른 파일을 끌어오면 `설정 포함 규칙` 줄이 열림으로 나온다. 그 파일을 이 명령이 읽지 못하기 때문이다. `--root`는 전역 옵션이라 하위 명령 앞에 쓴다(`ax-radar --root DIR egress-check`).
 8. 새 내용은 `origin`(공개 저장소)에서 받는다. 받기만 하므로 2단계에서 막은 푸시 주소와 무관하다.

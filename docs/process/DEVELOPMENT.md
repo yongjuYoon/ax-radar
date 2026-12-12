@@ -24,7 +24,7 @@
 
 6단계 검증은 이렇다.
 
-1. 전체 테스트: `python -m pytest -q`
+1. 전체 테스트: `python3 -m pytest -q`(Windows는 `python -m pytest -q`)
 2. 바뀐 명령을 직접 돌려 출력을 본다.
 3. 비밀값, 이메일, 소속과 내부 정보가 들어갔는지 훑는다. 이 저장소는 공개 저장소다.
 4. 복제본 안에서 `ax-radar egress-check`를 돌려 새 외부 전송 경로가 생기지 않았는지 본다. 이 명령은 부모 폴더로 올라가며 `.git`을 찾는다. `원격 저장소 푸시` 줄이 `git 저장소가 아님`이면 확인된 것이 아니다. 공개 구역의 PC에서 예상되는 열린 항목은 `origin` 푸시 주소와, 수집하려고 변수를 줬을 때의 `AX_RADAR_ALLOW_NETWORK=1`이다. 그 밖의 열린 항목이 없는지 본다. 사내 구역에서는 0으로 끝나야 한다.
@@ -95,7 +95,7 @@ Superpowers 플러그인은 github.com에 닿아야 설치된다. 닿지 않는 
 ## 복제본마다 한 번 할 일
 
 ```
-python tools/clone_setup.py
+python3 tools/clone_setup.py   # Windows: python tools/clone_setup.py
 claude plugin install superpowers@claude-plugins-official --scope project
 ```
 
@@ -111,8 +111,8 @@ claude plugin install superpowers@claude-plugins-official --scope project
 CI에서 두 줄을 이 순서로 돌리면 된다.
 
 ```
-python -m pytest -q
-python tools/process_gate.py <base> <head>
+python3 -m pytest -q   # Windows: python -m pytest -q
+python3 tools/process_gate.py <base> <head>   # Windows: python
 ```
 
 `<base>`는 비교할 기준 커밋, `<head>`는 검사할 커밋이다. 기준 커밋에 검사 스크립트가 있으면 그 판을 꺼내 돌리는 것이 안전하다. 검사 대상인 변경이 검사 스크립트를 고쳐 스스로 통과하는 것을 막는다.

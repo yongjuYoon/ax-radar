@@ -17,8 +17,10 @@ flowchart LR
 
 ## 빠른 시작
 
-1. 복제한 폴더에서 `python tools/clone_setup.py`를 돌린다. Claude Code 세션이 시작될 때 자동으로 돌지만 조직이나 사용자 설정에서 훅이 꺼져 있으면 돌지 않으므로 직접 돌린다. 푸시 전 훅을 켜고, 사내 구역이면 공개 원격의 푸시를 막고, 끝에 `ax-radar egress-check`를 돌린다. 패키지는 다음 단계에서 설치하므로 이 단계의 마지막 줄은 `점검을 돌리지 못함 …`이다. 2단계 뒤에 같은 명령을 다시 돌리거나 `ax-radar egress-check`를 돌리면 사라진다. 출력의 뜻은 `docs/egress.md`에 있다. 공개 구역(개인 PC)에서 쓰려면 `python tools/clone_setup.py --zone public`을 한 번 돌린다.
-2. Python 3.11 이상을 준비하고 `pip install -e ".[dev]"`로 설치한다.
+1. 복제한 폴더에서 `python3 tools/clone_setup.py`를 돌린다(Windows는 `python tools/clone_setup.py`). Claude Code 세션이 시작될 때 자동으로 돌지만 조직이나 사용자 설정에서 훅이 꺼져 있으면 돌지 않으므로 직접 돌린다. 푸시 전 훅을 켜고, 사내 구역이면 공개 원격의 푸시를 막고, 끝에 `ax-radar egress-check`를 돌린다. 패키지는 다음 단계에서 설치하므로 이 단계의 마지막 줄은 `점검을 돌리지 못함 …`이다. 2단계 뒤에 같은 명령을 다시 돌리거나 `ax-radar egress-check`를 돌리면 사라진다. 출력의 뜻은 `docs/egress.md`에 있다. 공개 구역(개인 PC)에서 쓰려면 `python tools/clone_setup.py --zone public`을 한 번 돌린다.
+2. Python 3.11 이상을 준비하고 가상 환경에 설치한다.
+   - Ubuntu: `python3 -m venv .venv`, `source .venv/bin/activate`, `.venv/bin/pip install -e ".[dev]"`. `venv`가 없다고 나오면 `sudo apt install python3-venv`를 먼저 돌린다.
+   - Windows(PowerShell): `py -m venv .venv`, `.venv\Scripts\Activate.ps1`, `.venv\Scripts\pip install -e ".[dev]"`.
 3. 항목을 모은다. 외부 접속은 기본으로 꺼져 있으므로 환경 변수를 주고 돌린다. PowerShell은 `$env:AX_RADAR_ALLOW_NETWORK = "1"; ax-radar collect`, bash는 `AX_RADAR_ALLOW_NETWORK=1 ax-radar collect`다. 변수 없이 `ax-radar collect`를 돌리면 `오류: 외부 접속이 꺼져 있음`으로 끝나고 아무것도 쓰지 않는다. 사내 구역에서는 이 단계를 하지 않는다(아래 "두 구역과 외부 전송").
 4. 에이전트에게 "skills/radar-triage/SKILL.md를 따라 이번 주 항목을 분류해 줘"라고 시킨다.
 5. `ax-radar issue`로 주간 브리핑을 만든다. `radar.yaml`에 사람 판정이 있는 카드는 그 판정에 `(사람 판정)`을 붙여 보인다.

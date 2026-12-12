@@ -116,3 +116,95 @@ def test_workflows_parse_with_expected_triggers():
     assert checkout["with"]["fetch-depth"] == 0
     pytest_at = next(i for i, s in enumerate(steps) if "pytest" in s.get("run", ""))
     assert any("tools/process_gate.py" in s.get("run", "") for s in steps[pytest_at + 1:])
+
+
+# --- the repository must work from an Ubuntu clone -------------------------------------------------
+
+import re
+import subprocess
+
+MACHINE_PATH = re.compile(
+    r"(?<![A-Za-z])[A-Za-z]:[\\/]|/c/Users|\\Users\\|AppData|Desktop\\|juing|plugins/cache|OneDrive[\\/]", re.I)
+
+# path -> reason. Files that may name a Windows path on purpose.
+MACHINE_PATH_ALLOWED = {
+    "tests/test_repo_files.py": "holds the patterns themselves",
+    "tests/test_clone_setup.py": "fixture: a Windows-style remote URL (C:/repos/x) must be refused",
+    "tests/test_egress_check.py": "fixture: a Windows-style remote URL (C:/repos/r) is not a host",
+    "tests/test_serve.py": "fixture: a Windows path inside an error message must not reach the page",
+    "docs/superpowers/plans/2026-12-11-ax-radar-v02.md": "history: plan text quoting the C:/repos/r fixture",
+    "docs/superpowers/plans/2026-12-11-ax-radar-v03.md": "history: plan text quoting the same fixtures",
+    "docs/superpowers/plans/2026-12-12-ax-radar-v04.md": "history: this plan quotes the patterns it audits",
+}
+
+
+def tracked_text_files():
+    out = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True).stdout
+    for name in out.decode("utf-8").split("\0"):
+        if not name:
+            continue
+        data = (ROOT / name).read_bytes()
+        if b"\0" in data:
+            continue
+        yield name, data.decode("utf-8", errors="replace")
+
+
+def test_no_machine_paths_in_tracked_files():
+    found = []
+    for name, text in tracked_text_files():
+        if name in MACHINE_PATH_ALLOWED:
+            continue
+        for number, line in enumerate(text.splitlines(), 1):
+            if MACHINE_PATH.search(line):
+                found.append(f"{name}:{number}: {line.strip()[:100]}")
+    assert not found, "\n".join(found)
+
+
+def test_allowed_machine_paths_still_needed():
+    for name in MACHINE_PATH_ALLOWED:
+        assert (ROOT / name).is_file(), name
+
+
+def test_windows_venv_paths_have_a_linux_counterpart():
+    for name, text in tracked_text_files():
+        if not name.endswith(".py") and not name.endswith(".sh") and not name.startswith(".githooks/"):
+            continue
+        if name == "tests/test_repo_files.py":
+            continue
+        lines = text.splitlines()
+        for number, line in enumerate(lines):
+            if ".venv/Scripts" in line or ".venv\\Scripts" in line:
+                near = "\n".join(lines[max(0, number - 3):number + 4])
+                assert ".venv/bin" in near, f"{name}:{number + 1}"
+
+
+def test_shell_scripts_are_lf_and_executable():
+    listing = subprocess.run(["git", "ls-files", "-s"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    scripts = []
+    for row in listing.splitlines():
+        meta, name = row.split("\t", 1)
+        if name.endswith(".sh") or name.startswith(".githooks/"):
+            scripts.append(name)
+            assert meta.split()[0] == "100755", f"{name} is not executable in git"
+            assert b"\r" not in (ROOT / name).read_bytes(), f"{name} has CR"
+    assert "tools/session_start.sh" in scripts and ".githooks/pre-push" in scripts
+
+
+def test_hook_command_and_scripts_work_on_ubuntu():
+    import json
+    settings = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    command = settings["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+    assert command.startswith("sh ") and "python" not in command
+    for name in ("tools/session_start.sh", ".githooks/pre-push"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        assert text.startswith("#!/bin/sh")
+        assert "python3" in text
+
+
+def test_docs_name_the_ubuntu_command_first():
+    for name in ("README.md", "AGENTS.md", "docs/process/DEVELOPMENT.md", "docs/egress.md"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        assert "python3 tools/clone_setup.py" in text or "python3 -m pytest" in text, name
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "python3 -m venv .venv" in readme and ".venv/bin/pip" in readme and "source .venv/bin/activate" in readme
+    assert ".venv\\Scripts" in readme
