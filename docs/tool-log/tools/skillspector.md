@@ -26,6 +26,7 @@ sends_data_out: 설정에 따라. 정적 분석(--no-llm)만 돌려도 의존성
 | --- | --- | --- | --- | --- |
 | 2026-12-11 | ax-radar | 조직 안에서 의무로 쓰려는 Superpowers 7.0.2 플러그인 검사 | `skillspector scan <플러그인 폴더> --recursive --no-llm --format json > report.json` | 점수 100, CRITICAL, DO_NOT_INSTALL. 지적 196건(HIGH 73, MEDIUM 120, LOW 3). 검사 범위 87.2%(부분), 104초 |
 | 2026-12-12 | ax-radar | 카드에 올릴 스킬 저장소 둘(mattpocock/skills, AI-DLC) 검사 | `pip install skillspector`(PyPI v2.13.8)로 임시 가상 환경에 설치, `--no-llm` 정적 검사 | mattpocock/skills: DO_NOT_INSTALL, 100점, 발견 49건. CRITICAL 1건은 개발용 package-lock의 cross-spawn이고 HIGH 대부분은 문서 문구에 걸린 것이라 판정 근거로는 약했다(카드의 clean은 모름으로 둠). AI-DLC: 11분 넘게 끝나지 않아 멈췄고 결과 없음 |
+| 2026-12-12 | ax-radar | v0.5.1 운영자 화면 자동 확인에 넣을지 재 봄(일반 코드 저장소와 스킬형 저장소) | `skillspector scan <src> --no-llm --format json`(stdout으로 받음, Windows에서 `--output`은 거절됨). `--exclude`는 스킬 폴더 하나에만 된다 | CodeGraph(MCP 도구, 2,467개 파일): 900초 제한에 두 번 걸림. 문서와 테스트를 뺀 사본(817개): 792초, 범위 4.7%(부분), HIGH 668건(대부분 일반 코드에 걸린 것). caveman(루트에 skills/, 1,950개): 1,092초, 범위 6.5%(부분), DO_NOT_INSTALL. 큰 저장소에서는 판정 근거가 되지 못해, 자동 확인은 끝까지 한 검사(완료 또는 범위 80% 이상)만 센다 |
 
 ## 실제로 얻은 것
 
@@ -47,5 +48,6 @@ sends_data_out: 설정에 따라. 정적 분석(--no-llm)만 돌려도 의존성
 
 - 별도 가상 환경에 설치한다(`python -m venv` 뒤 `pip install skillspector`). 프로젝트 환경에 섞지 않는다.
 - 플러그인 전체가 아니라 에이전트가 읽는 폴더(skills, hooks, scripts)만 검사한다.
+- 파일이 천 개를 넘는 저장소는 30분 안에 범위 10%도 넘지 못했다. 결과의 `analysis_completeness`를 먼저 보고, 부분 검사는 판정 근거로 쓰지 않는다.
 - 결과는 `location.file`의 폴더별로 묶고 HIGH만 추려 사람이 읽는다. 점수는 참고만 한다.
 - Windows에서는 `--format json > report.json`으로 받는다. 보고서를 요약하는 스크립트는 `sys.stdout.reconfigure(encoding="utf-8")`를 넣는다(콘솔 기본 인코딩 cp949에서 출력 오류가 났다).
