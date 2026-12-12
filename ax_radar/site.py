@@ -616,6 +616,7 @@ STYLE = (STYLE.replace("@BLIP@", f"{round(BLIP_TIME * 1000)}ms ")
 SCRIPT = """\
 (function () {
   var body = document.body;
+  var app = document.querySelector(".app");
   var side = document.getElementById("side");
   var menu = document.getElementById("menu");
   var filters = document.getElementById("filters");
@@ -648,6 +649,8 @@ SCRIPT = """\
   var current = "";
   var opened = null;
   var trigger = null;
+  var clicked = false;
+  var depth = 0;
 
   body.classList.add("js");
   library.hidden = true;
@@ -656,9 +659,17 @@ SCRIPT = """\
     adminLink.hidden = false;
   }
 
+  function decode(text) {
+    try {
+      return decodeURIComponent(text);
+    } catch (error) {
+      return "";
+    }
+  }
+
   function target(link) {
     var href = link.getAttribute("href") || "";
-    return href.indexOf("#item/") === 0 ? href.slice(6) : "";
+    return href.indexOf("#item/") === 0 ? decode(href.slice(6)) : "";
   }
 
   function searchText(node) {
@@ -870,6 +881,16 @@ SCRIPT = """\
     }
   }
 
+  function rowFor(id) {
+    var found = document.querySelectorAll("main > section:not([hidden]) a.row");
+    for (var k = 0; k < found.length; k++) {
+      if (target(found[k]) === id && found[k].offsetParent !== null) {
+        return found[k];
+      }
+    }
+    return null;
+  }
+
   function openDrawer(article) {
     if (opened !== article) {
       putBack();
@@ -878,6 +899,7 @@ SCRIPT = """\
       drawer.setAttribute("aria-labelledby", article.getAttribute("aria-labelledby"));
     }
     drawer.hidden = false;
+    app.inert = true;
     drawerBody.scrollTop = 0;
     markTrigger(true);
     setScrim();
@@ -888,29 +910,36 @@ SCRIPT = """\
     if (!opened) {
       return;
     }
+    var id = opened.id;
     putBack();
     drawer.hidden = true;
+    app.inert = false;
     markTrigger(false);
     setScrim();
-    if (trigger) {
-      trigger.focus();
+    var back = trigger || rowFor(id);
+    if (back) {
+      back.focus();
+    } else {
+      var heading = document.querySelector("main > section:not([hidden]) h2");
+      if (heading) {
+        heading.setAttribute("tabindex", "-1");
+        heading.focus();
+      }
     }
     trigger = null;
   }
 
   function route() {
-    var hash = location.hash.slice(1);
-    try {
-      hash = decodeURIComponent(hash);
-    } catch (error) {
-      hash = "";
-    }
+    var hash = decode(location.hash.slice(1));
+    var fromClick = clicked;
+    clicked = false;
     var cut = hash.indexOf("/");
     var name = cut < 0 ? hash : hash.slice(0, cut);
     var sub = cut < 0 ? "" : hash.slice(cut + 1);
     if (name === "item") {
       var article = document.getElementById(sub);
       if (article && article.classList.contains("detail")) {
+        depth = fromClick ? depth + 1 : Math.max(depth - 1, 0);
         if (!current) {
           var home = (article.getAttribute("data-home") || "overview").split("/");
           show(home[0], home[1] || "");
@@ -920,23 +949,59 @@ SCRIPT = """\
       }
       name = "";
     }
+    depth = 0;
     closeDrawer();
     show(name || "overview", sub);
   }
 
   function leave() {
-    location.hash = "#" + (current || "overview");
+    if (depth === 1) {
+      history.back();
+    } else if (depth > 1) {
+      history.go(-depth);
+    } else {
+      history.replaceState(null, "", "#" + (current || "overview"));
+      route();
+    }
   }
 
   document.addEventListener("click", function (event) {
     var link = event.target.closest ? event.target.closest("a") : null;
-    if (link && target(link) && !drawer.contains(link)) {
-      markTrigger(false);
-      trigger = link;
+    if (link && target(link)) {
+      clicked = !opened || opened.id !== target(link);
+      if (!drawer.contains(link)) {
+        markTrigger(false);
+        trigger = link;
+      }
     }
   });
   document.addEventListener("keydown", function (event) {
-    if (event.key !== "Escape" || (tryBox && tryBox.open)) {
+    if (tryBox && tryBox.open) {
+      return;
+    }
+    if (event.key === "Tab" && opened) {
+      var stops = drawer.querySelectorAll("a[href], button:not([hidden]), summary, input, [tabindex='0']");
+      var usable = [];
+      for (var m = 0; m < stops.length; m++) {
+        if (stops[m].offsetParent !== null) {
+          usable.push(stops[m]);
+        }
+      }
+      if (!usable.length) {
+        return;
+      }
+      var first = usable[0];
+      var last = usable[usable.length - 1];
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === drawer)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+      return;
+    }
+    if (event.key !== "Escape") {
       return;
     }
     if (body.classList.contains("nav-open")) {
@@ -1107,6 +1172,11 @@ def _week_text(week: str) -> str:
     return week_label(week) if week else "초기 목록"
 
 
+def _frag(value: str) -> str:
+    """An id as it goes after `#item/`: `%`, `#` and white space are percent-encoded; the script decodes them."""
+    return "".join(f"%{ord(ch):02X}" if ch in "%#" or ch.isspace() else ch for ch in value)
+
+
 def _rank(verdict: str) -> int:
     return VERDICTS.index(verdict) if verdict in VERDICTS else len(VERDICTS)
 
@@ -1241,7 +1311,7 @@ def _filters() -> list[str]:
 
 
 def _drawer() -> list[str]:
-    return ['<aside id="drawer" class="drawer" role="dialog" aria-label="자세히 보기" tabindex="-1" hidden>',
+    return ['<aside id="drawer" class="drawer" role="dialog" aria-modal="true" aria-label="자세히 보기" tabindex="-1" hidden>',
             '<div class="drawer-head"><p>자세히 보기</p><button type="button" id="close-drawer">닫기</button></div>',
             '<div class="drawer-body"></div>', "</aside>", '<div class="scrim" id="scrim" hidden></div>']
 
@@ -1253,7 +1323,7 @@ def _row(target: str, kind: str, verdict: str, tags: list, name: str, line: str 
          tryable: bool = False) -> str:
     """One line: verdict chip, name, one-line summary, a note, and a mark when the card can be tried."""
     try_mark = '<span class="row-try">써 보기</span>' if tryable else "<span></span>"
-    return (f'<a class="row item v-{_e(verdict)}" href="#item/{_e(target)}" data-kind="{kind}" '
+    return (f'<a class="row item v-{_e(verdict)}" href="#item/{_e(_frag(target))}" data-kind="{kind}" '
             f'data-tags="{_e(" ".join(str(tag) for tag in tags))}" data-verdict="{_e(verdict)}">'
             f'{_badge(verdict)}<span class="row-name">{_e(name)}</span><span class="row-line">{_e(line)}</span>'
             f'<span class="row-meta">{_e(meta)}</span>{try_mark}<span class="row-go" aria-hidden="true"></span></a>')
@@ -1627,7 +1697,7 @@ def _entry_detail(entry: dict, number: int, today: date, try_id: str, card_id: s
              f'<ul class="meta">{meta}</ul>', "</div>"]
     if try_id or card_id:
         lines.append('<div class="detail-foot">' + (_try_button(try_id) if try_id else "")
-                     + (f'<a class="control" href="#item/{_e(card_id)}">소개 카드 보기</a>' if card_id else "") + "</div>")
+                     + (f'<a class="control" href="#item/{_e(_frag(card_id))}">소개 카드 보기</a>' if card_id else "") + "</div>")
     return [line for line in lines if line] + ["</article>", "</div>"]
 
 

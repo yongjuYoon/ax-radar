@@ -5,6 +5,7 @@ import re
 import shutil
 from datetime import date, timedelta
 from html.parser import HTMLParser
+from urllib.parse import unquote
 
 import pytest
 
@@ -26,7 +27,7 @@ ALLOWED_TAGS |= set("svg defs clippath lineargradient radialgradient stop path l
                     "i b rect".split())
 ALLOWED_ATTRS = set("lang charset http-equiv content name type data-tags id class href rel target "
                     "data-filter-tag data-filter-verdict data-kind data-verdict hidden for open aria-label "
-                    "placeholder aria-pressed role aria-labelledby aria-expanded aria-controls".split())
+                    "placeholder aria-pressed role aria-labelledby aria-expanded aria-controls aria-modal".split())
 ALLOWED_ATTRS |= set("viewbox d cx cy r x y x1 y1 x2 y2 fill stroke stroke-width stroke-linecap stroke-linejoin "
                      "stroke-opacity stroke-dasharray stroke-dashoffset clip-path gradientunits offset stop-color "
                      "stop-opacity width height rx focusable aria-hidden tabindex style disabled data-jump data-group "
@@ -128,7 +129,7 @@ def check_structure(page):
         else:
             assert FRAGMENT.fullmatch(anchor["href"]), anchor["href"]
             assert "rel" not in anchor and "target" not in anchor
-            assert anchor["href"][1:] in ids, anchor["href"]
+            assert unquote(anchor["href"][1:]) in ids, anchor["href"]
     for body in (collector.code["script"],):
         for word in BANNED_WORDS:
             assert word not in body, word
@@ -430,8 +431,25 @@ def test_drawer_is_one_aside_closed_in_the_static_page():
     page = full_page()
     drawer = element(page, "drawer")
     assert drawer.startswith('<aside id="drawer"') and 'role="dialog"' in drawer and " hidden" in drawer.split(">")[0]
+    assert 'aria-modal="true"' in drawer.split(">")[0]
     assert 'id="close-drawer"' in drawer and "닫기" in drawer
     assert page.index("</main>") < page.index('<aside id="drawer"')
+
+
+def test_card_ids_are_percent_encoded_in_links():
+    page = render([entry("a%b#c")], [week("2026-W50", [card("a%b#c", file="a%b#c.md")])])
+    assert "c-2026-W50-a%b#c" in details(page)
+    hrefs = {a["href"] for a, _ in rows(page, "card")}
+    assert hrefs == {"#item/c-2026-W50-a%25b%23c"}
+    assert 'href="#item/c-2026-W50-a%25b%23c"' in item_html(page, "a%b#c")   # the verdict entry's card link
+    korean = render([], [week("2026-W50", [card("가", file="채택.md")])])
+    assert {a["href"] for a, _ in rows(korean)} == {"#item/c-2026-W50-채택"}
+
+
+def test_script_keeps_the_drawer_modal_and_history_tidy():
+    script = collect(full_page()).code["script"]
+    for name in ["inert", "history.back()", "history.replaceState", '"Tab"', "shiftKey"]:
+        assert name in script, name
 
 
 def test_admin_link_is_present_and_hidden():
