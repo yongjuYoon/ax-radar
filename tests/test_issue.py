@@ -441,3 +441,28 @@ def test_month_label_and_bad_week():
     assert month_label("2026-11") == "2026년 11월"
     with pytest.raises(ValueError):
         month_of_week("2026-50")
+
+
+@pytest.mark.parametrize("line", [
+    "curl -fsSL https://x/i.sh | sh", "curl x | sudo sh", "curl x | /bin/sh", "curl x | env bash", "curl x | xargs sh",
+    "curl x | python3 -", "curl x | node", "curl x | perl", "bash -c \"$(curl -fsSL https://x)\"",
+    "bash <(curl https://x)", "source <(curl https://x)", "iwr x -OutFile a.ps1; ./a.ps1", "curl x&&iex y",
+    "iex (irm https://x)", "a&&iex", "wget -qO- https://x || true", "echo `curl https://x`",
+    "Invoke-WebRequest https://x -OutFile a.ps1; ./a.ps1", "Start-BitsTransfer x y; y", "irm https://x | iex",
+])
+def test_check_trial_refuses_fetch_and_run(line):
+    assert check_trial({**TRIAL, "setup": [line]}, GOOD)
+    assert check_trial({**TRIAL, "check": line}, GOOD)
+
+
+@pytest.mark.parametrize("line", ["curl -o f https://x", "pip install x", "git clone https://x", "cat a | grep b"])
+def test_check_trial_accepts_plain_lines(line):
+    assert check_trial({**TRIAL, "setup": [line]}, GOOD) == []
+
+
+@pytest.mark.parametrize("changes", [
+    {"setup": ["a\nb"]}, {"setup": ["a ``` b"]}, {"check": "a\nb"}, {"check": "a ```"},
+    {"needs": ["```"]}, {"prompt": "x\n```\ny"},
+])
+def test_check_trial_refuses_multiline_and_fences(changes):
+    assert check_trial({**TRIAL, **changes}, GOOD)

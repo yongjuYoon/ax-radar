@@ -3,6 +3,7 @@ import re
 from ax_radar.rubric import CRITERIA
 from ax_radar.trial import STEP_NAMES, agent_prompt
 
+FENCE = "`" * 3
 CARD = {"title": "Datasette", "url": "https://example.com/datasette",
         "trial": {"needs": ["Python 3.10 이상", "git"], "setup": ["uv tool install datasette", "datasette --help"],
                   "check": "datasette --version", "prompt": "이 CSV를 열어 열 이름을 알려 줘."}}
@@ -38,7 +39,7 @@ def test_prompt_report_step():
 
 def test_prompt_ends_with_the_example_request_and_invents_no_address():
     text = agent_prompt(CARD, "시범", [])
-    assert text.rstrip().endswith("이 CSV를 열어 열 이름을 알려 줘.")
+    assert text.rstrip().splitlines()[-2] == "이 CSV를 열어 열 이름을 알려 줘."
     assert re.findall(r"https?://[^\s)]+", text) == ["https://example.com/datasette"]
 
 
@@ -49,3 +50,19 @@ def test_research_card_lists_the_open_questions_near_the_top():
     assert all(q in text[:500] for q in questions)
     assert "아직 확인이 남은 도구" not in agent_prompt(CARD, "시범", [])
     assert "아직 확인이 남은 도구" not in agent_prompt(CARD, "연구", [])
+
+
+def test_example_prompt_is_fenced_and_not_run():
+    text = agent_prompt(CARD, "시범", [])
+    tail = text[text.rindex("7. 보고"):]
+    assert "실행하지 말고 보여 주기만 한다" in tail
+    assert tail.rstrip().endswith(FENCE)
+    assert f"{FENCE}\n이 CSV를 열어 열 이름을 알려 줘.\n{FENCE}" in tail
+
+
+def test_empty_url_prints_no_parentheses():
+    assert "()" not in agent_prompt({**CARD, "url": ""}, "시범", [])
+
+
+def test_step_two_has_no_extra_wait_line():
+    assert "답을 기다린다" not in agent_prompt(CARD, "시범", [])

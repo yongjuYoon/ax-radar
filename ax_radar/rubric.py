@@ -190,5 +190,5 @@ def next_steps(criteria: dict[str, str]) -> dict:
         steps = [_step(6, criteria["proof"])]
         changed = {**criteria, "proof": "예"}
     result["steps"] = steps
-    result["next"] = decide(changed)[0]
+    result["next"] = "시범" if rule == 7 else decide(changed)[0]
     return result

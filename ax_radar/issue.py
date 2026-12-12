@@ -77,7 +77,11 @@ def _time_text(header: str, name: str) -> str:
 
 TRIAL_KEYS = {"needs", "setup", "check", "prompt"}
 TRIAL_VERIFIED = ("verified", "verified_on", "verified_result")
-RUNS_FETCHED = re.compile(r"\|\s*(sh|bash|zsh|iex|pwsh|powershell)\b|Invoke-Expression|(^|[\s;(])iex\b", re.IGNORECASE)
+RUNS_FETCHED = re.compile(
+    r"\|\s*(sudo\s+)?(\S*/)?(env\s+)?(sh|bash|zsh|iex|pwsh|powershell|python\d*|node|perl|xargs)\b|Invoke-Expression|\biex\b",
+    re.IGNORECASE)
+DOWNLOADS = re.compile(r"\b(curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod|Start-BitsTransfer)\b", re.IGNORECASE)
+CHAINS = re.compile(r"\||\$\(|<\(|`|;|&&")
 
 
 def _text(value: object) -> bool:
@@ -100,9 +104,17 @@ def check_trial(value: object, criteria: dict | None) -> list[str]:
     for key in ("check", "prompt"):
         if not _text(value.get(key)):
             problems.append(f"{key}는 비지 않은 글이어야 함")
+    for key, text in [*[(k, v) for k, v in value.items() if isinstance(v, str)],
+                      *[("needs", n) for n in (needs if isinstance(needs, list) else []) if isinstance(n, str)],
+                      *[("setup", n) for n in (setup if isinstance(setup, list) else []) if isinstance(n, str)]]:
+        if "```" in text:
+            problems.append(f"{key}에 ```를 넣을 수 없음")
+    for line in ([*setup] if isinstance(setup, list) else []) + [value.get("check")]:
+        if isinstance(line, str) and "\n" in line.strip():
+            problems.append("setup의 각 줄과 check는 한 줄이어야 함")
     lines = (setup if isinstance(setup, list) else []) + [value.get("check")]
     for line in lines:
-        if isinstance(line, str) and RUNS_FETCHED.search(line):
+        if isinstance(line, str) and (RUNS_FETCHED.search(line) or (DOWNLOADS.search(line) and CHAINS.search(line))):
             problems.append(f"받은 것을 바로 실행하는 꼴은 쓸 수 없음: {line.strip()}")
     present = [k for k in TRIAL_VERIFIED if k in value]
     if present and len(present) != len(TRIAL_VERIFIED):

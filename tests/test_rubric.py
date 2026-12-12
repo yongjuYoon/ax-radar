@@ -204,3 +204,8 @@ def test_next_steps_blocked(changes, rule):
 def test_next_steps_rejects_bad_criteria():
     with pytest.raises(ValueError):
         next_steps({"usable": "예"})
+
+
+def test_next_steps_research_with_proof_already_yes_still_goes_to_pilot():
+    r = next_steps(answers(data="모름", proof="예"))
+    assert (r["now"], r["next"]) == ("연구", "시범")
