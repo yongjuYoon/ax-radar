@@ -1,7 +1,9 @@
 """A stand-in for the operator's coding agent. Reads the prompt on stdin; the mode is argv[1]: ok, stray, broken, idle."""
 import json
 import re
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 mode = sys.argv[1]
@@ -16,6 +18,14 @@ if mode == "broken":
     card.write_bytes(data.replace(b"---", b"xxx", 1))
 else:
     card.write_bytes(data.replace("  clean: 모름".encode(), "  clean: 예".encode()))
+if mode == "outside":
+    Path("notes.txt").write_bytes(b"changed by the agent\n")
+if mode == "commit":
+    for command in (["git", "add", "-A"], ["git", "commit", "-q", "-m", "agent commit"]):
+        subprocess.run(command, check=True)
+if mode == "linger":
+    subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    time.sleep(60)
 if mode == "stray":
     other = card.parent / "second.md"
     other.write_bytes(other.read_bytes() + b"\nstray\n")

@@ -65,11 +65,12 @@ def test_feedparser_is_called_once_with_a_byte_stream():
     assert isinstance(argument, ast.Call) and is_attr(argument.func, "io", "BytesIO")
 
 
-def test_os_is_used_only_for_environ_and_nothing_is_evaluated():
+def test_os_is_used_only_for_environ_and_killpg_in_admin_and_nothing_is_evaluated():
     for path, tree in trees():
         for node in ast.walk(tree):
             if is_attr(node, "os"):
-                assert node.attr == "environ", f"{path.name}: os.{node.attr}"
+                assert node.attr == "environ" or (node.attr == "killpg" and path.name == "admin.py"), \
+                    f"{path.name}: os.{node.attr}"
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
                 assert node.func.id not in {"eval", "exec", "compile", "__import__"}, f"{path.name}: {node.func.id}"
 

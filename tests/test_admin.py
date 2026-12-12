@@ -1,4 +1,5 @@
 import http.client
+import subprocess
 import sys
 import threading
 import time
@@ -53,11 +54,16 @@ def repo(tmp_path):
     (cards / "second.md").write_text(CARD.format(title="Second Tool", slug="second", clean="모름"), encoding="utf-8")
     (tmp_path / "radar.yaml").write_text("[]\n", encoding="utf-8")
     assert main(["--root", str(tmp_path), "judge", "--week", "2026-W50"], now=NOW) == 0
+    (tmp_path / "notes.txt").write_text("original\n", encoding="utf-8")
+    for command in (["init", "-q"], ["config", "user.email", "t@example.com"], ["config", "user.name", "t"],
+                    ["config", "commit.gpgsign", "false"], ["add", "-A"], ["commit", "-q", "-m", "start"]):
+        subprocess.run(["git", *command], cwd=tmp_path, check=True)
     return tmp_path
 
 
 def snapshot(root):
-    return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*")
+            if p.is_file() and ".git" not in p.relative_to(root).parts}
 
 
 def agent(mode):
@@ -83,7 +89,7 @@ class Running:
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         try:
             body = urlencode(form) if form is not None else None
-            sent = {"Content-Type": "application/x-www-form-urlencoded", **(headers or {})} if form is not None else {}
+            sent = {**({"Content-Type": "application/x-www-form-urlencoded"} if form is not None else {}), **(headers or {})}
             conn.request(method, path, body=body, headers=sent)
             response = conn.getresponse()
             return response.status, response, response.read().decode("utf-8")
@@ -255,3 +261,77 @@ def test_job_page_refreshes_while_running():
     job = {"id": "20261212-000000-abcd", "title": "Tiny Tool", "status": "running", "result": None}
     page = admin.render_job(job, KEY)
     assert 'http-equiv="refresh" content="5"' in page
+
+
+def test_timeout_ends_the_whole_process_tree(repo, tmp_path):
+    before = snapshot(repo)
+    card = repo / "issues" / "2026-W50" / "cards" / "tiny.md"
+    started = time.monotonic()
+    result = admin.run_promote(repo, card, agent("linger"), "internal", tmp_path.with_name(tmp_path.name + "-run3"),
+                               timeout=2, now=NOW)
+    assert time.monotonic() - started < 30
+    assert result["ok"] is False and "시간 제한" in result["message"]
+    assert snapshot(repo) == before
+
+
+def test_change_outside_the_card_fails_and_is_listed(repo, tmp_path):
+    before = snapshot(repo)
+    result = promote(repo, "outside", tmp_path)
+    assert result["ok"] is False and result["outside"] == ["notes.txt"]
+    assert "notes.txt" in result["message"]
+    after = snapshot(repo)
+    assert after.pop("notes.txt").strip() == b"changed by the agent"
+    before.pop("notes.txt")
+    assert after == before  # issues/, radar.yaml, RADAR.md are restored; notes.txt is left for the operator
+    page = admin.render_job({"id": "x", "title": "t", "status": "done", "result": result}, KEY)
+    assert "notes.txt" in page
+
+
+def test_a_commit_by_the_agent_fails_and_restores(repo, tmp_path):
+    before = snapshot(repo)
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True).stdout
+    result = promote(repo, "commit", tmp_path)
+    assert result["ok"] is False and "커밋" in result["message"]
+    assert snapshot(repo) == before
+    assert subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True).stdout != head
+
+
+def test_foreign_host_is_403(running):
+    app = running()
+    status, _, _ = app.request("GET", f"/?k={KEY}", headers={"Host": "evil.example"})
+    assert status == 403
+    status, _, _ = app.request("POST", "/promote", {"k": KEY, "week": "2026-W50", "file": "tiny.md"},
+                               {"Host": "evil.example"})
+    assert status == 403
+
+
+def test_second_post_while_running_is_409_and_wrong_entries_are_400(running, repo):
+    app = running("linger")
+    origin = {"Origin": f"http://127.0.0.1:{app.port}"}
+    form = {"k": KEY, "week": "2026-W50", "file": "tiny.md"}
+    assert app.request("POST", "/promote", form, origin)[0] == 303
+    assert app.request("POST", "/promote", {**form, "file": "second.md"}, origin)[0] == 409
+    assert app.request("POST", "/proof", {**form, "result": "효과 있음", "note": "x"}, origin)[0] == 409
+
+
+def test_promote_refuses_entries_that_are_not_ai_research(running, repo):
+    app = running()
+    promote(repo, "ok", repo.parent / "r2")  # Tiny Tool becomes 시범
+    status, _, _ = app.request("POST", "/promote", {"k": KEY, "week": "2026-W50", "file": "tiny.md"})
+    assert status == 400
+    status, _, _ = app.request("POST", "/proof", {"k": KEY, "week": "2026-W50", "file": "second.md",
+                                                   "result": "효과 있음", "note": "x"})
+    assert status == 400
+
+
+def test_csp_forbids_framing(running):
+    _, response, _ = running().request("GET", f"/?k={KEY}")
+    assert "frame-ancestors 'none'" in response.getheader("Content-Security-Policy")
+
+
+def test_agent_is_not_searched_in_the_current_directory(repo, tmp_path, monkeypatch):
+    monkeypatch.chdir(repo)
+    (repo / "fake-agent-cmd.cmd").write_text("@echo off\n", encoding="utf-8")
+    card = repo / "issues" / "2026-W50" / "cards" / "tiny.md"
+    result = admin.run_promote(repo, card, ["fake-agent-cmd"], "internal", tmp_path.with_name(tmp_path.name + "-run4"), now=NOW)
+    assert result["ok"] is False and "에이전트 명령을 찾지 못함" in result["message"]
