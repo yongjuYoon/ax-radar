@@ -1510,3 +1510,126 @@ def test_evidence_is_refused_for_items_the_rule_check_cannot_take(repo, running)
                                                         "archived": "아니오"}, origin)
     assert status == 400 and "연구" in text
     assert not evidence_path(repo, "pilot").exists()
+
+
+# --- v0.6 evidence helpers (pure) ---
+
+def touch(root, rel, text="x"):
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def test_find_skill_parents_root_skill(tmp_path):
+    touch(tmp_path, "SKILL.md")
+    touch(tmp_path, "sub/SKILL.md")
+    assert admin.find_skill_parents(tmp_path) == (True, [])
+
+
+def test_find_skill_parents_nested_parents_and_skips(tmp_path):
+    for rel in ("skills/a/SKILL.md", "skills/b/SKILL.md", "plugins/p/skills/c/SKILL.md",
+                "node_modules/n/SKILL.md", ".hidden/h/SKILL.md", ".git/g/SKILL.md"):
+        touch(tmp_path, rel)
+    root_skill, parents = admin.find_skill_parents(tmp_path)
+    assert root_skill is False
+    assert parents == [tmp_path / "plugins" / "p" / "skills", tmp_path / "skills"]
+    assert admin.find_skill_parents(tmp_path / "empty-missing") == (False, [])
+
+
+def multi_report(skills, coverage=86.36, status="partial", files=22, recommendation="DO_NOT_INSTALL", score=100):
+    return {"multi_skill": True, "skill_count": len(skills), "max_risk_score": score, "risk_recommendation": recommendation,
+            "analysis_completeness": {"coverage_percent": coverage, "status": status, "total_files": files},
+            "skills": [{"name": f"s{i}", "issues": issues, "metadata": {"skillspector_version": "2.13.8"},
+                        "risk_assessment": {"score": 1, "recommendation": "SAFE"}} for i, issues in enumerate(skills)]}
+
+
+def test_read_multi_scan_sums_issues_across_skills(tmp_path):
+    report = multi_report([[finding("CRITICAL", "code"), finding("HIGH", "docs")],
+                           [finding("HIGH", "instructions"), finding("CRITICAL", "config", "Supply Chain")], []])
+    path = tmp_path / "rec.json"
+    path.write_text(json.dumps(report), encoding="utf-8-sig")
+    got = admin.read_multi_scan(path)
+    assert got == {"tool": "SkillSpector 2.13.8", "recommendation": "DO_NOT_INSTALL", "code_critical": 1, "code_high": 1,
+                   "dependency_critical": 1, "docs_high": 1, "score": 100, "coverage": 86.36, "complete": "예", "files": 22}
+
+
+def test_read_multi_scan_low_coverage_is_incomplete(tmp_path):
+    path = tmp_path / "rec.json"
+    path.write_text(json.dumps(multi_report([[]], coverage=50.0, status="partial")), encoding="utf-8")
+    assert admin.read_multi_scan(path)["complete"] == "아니오"
+
+
+def test_read_multi_scan_accepts_single_report_and_rejects_garbage(tmp_path):
+    report = scan_report([finding("HIGH", "code")])
+    report["analysis_completeness"]["total_components"] = 7
+    path = tmp_path / "one.json"
+    path.write_text(json.dumps(report), encoding="utf-8")
+    got = admin.read_multi_scan(path)
+    assert got["code_high"] == 1 and got["files"] == 7 and got["recommendation"] == "REVIEW"
+    path.write_text("[]", encoding="utf-8")
+    with pytest.raises(ValueError):
+        admin.read_multi_scan(path)
+
+
+def part(recommendation="SAFE", code_critical=0, coverage=100.0, files=10, complete="예", score=5):
+    return {"tool": "SkillSpector 2.13.8", "recommendation": recommendation, "code_critical": code_critical, "code_high": 1,
+            "dependency_critical": 0, "docs_high": 0, "score": score, "coverage": coverage, "complete": complete, "files": files}
+
+
+def test_merge_skill_scans_worst_sum_weighted(tmp_path):
+    merged = admin.merge_skill_scans([part("SAFE", 0, 100.0, 30, score=5), part("DO_NOT_INSTALL", 2, 60.0, 10, "아니오", score=90)])
+    assert merged["recommendation"] == "DO_NOT_INSTALL" and merged["code_critical"] == 2 and merged["code_high"] == 2
+    assert merged["files"] == 40 and merged["coverage"] == 90.0 and merged["complete"] == "예" and merged["score"] == 90
+    low = admin.merge_skill_scans([part(coverage=50.0, files=10, complete="아니오"), part(coverage=100.0, files=1)])
+    assert low["complete"] == "아니오"
+    assert admin.merge_skill_scans([part("SAFE")]) == part("SAFE")
+    with pytest.raises(ValueError):
+        admin.merge_skill_scans([])
+
+
+def osv_report(src, results):
+    return {"results": [{"source": {"path": f"{src}/{rel}", "type": "lockfile"},
+                         "packages": [{"package": {"name": name, "version": ver, "ecosystem": "npm"},
+                                       **({"dependency_groups": ["dev"]} if dev else {}),
+                                       "groups": [{"ids": ["G"], "max_severity": sev}], "vulnerabilities": []}
+                                      for name, ver, sev, dev in packages]} for rel, packages in results]}
+
+
+def test_read_osv_runtime_critical_excludes_dev_and_test_paths(tmp_path):
+    report = osv_report(tmp_path, [
+        ("package-lock.json", [("a", "1.0", "9.8", False), ("b", "2.0", "9.1", True), ("c", "3.0", "7.5", False),
+                               ("d", "4.0", "", False)]),
+        ("tests/fixtures/package-lock.json", [("e", "5.0", "9.9", False)]),
+    ])
+    path = tmp_path / "osv.json"
+    path.write_text(json.dumps(report), encoding="utf-8")
+    got = admin.read_osv(path, src=tmp_path)
+    assert got["applies"] == "예" and got["lockfiles"] == 2 and got["vulns"] == 5
+    assert got["critical"] == 3 and got["high"] == 4 and got["runtime_critical"] == 1
+    assert got["top"] == ["e@5.0 (9.9)", "a@1.0 (9.8)", "b@2.0 (9.1)", "c@3.0 (7.5)", "d@4.0 (0)"]
+    assert got["tool"].startswith("OSV-Scanner")
+
+
+def test_read_osv_no_lockfiles(tmp_path):
+    path = tmp_path / "osv.json"
+    path.write_text(json.dumps({"results": []}), encoding="utf-8")
+    got = admin.read_osv(path)
+    assert got["applies"] == "아니오" and got["lockfiles"] == 0 and got["runtime_critical"] == 0 and got["top"] == []
+    path.write_text("[]", encoding="utf-8")
+    with pytest.raises(ValueError):
+        admin.read_osv(path)
+
+
+def test_repo_kind(tmp_path):
+    market, plugin, skills, none = (tmp_path / n for n in ("market", "plugin", "skills", "none"))
+    touch(market, ".claude-plugin/marketplace.json")
+    touch(market, "x/SKILL.md")
+    touch(plugin, ".claude-plugin/plugin.json")
+    touch(skills, "skills/a/SKILL.md")
+    touch(skills, "skills/b/SKILL.md")
+    touch(skills, "node_modules/z/SKILL.md")
+    touch(none, "README.md")
+    assert admin.repo_kind(market) == ("marketplace", 1)
+    assert admin.repo_kind(plugin) == ("plugin", 0)
+    assert admin.repo_kind(skills) == ("skills", 2)
+    assert admin.repo_kind(none) == ("none", 0)

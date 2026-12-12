@@ -485,16 +485,10 @@ def _log_line(log_path: Path, text: str) -> None:
         log.write((text + "\n").encode("utf-8"))
 
 
-def read_scan(path: Path) -> dict:
-    """Counts from a SkillSpector JSON report (a leading BOM is allowed). Raises ValueError when it is not one.
-
-    `complete` is 예 when the report says the analysis is complete or covers at least COMPLETE_COVERAGE percent.
-    """
-    data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
-    if not isinstance(data, dict) or not isinstance(data.get("issues", []), list):
-        raise ValueError("SkillSpector 결과 형식이 아님")
+def _count_issues(issues: list) -> dict:
+    """Counts of the SkillSpector findings that matter for the rules."""
     counts = {"code_critical": 0, "code_high": 0, "dependency_critical": 0, "docs_high": 0}
-    for issue in data.get("issues") or []:
+    for issue in issues:
         if not isinstance(issue, dict):
             continue
         severity = str(issue.get("severity", "")).upper()
@@ -506,6 +500,22 @@ def read_scan(path: Path) -> dict:
             counts["dependency_critical"] += 1
         elif surface in ("docs", "comments") and severity in ("CRITICAL", "HIGH"):
             counts["docs_high"] += 1
+    return counts
+
+
+def _number(value: object) -> float | int | None:
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def read_scan(path: Path) -> dict:
+    """Counts from a SkillSpector JSON report (a leading BOM is allowed). Raises ValueError when it is not one.
+
+    `complete` is 예 when the report says the analysis is complete or covers at least COMPLETE_COVERAGE percent.
+    """
+    data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    if not isinstance(data, dict) or not isinstance(data.get("issues", []), list):
+        raise ValueError("SkillSpector 결과 형식이 아님")
+    counts = _count_issues(data.get("issues") or [])
     risk = data.get("risk_assessment") if isinstance(data.get("risk_assessment"), dict) else {}
     meta = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
     done = data.get("analysis_completeness") if isinstance(data.get("analysis_completeness"), dict) else {}
@@ -521,6 +531,160 @@ def read_scan(path: Path) -> dict:
     complete = str(done.get("status") or "").lower() == "complete" or (coverage is not None and coverage >= COMPLETE_COVERAGE)
     out["complete"] = "예" if complete else "아니오"
     return out
+
+
+RECOMMENDATION_ORDER = ("SAFE", "REVIEW", "CAUTION", "DO_NOT_INSTALL")
+
+
+def _is_complete(status: object, coverage: float | int | None) -> bool:
+    return str(status or "").lower() == "complete" or (coverage is not None and coverage >= COMPLETE_COVERAGE)
+
+
+def read_multi_scan(path: Path) -> dict:
+    """Counts from a SkillSpector `--recursive` report (many skills) or a single-skill report, plus `files`.
+
+    Same shape as `read_scan`. Raises ValueError when the file is neither.
+    """
+    data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    if not isinstance(data, dict):
+        raise ValueError("SkillSpector 결과 형식이 아님")
+    skills = data.get("skills")
+    done = data.get("analysis_completeness") if isinstance(data.get("analysis_completeness"), dict) else {}
+    if not (data.get("multi_skill") and isinstance(skills, list)):
+        out = read_scan(path)
+        out["files"] = int(_number(done.get("total_files", done.get("total_components"))) or 0)
+        return out
+    counts = {"code_critical": 0, "code_high": 0, "dependency_critical": 0, "docs_high": 0}
+    version = ""
+    for skill in skills:
+        if not isinstance(skill, dict) or not isinstance(skill.get("issues", []), list):
+            raise ValueError("SkillSpector 결과 형식이 아님")
+        for key, value in _count_issues(skill.get("issues") or []).items():
+            counts[key] += value
+        meta = skill.get("metadata") if isinstance(skill.get("metadata"), dict) else {}
+        version = version or str(meta.get("skillspector_version") or "")
+    out = {"tool": f"SkillSpector {version}".strip(), "recommendation": str(data.get("risk_recommendation") or ""), **counts}
+    score = _number(data.get("max_risk_score"))
+    if score is not None:
+        out["score"] = score
+    coverage = _number(done.get("coverage_percent"))
+    if coverage is not None:
+        out["coverage"] = coverage
+    out["complete"] = "예" if _is_complete(done.get("status"), coverage) else "아니오"
+    out["files"] = int(_number(done.get("total_files")) or 0)
+    return out
+
+
+def merge_skill_scans(parts: list[dict]) -> dict:
+    """One scan from several: the worst recommendation, summed counts, coverage weighted by file count."""
+    if not parts:
+        raise ValueError("합칠 검사 결과가 없음")
+    rank = {name: index for index, name in enumerate(RECOMMENDATION_ORDER)}
+    worst = max((str(part.get("recommendation") or "") for part in parts),
+                key=lambda name: rank.get(name, 1) if name else -1)
+    out = {"tool": next((part["tool"] for part in parts if part.get("tool")), ""), "recommendation": worst}
+    for key in ("code_critical", "code_high", "dependency_critical", "docs_high"):
+        out[key] = sum(int(part.get(key) or 0) for part in parts)
+    scores = [part["score"] for part in parts if _number(part.get("score")) is not None]
+    if scores:
+        out["score"] = max(scores)
+    covered = [part for part in parts if _number(part.get("coverage")) is not None]
+    coverage = None
+    if covered:
+        weight = sum(int(part.get("files") or 0) for part in covered)
+        if weight:
+            coverage = sum(part["coverage"] * int(part.get("files") or 0) for part in covered) / weight
+        else:
+            coverage = sum(part["coverage"] for part in covered) / len(covered)
+        coverage = round(coverage, 2)
+        out["coverage"] = coverage
+    every = all(part.get("complete") == "예" for part in parts)
+    out["complete"] = "예" if every or (coverage is not None and coverage >= COMPLETE_COVERAGE) else "아니오"
+    out["files"] = sum(int(part.get("files") or 0) for part in parts)
+    return out
+
+
+SKIP_SKILL_DIRS = {".git", "node_modules"}
+RUNTIME_SKIP_PATH = re.compile(r"^(test|bench|example|docs?$)", re.IGNORECASE)
+
+
+def _skill_dirs(src: Path) -> list[Path]:
+    """Folders under `src` that hold a SKILL.md (links are not followed; .git, node_modules and hidden folders skipped)."""
+    found, stack = [], [Path(src)]
+    while stack:
+        folder = stack.pop()
+        try:
+            entries = sorted(folder.iterdir())
+        except OSError:
+            continue
+        for entry in entries:
+            if entry.is_symlink():
+                continue
+            if entry.is_dir() and entry.name not in SKIP_SKILL_DIRS and not entry.name.startswith("."):
+                stack.append(entry)
+            elif entry.name == "SKILL.md" and entry.is_file():
+                found.append(folder)
+    return sorted(found)
+
+
+def find_skill_parents(src: Path) -> tuple[bool, list[Path]]:
+    """(the root is a skill, the folders that directly hold skill folders). A parent inside another parent is dropped."""
+    src = Path(src)
+    if (src / "SKILL.md").is_file() and not (src / "SKILL.md").is_symlink():
+        return True, []
+    parents = sorted({folder.parent for folder in _skill_dirs(src) if folder != src})
+    return False, [path for path in parents if not any(other != path and other in path.parents for other in parents)]
+
+
+def repo_kind(src: Path) -> tuple[str, int]:
+    """(`marketplace`, `plugin`, `skills` or `none`, the number of SKILL.md files)."""
+    src = Path(src)
+    count = len(_skill_dirs(src))
+    if (src / ".claude-plugin" / "marketplace.json").is_file():
+        return "marketplace", count
+    if (src / ".claude-plugin" / "plugin.json").is_file():
+        return "plugin", count
+    return ("skills" if count else "none"), count
+
+
+def read_osv(path: Path, src: Path | None = None) -> dict:
+    """The `deps` evidence from an OSV-Scanner JSON report. Raises ValueError when it is not one.
+
+    `src` is the scanned folder; lockfile paths are judged relative to it so a parent folder's name does not count.
+    """
+    data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    if not isinstance(data, dict) or not isinstance(data.get("results", []), list):
+        raise ValueError("OSV-Scanner 결과 형식이 아님")
+    results = [item for item in data.get("results") or [] if isinstance(item, dict)]
+    vulns = high = critical = runtime = 0
+    scored: dict[str, float] = {}
+    for item in results:
+        source = item.get("source") if isinstance(item.get("source"), dict) else {}
+        where = str(source.get("path") or "").replace("\\", "/")
+        if src is not None:
+            base = str(src).replace("\\", "/").rstrip("/") + "/"
+            where = where[len(base):] if where.lower().startswith(base.lower()) else where
+        skipped = any(RUNTIME_SKIP_PATH.match(part) for part in where.split("/"))
+        for package in item.get("packages") or []:
+            if not isinstance(package, dict):
+                continue
+            info = package.get("package") if isinstance(package.get("package"), dict) else {}
+            dev = "dev" in (package.get("dependency_groups") or [])
+            label = f"{info.get('name') or '?'}@{info.get('version') or '?'}"
+            for group in package.get("groups") or []:
+                try:
+                    score = float((group or {}).get("max_severity") or 0)
+                except (TypeError, ValueError):
+                    score = 0.0
+                vulns += 1
+                high += score >= 7.0
+                critical += score >= 9.0
+                runtime += score >= 9.0 and not dev and not skipped
+                scored[label] = max(scored.get(label, 0.0), score)
+    top = sorted(scored, key=lambda label: (-scored[label], label))[:5]
+    return {"applies": "예" if results else "아니오", "tool": "OSV-Scanner", "lockfiles": len(results), "vulns": vulns,
+            "high": high, "critical": critical, "runtime_critical": runtime,
+            "top": [f"{label} ({scored[label]:g})" for label in top]}
 
 
 def _license_title(text: str) -> str:
