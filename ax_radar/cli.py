@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -33,6 +34,45 @@ RADAR_HEADER = """\
 # checked: 내용을 마지막으로 확인한 날. 180일이 지나면 "확인한 지 오래됨"이 붙는다.
 # week:    소개한 카드의 주차(예: 2026-W50). 없으면 초기 목록이다.
 """
+
+
+class KoreanHelpFormatter(argparse.HelpFormatter):
+    def add_usage(self, usage, actions, groups, prefix=None):
+        super().add_usage(usage, actions, groups, "사용법: " if prefix is None else prefix)
+
+
+ERROR_TEXT = (
+    (re.compile(r"invalid choice: (.*?) \(choose from (.*)\)"), r"잘못된 선택: \1 (고를 수 있는 것: \2)"),
+    (re.compile(r"invalid (\w+) value: (.*)"), r"\1 값이 잘못됨: \2"),
+    (re.compile(r"the following arguments are required: (.*)"), r"다음 인자가 필요함: \1"),
+    (re.compile(r"unrecognized arguments: (.*)"), r"알 수 없는 인자: \1"),
+    (re.compile(r"expected one argument"), "값이 하나 필요함"),
+    (re.compile(r"ambiguous option: (.*?) could match (.*)"), r"옵션이 모호함: \1 (후보: \2)"),
+    (re.compile(r"argument (.*?): not allowed with argument (.*)"), r"인자 \1은(는) \2와 함께 쓸 수 없음"),
+    (re.compile(r"^argument "), "인자 "),
+)
+
+
+def korean_error(message: str) -> str:
+    for pattern, replacement in ERROR_TEXT:
+        message = pattern.sub(replacement, message)
+    return message
+
+
+class KoreanParser(argparse.ArgumentParser):
+    """ArgumentParser whose help screens and error messages are Korean."""
+
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("formatter_class", KoreanHelpFormatter)
+        kwargs["add_help"] = False
+        super().__init__(*args, **kwargs)
+        self._positionals.title = "인자"
+        self._optionals.title = "옵션"
+        self.add_argument("-h", "--help", action="help", default=argparse.SUPPRESS, help="도움말을 보이고 끝낸다")
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(2, f"{self.prog}: 오류: {korean_error(message)}\n")
 
 
 @dataclass
@@ -281,9 +321,9 @@ def main(argv=None, *, now=None, fetch=None) -> int:
         reconfigure = getattr(stream, "reconfigure", None)
         if reconfigure:
             reconfigure(encoding="utf-8")
-    parser = argparse.ArgumentParser(prog="ax-radar", description="공개 소스의 AI 도구와 사례를 모아 주간 카드와 판정 목록으로 만든다.")
+    parser = KoreanParser(prog="ax-radar", description="공개 소스의 AI 도구와 사례를 모아 주간 카드와 판정 목록으로 만든다.")
     parser.add_argument("--root", type=Path, default=Path("."), help="저장소 루트 (기본: 현재 폴더)")
-    commands = parser.add_subparsers(dest="command", required=True)
+    commands = parser.add_subparsers(dest="command", required=True, title="명령", metavar="<명령>")
     commands.add_parser("collect", help="소스에서 새 항목을 모은다").set_defaults(run=_collect)
     commands.add_parser("render", help="radar.yaml로 RADAR.md를 만든다").set_defaults(run=_render)
     inbox_parser = commands.add_parser("inbox", help="분류하지 않은 항목을 JSON으로 낸다")
