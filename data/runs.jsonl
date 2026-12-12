@@ -19,3 +19,4 @@
 {"ts": "2026-12-12T02:52:33Z", "cmd": "judge", "week": "2026-W48", "applied": 3, "kept": 0}
 {"ts": "2026-12-12T02:52:34Z", "cmd": "judge", "week": "2026-W49", "applied": 6, "kept": 0}
 {"ts": "2026-12-12T02:52:34Z", "cmd": "judge", "week": "2026-W50", "applied": 12, "kept": 0}
+{"ts": "2026-12-12T11:02:25Z", "cmd": "collect", "sources": 30, "failed": [], "fetched": 551, "new": 24}
