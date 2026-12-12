@@ -50,7 +50,7 @@ RULES_FILE = "rules/promote.yaml"
 CLONE_TIMEOUT = 180
 SCAN_TIMEOUT = 1800
 COMPLETE_COVERAGE = 80  # a scan with at least this coverage (percent) counts as complete
-GITHUB_REPO = re.compile(r"https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?(?:/(?:tree|blob)/.*|/)?")
+GITHUB_REPO = re.compile(r"https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?(?:/(?:tree|blob)/.*|/releases(?:/.*)?|/)?")
 LICENSE_FILES = ("LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING", "COPYING.md")
 LICENSE_UNKNOWN = "확인 못함"  # also what repo and scan values say when nothing could be collected
 # What makes a repository skill-type, so SkillSpector is run on it: a file or folder at its root.
@@ -204,8 +204,12 @@ def record_proof(root: Path, card_path: Path, effective: bool, note: str, today:
 # ---- the agent job ----
 
 def _zone(root: Path) -> str:
+    """The zone stored in git config; internal when it is not set or there is no usable git."""
+    git = _find_exe(root.resolve(), "git")
+    if git is None:
+        return "internal"
     try:
-        done = subprocess.run(["git", "config", "--local", "axradar.zone"], cwd=root, capture_output=True,
+        done = subprocess.run([git, "config", "--local", "axradar.zone"], cwd=root, capture_output=True,
                               text=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
         return "internal"
@@ -265,7 +269,9 @@ def _no_progress(stage: int, status: str) -> None:
 
 
 def _git(root: Path, *args: str) -> bytes | None:
-    exe = _find_exe(root.resolve(), "git") or "git"  # the git on PATH, as the rule check runs it
+    exe = _find_exe(root.resolve(), "git")  # the git on PATH, never one inside the repository
+    if exe is None:
+        return None  # treated as no git: the tree state is None
     try:
         done = subprocess.run([exe, *args], cwd=root, capture_output=True, timeout=60)
     except (OSError, subprocess.SubprocessError):
@@ -492,27 +498,55 @@ def read_scan(path: Path) -> dict:
     return out
 
 
+def _license_title(text: str) -> str:
+    """The license's title block: its first paragraph (at most 10 lines), flattened and case-folded."""
+    lines: list[str] = []
+    for line in text.splitlines():
+        if not line.strip():
+            if lines:
+                break
+            continue
+        lines.append(line)
+        if len(lines) == 10:
+            break
+    return " ".join(" ".join(lines).split()).casefold()
+
+
 def detect_license(text: str) -> str:
-    """The SPDX id of a license text, from markers anywhere in it; LICENSE_UNKNOWN when none is found."""
-    flat = " ".join(text.split()).casefold()
-    if "gnu affero general public license" in flat:
+    """The SPDX id of a license text; LICENSE_UNKNOWN when none is found.
+
+    The title block decides, because the GPL, LGPL and MPL texts name other licenses in their bodies (the GPL-3.0
+    text names the AGPL and the LGPL, the MPL-2.0 text names all three). Only a file without a known title falls back
+    to the MIT, BSD and ISC permission wording in its body.
+    """
+    title = _license_title(text)
+    if "gnu affero general public license" in title:
         return "AGPL-3.0"
-    if "gnu lesser general public license" in flat:
-        return "LGPL-2.1" if "version 2.1" in flat else "LGPL-3.0"
-    if "gnu general public license" in flat:
-        version = re.search(r"gnu general public license version (\d)", flat)
+    if "gnu lesser general public license" in title:
+        return "LGPL-2.1" if "version 2.1" in title else "LGPL-3.0"
+    if "gnu library general public license" in title:
+        return "LGPL-2.0"
+    if "gnu general public license" in title:
+        version = re.search(r"gnu general public license,? version (\d)", title)
         return {"2": "GPL-2.0", "3": "GPL-3.0"}.get(version.group(1) if version else "", "GPL")
-    if re.search(r"mozilla public license(,)? (version|v\.) 2\.0", flat):
+    if re.search(r"mozilla public license(,)? (version|v\.) 2\.0", title):
         return "MPL-2.0"
-    if "apache license" in flat and "version 2.0" in flat:
+    if "apache license" in title and "version 2.0" in title:
         return "Apache-2.0"
-    if "isc license" in flat or ("permission to use, copy, modify, and/or distribute this software for any purpose"
-                                 in flat):
+    if "isc license" in title:
+        return "ISC"
+    flat = " ".join(text.split()).casefold()
+    if re.search(r"\bbsd[ -]2-clause\b", title):
+        return "BSD-2-Clause"
+    if re.search(r"\bbsd[ -]3-clause\b", title):
+        return "BSD-3-Clause"
+    if re.search(r"\bmit license\b", title):
+        return "MIT"
+    if "permission to use, copy, modify, and/or distribute this software for any purpose" in flat:
         return "ISC"
     if "redistribution and use in source and binary forms" in flat:
-        three = "bsd 3-clause" in flat or "neither the name" in flat
-        return "BSD-2-Clause" if "bsd 2-clause" in flat or not three else "BSD-3-Clause"
-    if re.search(r"\bmit license\b", flat) or "permission is hereby granted, free of charge" in flat:
+        return "BSD-3-Clause" if "neither the name" in flat else "BSD-2-Clause"
+    if "permission is hereby granted, free of charge" in flat:
         return "MIT"
     return LICENSE_UNKNOWN
 
@@ -657,9 +691,11 @@ def _set_answers(card_path: Path, answers: dict[str, str]) -> None:
             continue
         if inside and body and not body[0].isspace() and not body.startswith("#"):
             inside = False
-        match = re.fullmatch(r"(\s+)(\w+):\s*모름\s*", body) if inside else None
+        match = re.fullmatch(r"(\s+)(\w+):\s*(?:모름|\"모름\"|'모름')\s*(#.*)?", body) if inside else None
         if match and match.group(2) in answers:
-            lines[index] = f"{match.group(1)}{match.group(2)}: {answers[match.group(2)]}" + lines[index][len(body):]
+            comment = f"  {match.group(3)}" if match.group(3) else ""
+            lines[index] = (f"{match.group(1)}{match.group(2)}: {answers[match.group(2)]}{comment}"
+                            + lines[index][len(body):])
     card_path.write_bytes("".join(lines).encode("utf-8"))
     try:
         _read_card(card_path)

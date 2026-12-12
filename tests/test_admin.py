@@ -1279,3 +1279,92 @@ def test_operator_counts_take_ascii_digits_only():
     with pytest.raises(ValueError):
         admin.operator_values({"scan_code_high": ["\u0663"]})  # Arabic-Indic three
     assert admin.operator_values({"scan_code_high": ["3"]}) == {"scan_code_high": 3}
+
+
+# ---- v0.5.1 final fix wave ----
+
+MPL_EXCERPT = """\
+Mozilla Public License Version 2.0
+==================================
+
+1. Definitions
+--------------
+
+1.12. "Secondary License"
+    means either the GNU General Public License, Version 2.0, the GNU Lesser
+    General Public License, Version 2.1, the GNU Affero General Public
+    License, Version 3.0, or any later versions of those licenses.
+"""
+GPL3_EXCERPT = """\
+                    GNU GENERAL PUBLIC LICENSE
+                       Version 3, 29 June 2007
+
+ Copyright (C) 2007 Free Software Foundation, Inc. <https://fsf.org/>
+
+  13. Use with the GNU Affero General Public License.
+
+  Notwithstanding any other provision of this License, you have
+permission to link or combine any covered work with a work licensed
+under version 3 of the GNU Affero General Public License into a single
+combined work, and to convey the resulting work.
+
+library.  If this is what you want to do, use the GNU Lesser General
+Public License instead of this License.  But first, please read
+<https://www.gnu.org/licenses/why-not-lgpl.html>.
+"""
+AGPL_HEADER = ("                    GNU AFFERO GENERAL PUBLIC LICENSE\n                       Version 3, 19 November 2007\n\n"
+               " Copyright (C) 2007 Free Software Foundation, Inc.\n\n  13. Remote Network Interaction; Use with the GNU "
+               "General Public License.\n")
+LGPL3_HEADER = ("                   GNU LESSER GENERAL PUBLIC LICENSE\n                       Version 3, 29 June 2007\n\n"
+                "  This version of the GNU Lesser General Public License incorporates\nthe terms and conditions of "
+                "version 3 of the GNU General Public\nLicense, supplemented by the additional permissions listed below.\n")
+LGPL21_HEADER = ("                  GNU LESSER GENERAL PUBLIC LICENSE\n                       Version 2.1, February 1999\n\n"
+                 " [This is the first released version of the Lesser GPL.  It also counts\n as the successor of the GNU "
+                 "Library Public License, version 2, hence\n the version number 2.1.]\n")
+
+
+@pytest.mark.parametrize("text, expected", [
+    (MPL_EXCERPT, "MPL-2.0"),
+    (GPL3_EXCERPT, "GPL-3.0"),
+    (AGPL_HEADER, "AGPL-3.0"),
+    (LGPL3_HEADER, "LGPL-3.0"),
+    (LGPL21_HEADER, "LGPL-2.1"),
+    ("MIT License\n\nCopyright (c) 2026\n\nThis notice mentions the GNU General Public License.\n" + MIT_TEXT, "MIT"),
+    ("\n   Apache License\n   Version 2.0, January 2004\n   http://www.apache.org/licenses/\n\n"
+     "   See also the GNU Affero General Public License.\n", "Apache-2.0"),
+    ("Copyright (c) 2026 Someone\n\n" + BSD + "3. Neither the name of the copyright holder nor the names", "BSD-3-Clause"),
+    ("Copyright (c) 2026 Someone\n\nPermission to use, copy, modify, and/or distribute this software for any purpose",
+     "ISC"),
+    ("Copyright (c) 2026 Someone\n\nLicensed under the terms of the GNU Affero General Public License.\n", "확인 못함"),
+])
+def test_license_is_decided_by_its_title_not_by_cross_references(text, expected):
+    assert admin.detect_license(text) == expected
+
+
+@pytest.mark.parametrize("url, expected", [
+    ("https://github.com/o/r/releases/tag/v1.2.0", "https://github.com/o/r"),
+    ("https://github.com/o/r/releases", "https://github.com/o/r"),
+    ("https://github.com/o/r/releasesx", None),
+])
+def test_release_urls_point_to_the_repository(url, expected):
+    assert admin.github_repo(url) == expected
+
+
+@pytest.mark.parametrize("line", ["  clean: 모름  # 검사 전", "  clean: \"모름\"", "  clean: '모름'"])
+def test_answers_replace_a_commented_or_quoted_unknown(tmp_path, line):
+    card = tmp_path / "issues" / "2026-W50" / "cards" / "x.md"
+    card.parent.mkdir(parents=True)
+    card.write_text(CARD.format(title="X", slug="x", clean="모름").replace("  clean: 모름", line), encoding="utf-8")
+    admin._set_answers(card, {"clean": "예"})
+    out = card.read_text(encoding="utf-8")
+    assert "  clean: 예" in out and "clean: 모름" not in out and "clean: \"모름\"" not in out
+    assert ("# 검사 전" in out) == ("#" in line)
+
+
+def test_refused_or_missing_git_means_no_git(repo, monkeypatch):
+    seen = []
+    monkeypatch.setattr(admin, "_find_exe", lambda root, name: None)
+    monkeypatch.setattr(admin.subprocess, "run", lambda argv, *a, **k: seen.append(argv) or (_ for _ in ()).throw(OSError()))
+    assert admin._tree_state(repo) is None
+    assert admin._zone(repo) == "internal"
+    assert seen == []  # no bare "git" is started from the repository folder
