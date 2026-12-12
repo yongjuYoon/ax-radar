@@ -191,10 +191,17 @@ def read_evidence(path: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+class _NoAliasDumper(yaml.SafeDumper):
+    """Writes a value shared by two sections (the same date) twice instead of as a YAML anchor."""
+
+    def ignore_aliases(self, data) -> bool:
+        return True
+
+
 def _dump(path: Path, data: dict) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    path.write_text(yaml.dump(data, Dumper=_NoAliasDumper, allow_unicode=True, sort_keys=False), encoding="utf-8")
 
 
 def write_evidence(path: Path, auto: dict) -> None:

@@ -240,6 +240,15 @@ def test_repo_rules_decide_a_clean_card():
     assert {q: a[0] for q, a in answers.items()} == {"clean": "예", "source": "예", "data": "예"}
 
 
+def test_write_evidence_writes_shared_values_without_yaml_aliases(tmp_path):
+    path = tmp_path / "e.yaml"
+    day = date(2026, 12, 12)
+    write_evidence(path, {"repo": {"collected": day}, "scan": {"applies": "예", "date": day}})
+    text = path.read_text(encoding="utf-8")
+    assert "&id" not in text and "*id" not in text
+    assert text.count("2026-12-12") == 2
+
+
 def test_write_evidence_keeps_operator(tmp_path):
     path = tmp_path / "evidence" / "x.yaml"
     assert read_evidence(path) == {}
