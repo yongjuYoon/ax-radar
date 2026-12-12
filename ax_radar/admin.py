@@ -66,8 +66,20 @@ OPERATOR_LABELS = {"archived": "보관(archived) 여부", "advisories": "고쳐�
                    "scan_date": "검사한 날", "scan_recommendation": "검사 권고",
                    "scan_code_critical": "실행 코드 CRITICAL 수", "scan_code_high": "실행 코드 HIGH 수"}
 NO_SKILLSPECTOR = "SkillSpector가 설치돼 있지 않아 건너뛴다. 설치해 PATH에 skillspector 명령을 두면 검사한다."
-NOT_SKILL_REPO = ("스킬 저장소(루트의 SKILL.md, skills/, .claude-plugin/plugin.json)가 아니라 자동 검사하지 않는다. "
+NOT_SKILL_REPO = ("스킬 저장소(루트의 SKILL.md, skills/, .claude-plugin/plugin.json)가 아니고 카드도 MCP 서버, 스킬, "
+                  "플러그인, 설치가 필요한 도구가 아니라 검사하지 않는다. "
                   "다른 곳에서 한 보안 검사 결과가 있으면 근거 폼에 적는다.")
+SCAN_ELSEWHERE = ("카드가 MCP 서버, 스킬, 플러그인이거나 설치가 필요한 도구라 보안 검사가 필요하다. 저장소 루트에 "
+                  "SKILL.md, skills/, .claude-plugin/plugin.json이 없어 SkillSpector는 돌리지 않는다(일반 저장소에서는 "
+                  "오래 걸리고 지적이 많다). 다른 곳에서 한 보안 검사 결과를 근거 폼에 적는다.")
+IN_REPO_SKILLSPECTOR = ("저장소 안(예: .venv)의 skillspector는 저장소 안에 있어 쓰지 않는다. "
+                        "저장소 밖에 설치한다(예: pipx install skillspector).")
+IN_REPO_GIT = "저장소 안의 git은 저장소 안에 있어 쓰지 않는다. 저장소 밖에 설치한 git을 PATH에 둔다."
+# A card that needs a security scan: an MCP server, skill or plugin by its title, summary or tags, or install: 필요.
+SCAN_WORDS = re.compile(r"mcp|skill|plugin|스킬|플러그인", re.IGNORECASE)
+REASON_TODO = ("카드 머리말의 reason은 자동으로 고치지 않는다. 바뀐 답에 맞게 reason을 사람이 고쳐야 한다"
+               "(judge가 reason을 radar.yaml과 RADAR.md에 옮긴다).")
+GROUNDS_HEADING = "## 판정과 근거"
 STATE_TEXT = {"wait": "대기", "run": "확인 중", "ok": "완료", "fail": "실패", "skip": "건너뜀"}
 STATE_MARK = {"wait": "○", "run": "◐", "ok": "✓", "fail": "✕", "skip": "–"}
 LOG_LINES = 40
@@ -356,16 +368,26 @@ def _run_agent(exe: str, args: list[str], prompt: str, root: Path, log_path: Pat
     return _spawn([exe, *args], root, log_path, timeout, stdin=prompt.encode("utf-8"))
 
 
+def _locate(root: Path, name: str) -> tuple[str | None, bool]:
+    """(the first `name` on PATH outside the repository or None, whether one inside the repository was passed over)."""
+    inside = False
+    separator = ";" if sys.platform == "win32" else ":"  # os.pathsep; this module uses os only for environ and killpg
+    for folder in os.environ.get("PATH", "").split(separator):
+        found = shutil.which(name, path=folder) if folder else None
+        if found is None:
+            continue
+        # Popen runs a relative path from the repository folder, so judge that same path.
+        resolved = (Path(found) if Path(found).is_absolute() else root / found).resolve()
+        if resolved.is_relative_to(root):  # an executable inside the repository is never the operator's tool
+            inside = True
+            continue
+        return str(Path(root, found).absolute()), inside  # run the path found; a venv's python is a symlink
+    return None, inside
+
+
 def _find_exe(root: Path, name: str) -> str | None:
     """The program `name` found on PATH, never one inside the repository; None when there is none."""
-    found = shutil.which(name, path=os.environ.get("PATH", ""))
-    if found is None:
-        return None
-    # Popen runs a relative path from the repository folder, so judge that same path.
-    resolved = (Path(found) if Path(found).is_absolute() else root / found).resolve()
-    if resolved.is_relative_to(root):  # an executable inside the repository is never the operator's tool
-        return None
-    return str(Path(root, found).absolute())  # run the path found; a venv's python is a symlink
+    return _locate(root, name)[0]
 
 
 def run_promote(root: Path, card_path: Path, agent_argv: list[str], zone: str, run_dir: Path,
@@ -489,6 +511,9 @@ def read_scan(path: Path) -> dict:
     done = data.get("analysis_completeness") if isinstance(data.get("analysis_completeness"), dict) else {}
     out = {"tool": f"SkillSpector {meta.get('skillspector_version') or ''}".strip(),
            "recommendation": str(risk.get("recommendation") or ""), **counts}
+    score = risk.get("score")
+    if isinstance(score, (int, float)) and not isinstance(score, bool):
+        out["score"] = score
     coverage = done.get("coverage_percent")
     coverage = coverage if isinstance(coverage, (int, float)) and not isinstance(coverage, bool) else None
     if coverage is not None:
@@ -588,6 +613,12 @@ def _is_skill_repo(src: Path) -> bool:
     return False
 
 
+def _card_needs_scan(card: dict) -> bool:
+    """An MCP server, skill or plugin by its title, summary or tags, or a tool that must be installed."""
+    words = [card.get("title", ""), card.get("one_liner", ""), *card.get("tags", [])]
+    return card.get("install") == "필요" or any(SCAN_WORDS.search(str(word)) for word in words)
+
+
 def _remove_tree(path: Path) -> bool:
     """Delete a folder (git's read-only objects included); False when it could not be deleted."""
     def retry(func, name, *_):
@@ -614,9 +645,11 @@ def _collect(root: Path, card: dict, run_dir: Path, today: date, steps: list[dic
     if url is None:
         steps.append({"step": "저장소 받기", "result": "건너뜀",
                       "note": "카드 주소가 GitHub 저장소(https://github.com/<소유자>/<저장소>)가 아니다"})
-    elif (git := _find_exe(root, "git")) is None:
-        steps.append({"step": "저장소 받기", "result": "실패", "note": "git 명령을 찾지 못했다"})
+    elif (found := _locate(root, "git"))[0] is None:
+        steps.append({"step": "저장소 받기", "result": "실패",
+                      "note": IN_REPO_GIT if found[1] else "git 명령을 찾지 못했다"})
     else:
+        git = found[0]
         _log_line(log, f"$ git -c credential.helper= clone --depth 1 {url}")
         code = _spawn([git, "-c", "credential.helper=", "clone", "--depth", "1", "--quiet", url, str(run_dir / "src")],
                       run_dir, log, CLONE_TIMEOUT, env={**os.environ, **GIT_ENV}, append=True)
@@ -646,12 +679,16 @@ def _collect(root: Path, card: dict, run_dir: Path, today: date, steps: list[dic
     else:
         repo["last_commit"] = last
         steps.append({"step": "마지막 커밋", "result": "통과", "note": last.isoformat()})
-    scan: dict = {"applies": "예" if _is_skill_repo(src) else "아니오"}
+    markers = _is_skill_repo(src)
+    scan: dict = {"applies": "예" if markers or _card_needs_scan(card) else "아니오"}
     if scan["applies"] == "아니오":
         steps.append({"step": name, "result": "건너뜀", "note": NOT_SKILL_REPO})
-    elif (exe := _find_exe(root, "skillspector")) is None:
-        steps.append({"step": name, "result": "건너뜀", "note": NO_SKILLSPECTOR})
+    elif not markers:
+        steps.append({"step": name, "result": "건너뜀", "note": SCAN_ELSEWHERE})
+    elif (found := _locate(root, "skillspector"))[0] is None:
+        steps.append({"step": name, "result": "건너뜀", "note": IN_REPO_SKILLSPECTOR if found[1] else NO_SKILLSPECTOR})
     else:
+        exe = found[0]
         report = run_dir / "scan.json"
         # The report is read from standard output: SkillSpector refuses --output on some platforms (Windows).
         _log_line(log, "$ skillspector scan src --no-llm --format json > scan.json")
@@ -704,6 +741,80 @@ def _set_answers(card_path: Path, answers: dict[str, str]) -> None:
         raise ValueError("규칙이 정한 답을 넣은 카드가 검증을 통과하지 못함") from None
 
 
+def _write_checked(card_path: Path, original: bytes, lines: list[str], what: str) -> None:
+    """Write edited card lines; put the card back and raise ValueError when it no longer validates."""
+    card_path.write_bytes("".join(lines).encode("utf-8"))
+    try:
+        _read_card(card_path)
+    except Exception:
+        card_path.write_bytes(original)
+        raise ValueError(f"{what}을 넣은 카드가 검증을 통과하지 못함") from None
+
+
+def _set_grounds(card_path: Path, fired: list[tuple[str, str, str, str]], source: str, today: date) -> None:
+    """Rewrite the "판정과 근거" line of each question a rule answered: (question id, answer, rule id, reason).
+
+    A missing line is added at the end of the section; a card without the section is left as it is.
+    """
+    if not fired:
+        return
+    original = card_path.read_bytes()
+    lines = original.decode("utf-8").splitlines(keepends=True)
+    bodies = [line.rstrip("\r\n") for line in lines]
+    end = bodies.index("---", 1)
+    if GROUNDS_HEADING not in bodies[end + 1:]:
+        return
+    start = bodies.index(GROUNDS_HEADING, end + 1) + 1
+    stop = next((i for i in range(start, len(bodies)) if bodies[i].startswith("## ")), len(bodies))
+    newline = "\r\n" if lines[0].endswith("\r\n") else "\n"
+    text_of = {c["id"]: c["question"] for c in CRITERIA}
+    for question, answer, rule_id, reason in fired:
+        label = text_of[question]
+        line = f"- {label}: {answer}. {reason.strip().rstrip('.')}. (자동 확인 규칙 {rule_id}, 근거 {source}, {today.isoformat()})"
+        at = next((i for i in range(start, stop) if bodies[i].startswith(f"- {label}:")), None)
+        if at is None:
+            at = stop
+            while at > start and not bodies[at - 1].strip():
+                at -= 1
+            if at > 0 and not lines[at - 1].endswith(("\n", "\r")):
+                lines[at - 1] += newline
+            lines.insert(at, line + newline)
+            bodies.insert(at, line)
+            stop += 1
+        else:
+            lines[at] = line + lines[at][len(bodies[at]):]
+            bodies[at] = line
+    _write_checked(card_path, original, lines, "규칙의 근거")
+
+
+def _set_scan_line(card_path: Path, value: str) -> bool:
+    """Set the front matter's one-line `scan:` value; False (card untouched) when it is not a plain one-line value."""
+    original = card_path.read_bytes()
+    lines = original.decode("utf-8").splitlines(keepends=True)
+    bodies = [line.rstrip("\r\n") for line in lines]
+    end = bodies.index("---", 1)
+    found = [i for i in range(1, end) if re.match(r"scan\s*:", bodies[i])]
+    if len(found) != 1:
+        return False
+    at = found[0]
+    current = bodies[at].split(":", 1)[1].strip()
+    plain = re.fullmatch(r"[^\s|>&*!'\"\[\]{}#%@`,?:-][^#\[\]{}]*", current) is not None
+    if not plain or (at + 1 < end and bodies[at + 1][:1].isspace()):
+        return False
+    lines[at] = f"scan: {value}" + lines[at][len(bodies[at]):]
+    _write_checked(card_path, original, lines, "검사 결과")
+    return True
+
+
+def _scan_text(scan: dict) -> str | None:
+    """`<recommendation> (<score>점)` for a complete automatic scan, the card's `scan:` format; None otherwise."""
+    score = scan.get("score")
+    if scan.get("complete") != "예" or not scan.get("recommendation") or score is None:
+        return None
+    shown = int(score) if float(score).is_integer() else score
+    return f"{scan['recommendation']} ({shown}점)"
+
+
 def _warnings(evidence: dict) -> list[str]:
     scan = evidence.get("scan") if isinstance(evidence.get("scan"), dict) else {}
     out = []
@@ -716,13 +827,17 @@ def _warnings(evidence: dict) -> list[str]:
     return out
 
 
-def _has(context: dict, field: str) -> bool:
+def _value(context: dict, field: str) -> object:
     node = context
     for part in field.split("."):
         if not isinstance(node, dict) or node.get(part) is None:
-            return False
+            return None
         node = node[part]
-    return True
+    return node
+
+
+def _has(context: dict, field: str) -> bool:
+    return _value(context, field) is not None
 
 
 def _hints(rules: dict, outcome: dict, evidence: dict, card: dict) -> dict[str, list[str]]:
@@ -733,6 +848,9 @@ def _hints(rules: dict, outcome: dict, evidence: dict, card: dict) -> dict[str, 
     """
     context = {**evidence, "card": card}
     rule_of = {rule["id"]: rule for rule in rules["rules"]}
+    scan = evidence.get("scan") if isinstance(evidence.get("scan"), dict) else {}
+    # No clone: the repo and scan values are LICENSE_UNKNOWN placeholders, not evidence that did not match.
+    unreached = scan.get("applies") == LICENSE_UNKNOWN
     hints: dict[str, list[str]] = {}
     for item in outcome["checked"]:
         question = item["question"]
@@ -740,17 +858,23 @@ def _hints(rules: dict, outcome: dict, evidence: dict, card: dict) -> dict[str, 
             continue
         rule = rule_of[item["id"]]
         absent = [field for field in item["failed"] if not _has(context, field)]
-        if rule["answer"] != "예" and not absent:
+        unknown = [field for field in item["failed"] if unreached and field not in absent
+                   and field.split(".")[0] in ("repo", "scan") and _value(context, field) == LICENSE_UNKNOWN]
+        if rule["answer"] != "예" and not absent and not unknown:
             continue
         parts = []
         if absent:
             parts.append("없는 근거 " + ", ".join(absent))
-        failed = [field for field in item["failed"] if field not in absent]
+        if unknown:
+            parts.append("저장소를 받지 못해 확인 못한 근거 " + ", ".join(unknown))
+        failed = [field for field in item["failed"] if field not in absent and field not in unknown]
         if failed:
             parts.append("맞지 않은 근거 " + ", ".join(failed))
         text = f"{item['id']}({rule['answer']}): {'; '.join(parts)}" + (f" - {rule['missing']}" if rule.get("missing") else "")
         hints.setdefault(question, []).append(text)
-    scan = evidence.get("scan") if isinstance(evidence.get("scan"), dict) else {}
+    if "clean" in hints and scan.get("applies") == "예" and "complete" not in scan:
+        hints["clean"].insert(0, "보안 검사가 필요한 항목인데 끝까지 한 검사 결과가 없다. "
+                                 "다른 곳에서 한 보안 검사 결과가 있으면 근거 폼에 적는다.")
     if "clean" in hints and scan.get("complete") == "아니오":
         covered = f"범위 {scan['coverage']}%" if scan.get("coverage") is not None else "범위 모름"
         hints["clean"].insert(0, f"보안 검사가 끝까지 되지 않았다({covered}). 부분 검사의 지적은 판정에 쓰지 않는다. "
@@ -806,10 +930,17 @@ def run_rules(root: Path, card_path: Path, rules: dict, run_dir: Path, now: date
         progress(2, "run")
         outcome = evaluate(rules, evidence, card, today)
         _set_answers(card_path, {question: answer for question, (answer, _, _) in outcome["answers"].items()})
+        answered = _read_card(card_path)["criteria"]
+        _set_grounds(card_path, [(q, a, rid, why) for q, (a, rid, why) in outcome["answers"].items()
+                                 if answered.get(q) != card["criteria"].get(q)], _rel(root, target), today)
+        scan_text = _scan_text(evidence.get("scan") if isinstance(evidence.get("scan"), dict) else {})
+        scan_set = scan_text is not None and scan_text != card["scan"] and _set_scan_line(card_path, scan_text)
+        if scan_text is not None and scan_text != card["scan"] and not scan_set:
+            notes.append(f"카드 머리말의 scan 줄이 한 줄 값이 아니라 고치지 않았다. 검사 결과({scan_text})를 직접 적는다.")
         changed = _read_card(card_path)
         progress(2, "ok")
         stage = 3
-        if outcome["answers"]:
+        if outcome["answers"] or scan_set:
             progress(3, "run")
             _apply_week(root, week, now)
             progress(3, "ok")
@@ -831,7 +962,7 @@ def run_rules(root: Path, card_path: Path, rules: dict, run_dir: Path, now: date
     else:
         message = "규칙이 정한 답이 없다. 부족한 근거를 채운 뒤 다시 확인한다"
     return {"ok": True, "steps": steps, "before": before, "after": after, "message": message, "outside": [],
-            "restored": [], "answers": answers,
+            "restored": [], "answers": answers, "todo": [REASON_TODO] if answers else [],
             "rules": {"label": f"{RULES_FILE} v{rules['version']}",
                       "checked": [{**item, "answer": answer_of.get(item["id"], "")} for item in outcome["checked"]],
                       "missing": _hints(rules, outcome, evidence, card),
@@ -1613,6 +1744,8 @@ def _result_text(job: dict, stages: list[dict], steps: list[dict]) -> str:
         lines.append("맞은 규칙: " + (", ".join(c["id"] for c in rules["checked"] if c["matched"]) or "없음"))
         for question, hints in rules["missing"].items():
             lines.append(f"- 부족한 근거({question}): " + "; ".join(hints))
+    for todo in result.get("todo") or []:
+        lines.append(f"할 일: {todo}")
     for warning in result.get("warnings") or []:
         lines.append(f"경고: {warning}")
     return "\n".join(lines)
@@ -1639,6 +1772,9 @@ def _rule_report(result: dict) -> list[str]:
         out.append('<div class="guide"><h4>부족한 근거와 얻는 방법</h4><ul>' + "".join(
             f"<li>{_e(question)}: {_e('; '.join(hints))}</li>" for question, hints in rules["missing"].items())
             + '</ul><p class="note">운영자 근거는 처음 화면의 항목을 펼쳐 적는다.</p></div>')
+    if result.get("todo"):
+        out.append('<div class="guide"><h4>사람이 할 일</h4><ul>'
+                   + "".join(f"<li>{_e(t)}</li>" for t in result["todo"]) + "</ul></div>")
     if result.get("warnings"):
         out.append('<div class="guide"><h4>경고(판정에는 쓰지 않음)</h4><ul>'
                    + "".join(f"<li>{_e(w)}</li>" for w in result["warnings"]) + "</ul></div>")
@@ -1890,6 +2026,9 @@ def make_admin_server(root: Path, key: str, agent_argv: list[str], zone: str, no
             if jobs.running() is not None:
                 return 409, TEXT, "다른 작업이 돌고 있음\n", ()
             try:
+                entry = _entry(root, _read_card(path)["title"])
+                if entry is None or entry["verdict"] != "연구" or entry["judged_by"] != "AI":
+                    raise ValueError("AI가 판정한 연구 항목만 근거를 적을 수 있음")
                 write_operator_evidence(evidence_path(root.resolve(), path.resolve()), values)
             except Exception as error:
                 lines = str(error).splitlines()

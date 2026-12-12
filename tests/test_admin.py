@@ -1022,12 +1022,13 @@ def test_skillspector_runs_for_skill_repositories(repo, skill, tools, tmp_path, 
     assert step_of(result, "SkillSpector")["result"] == "통과"
 
 
-def test_skillspector_is_not_run_for_other_repositories(repo, skill, tools, tmp_path):
+def test_skillspector_is_not_run_for_other_repositories(repo, tools, tmp_path):
+    card = add_card(repo, "other", "Other Tool")  # not an MCP server, skill or plugin, and nothing to install
     calls = tools(FAKE_REPO="plain")
-    result = check_rules(repo, skill, tmp_path)
+    result = check_rules(repo, card, tmp_path)
     assert result["ok"] is True, result
     assert not any(c[0] == "skillspector" for c in calls())
-    assert read_evidence(evidence_path(repo, "skill"))["scan"] == {"applies": "아니오"}
+    assert read_evidence(evidence_path(repo, "other"))["scan"] == {"applies": "아니오"}
     scan = step_of(result, "SkillSpector")
     assert scan["result"] == "건너뜀" and "폼" in scan["note"]
 
@@ -1368,3 +1369,144 @@ def test_refused_or_missing_git_means_no_git(repo, monkeypatch):
     assert admin._tree_state(repo) is None
     assert admin._zone(repo) == "internal"
     assert seen == []  # no bare "git" is started from the repository folder
+
+
+def add_card(repo, name, title, *, one_liner="작은 도구", tags="[공통]", install="불필요", clean="모름", body_line=""):
+    cards = repo / "issues" / "2026-W50" / "cards"
+    text = (CARD.format(title=title, slug=name, clean=clean)
+            .replace(f"https://example.com/{name}", f"https://github.com/example/{name}")
+            .replace("one_liner: 작은 도구", f"one_liner: {one_liner}").replace("tags: [공통]", f"tags: {tags}")
+            .replace("install: 필요", f"install: {install}"))
+    (cards / f"{name}.md").write_text(text + body_line, encoding="utf-8")
+    assert main(["--root", str(repo), "judge", "--week", "2026-W50"], now=NOW) == 0
+    return cards / f"{name}.md"
+
+
+OPERATOR_OK = {"archived": "아니오", "advisories": "없음"}
+
+
+@pytest.mark.parametrize("kind", ["mcp summary", "plugin title", "install 필요"])
+def test_mcp_plugin_or_installable_cards_need_a_scan_even_on_a_plain_repo(repo, tools, tmp_path, kind):
+    card = add_card(repo, "tool", "Plugin Tool" if kind == "plugin title" else "Tool",
+                    one_liner="작은 MCP 서버" if kind == "mcp summary" else "작은 도구",
+                    install="필요" if kind == "install 필요" else "불필요")
+    write_operator_evidence(evidence_path(repo, "tool"), OPERATOR_OK)
+    calls = tools(FAKE_REPO="plain")
+    result = check_rules(repo, card, tmp_path)
+    assert result["ok"] is True, result
+    assert not any(c[0] == "skillspector" for c in calls())  # too slow and noisy on general repositories
+    assert read_evidence(evidence_path(repo, "tool"))["scan"] == {"applies": "예"}
+    scan = step_of(result, "SkillSpector")
+    assert scan["result"] == "건너뜀" and "폼" in scan["note"] and "다른 곳" in scan["note"]
+    assert clean_answer(result) is None  # clean-ok-not-skill cannot clear it without a scan
+    assert not any(f["id"] == "clean-ok-not-skill" for f in result["rules"]["fired"])
+    assert any("다른 곳에서 한" in hint for hint in result["rules"]["missing"]["clean"])
+    write_operator_evidence(evidence_path(repo, "tool"), {"scan_recommendation": "SAFE", "scan_code_critical": 0,
+                                                          "scan_code_high": 0})
+    result = check_rules(repo, card, tmp_path, run="second")
+    assert clean_answer(result).endswith("모름 → 예")
+    assert any(f["id"] == "clean-ok-operator-scan" for f in result["rules"]["fired"])
+
+
+def test_a_plain_card_on_a_plain_repo_is_not_scanned(repo, tools, tmp_path):
+    card = add_card(repo, "plain", "Plain Tool")
+    write_operator_evidence(evidence_path(repo, "plain"), OPERATOR_OK)
+    tools(FAKE_REPO="plain")
+    result = check_rules(repo, card, tmp_path)
+    assert read_evidence(evidence_path(repo, "plain"))["scan"] == {"applies": "아니오"}
+    assert any(f["id"] == "clean-ok-not-skill" for f in result["rules"]["fired"])
+
+
+def in_repo_bin(repo, names):
+    (repo / ".venv").mkdir(exist_ok=True)
+    return make_bin(repo / ".venv" / ("Scripts" if sys.platform == "win32" else "bin"), names)
+
+
+def test_skillspector_inside_the_repository_is_not_used_and_says_so(repo, skill, tools, tmp_path, monkeypatch):
+    calls = tools(names=("git",))
+    folder = in_repo_bin(repo, ["skillspector"])
+    monkeypatch.setenv("PATH", os.environ["PATH"] + os.pathsep + str(folder))
+    result = check_rules(repo, skill, tmp_path)
+    assert not any(c[0] == "skillspector" for c in calls())
+    scan = step_of(result, "SkillSpector")
+    assert scan["result"] == "건너뜀"
+    assert "저장소 안" in scan["note"] and "pipx install skillspector" in scan["note"]
+
+
+def test_git_inside_the_repository_is_not_used_and_says_so(repo, skill, tools, tmp_path, monkeypatch):
+    tools()
+    monkeypatch.setenv("PATH", str(in_repo_bin(repo, ["git"])))
+    result = check_rules(repo, skill, tmp_path)
+    clone = step_of(result, "저장소")
+    assert clone["result"] == "실패" and "저장소 안" in clone["note"]
+
+
+def test_failed_clone_hint_says_the_clone_failed(repo, skill, tools, tmp_path):
+    skill.write_text(skill.read_text(encoding="utf-8").replace("  source: 예", "  source: 모름"), encoding="utf-8")
+    tools(FAKE_GIT="fail")
+    result = check_rules(repo, skill, tmp_path)
+    hints = " ".join(result["rules"]["missing"]["source"] + result["rules"]["missing"]["clean"])
+    assert "맞지 않은 근거" not in hints
+    assert "저장소를 받지 못해" in hints
+
+
+GROUNDS = ("\n- 알려진 결격 사유가 없는가: 모름. 보안 검사를 하지 않았다.\n"
+           "- 사내에서 써 보고 효과를 확인했는가: 모름. 아직 써 보지 않았다.\n")
+
+
+def test_rule_answers_rewrite_their_grounds_lines_and_ask_for_the_reason(repo, skill, tools, tmp_path):
+    skill.write_text(skill.read_text(encoding="utf-8") + GROUNDS.lstrip("\n"), encoding="utf-8")
+    write_operator_evidence(evidence_path(repo, "skill"), OPERATOR_OK)
+    tools()
+    result = check_rules(repo, skill, tmp_path)
+    assert clean_answer(result).endswith("모름 → 예")
+    text = skill.read_text(encoding="utf-8")
+    line = next(l for l in text.splitlines() if l.startswith("- 알려진 결격 사유가 없는가:"))
+    assert line.startswith("- 알려진 결격 사유가 없는가: 예. ") and "clean-ok-scanned" in line and "2026-12-11" in line
+    assert "보안 검사를 하지 않았다" not in text
+    assert "- 사내에서 써 보고 효과를 확인했는가: 모름. 아직 써 보지 않았다." in text  # not decided, not touched
+    assert 'reason: "확인할 것이 남았다."' in text  # the reason is left to a person
+    job = {"id": "20261212-000000-abcd", "title": "Skill Tool", "status": "done", "result": result, "mode": "rules",
+           "week": "2026-W50", "file": "skill.md",
+           "stages": [{"name": n, "status": "ok", "since": None, "seconds": 0.1} for n in RULE_STAGES]}
+    page = admin.render_job(job, KEY, False)
+    assert "reason을 사람이 고쳐야 한다" in page
+    assert "reason을 사람이 고쳐야 한다" in admin._result_text(job, job["stages"], result["steps"])
+
+
+def test_no_reason_note_when_no_answer_changed(repo, tools, tmp_path):
+    tools()
+    result = check_rules(repo, repo / "issues" / "2026-W50" / "cards" / "tiny.md", tmp_path)
+    assert result["answers"] == [] and not result.get("todo")
+
+
+def test_a_complete_scan_sets_the_card_scan_line(repo, skill, tools, tmp_path):
+    tools()
+    result = check_rules(repo, skill, tmp_path)
+    assert result["ok"] is True, result
+    assert "\nscan: REVIEW (10점)\n" in skill.read_text(encoding="utf-8")
+
+
+def test_a_partial_scan_leaves_the_card_scan_line(repo, skill, tools, tmp_path):
+    tools(scan=scan_report([], coverage=40, status="partial"))
+    check_rules(repo, skill, tmp_path)
+    assert "\nscan: 미검사\n" in skill.read_text(encoding="utf-8")
+
+
+def test_an_unsafe_scan_field_is_not_edited_and_is_noted(repo, skill, tools, tmp_path):
+    skill.write_text(skill.read_text(encoding="utf-8").replace("scan: 미검사", "scan: >\n  미검사"), encoding="utf-8")
+    tools()
+    result = check_rules(repo, skill, tmp_path)
+    assert result["ok"] is True, result
+    assert "scan: >\n  미검사" in skill.read_text(encoding="utf-8")
+    assert any("scan" in w and "직접" in w for w in result["warnings"])
+
+
+def test_evidence_is_refused_for_items_the_rule_check_cannot_take(repo, running):
+    add_card(repo, "pilot", "Pilot Tool", clean="예")  # every answer but proof is 예: an AI-judged 시범
+    app = running()
+    origin = {"Origin": f"http://127.0.0.1:{app.port}"}
+    status, _, text = app.request("POST", "/evidence", {"k": KEY, "week": "2026-W50", "file": "pilot.md",
+                                                        "archived": "아니오"}, origin)
+    assert status == 400 and "연구" in text
+    assert not evidence_path(repo, "pilot").exists()
