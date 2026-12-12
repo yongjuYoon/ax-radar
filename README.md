@@ -4,7 +4,33 @@
 
 읽는 사람은 세 무리다. SW 개발자, SW 개발자가 아닌 엔지니어(기구, 공정, 설비, 로봇), 스태프(인사, 회계, 전략, 구매 같은 지원 업무)와 마케팅(시장 조사, 콘텐츠, 고객 자료)이다. 개발자가 아니면 아래 "화면으로 보기"만 읽으면 된다.
 
-## 흐름
+> 외부 접속은 기본으로 꺼져 있다. 환경 변수 `AX_RADAR_ALLOW_NETWORK=1`을 줄 때만 `ax-radar collect`가 밖으로 접속한다(아래 "두 구역과 외부 전송"). 운영자 화면은 `127.0.0.1`에만 열린다.
+
+## 목차
+
+- [처음 보는 사람을 위한 길잡이](#처음-보는-사람을-위한-길잡이)
+- [어떻게 돌아가나](#어떻게-돌아가나)
+- [빠른 시작](#빠른-시작)
+- [쓰는 법](#쓰는-법)
+- [두 구역과 외부 전송](#두-구역과-외부-전송)
+- [주의와 하지 않는 것](#주의와-하지-않는-것)
+- [개발에 참여하기](#개발에-참여하기)
+- [파일 구조](#파일-구조)
+- [라이선스](#라이선스)
+
+## 처음 보는 사람을 위한 길잡이
+
+개발자가 아니면 "쓰는 법"의 "화면으로 보기"만 읽으면 된다. 역할마다 읽을 곳은 이렇다.
+
+| 나는 | 읽을 곳 |
+| --- | --- |
+| 개발자가 아닌 엔지니어, 스태프, 마케팅 | 쓰는 법의 "화면으로 보기"와 "바로 써 보기와 주차 기준" |
+| 판정을 올리는 운영자 | 쓰는 법의 "운영자 화면", 어떻게 돌아가나의 "판정 기준" |
+| 매주 분류와 카드를 맡는 사람 | 빠른 시작, 쓰는 법의 "명령"과 "스킬을 에이전트에 연결하기" |
+| 사내에 복제해 쓰는 사람 | 두 구역과 외부 전송, `docs/egress.md` |
+| 코드를 고치는 개발자 | 개발에 참여하기, 파일 구조 |
+
+## 어떻게 돌아가나
 
 ```mermaid
 flowchart LR
@@ -15,37 +41,7 @@ flowchart LR
     E --> F[판정 목록]
 ```
 
-## 빠른 시작
-
-1. 복제한 폴더에서 `python3 tools/clone_setup.py`를 돌린다(Windows는 `python tools/clone_setup.py`). Claude Code 세션이 시작될 때 자동으로 돌지만 조직이나 사용자 설정에서 훅이 꺼져 있으면 돌지 않으므로 직접 돌린다. 푸시 전 훅을 켜고, 사내 구역이면 공개 원격의 푸시를 막고, 끝에 `ax-radar egress-check`를 돌린다. 패키지는 다음 단계에서 설치하므로 이 단계의 마지막 줄은 `점검을 돌리지 못함 …`이다. 2단계 뒤에 같은 명령을 다시 돌리거나 `ax-radar egress-check`를 돌리면 사라진다. 출력의 뜻은 `docs/egress.md`에 있다. 공개 구역(개인 PC)에서 쓰려면 `python3 tools/clone_setup.py --zone public`(Windows는 `python tools/clone_setup.py --zone public`)을 한 번 돌린다.
-2. Python 3.11 이상을 준비하고 가상 환경에 설치한다.
-   - Ubuntu: `python3 -m venv .venv`, `source .venv/bin/activate`, `.venv/bin/pip install -e ".[dev]"`. `venv`가 없다고 나오면 `sudo apt install python3-venv`를 먼저 돌린다.
-   - Windows(PowerShell): `py -m venv .venv`, `.venv\Scripts\Activate.ps1`, `.venv\Scripts\pip install -e ".[dev]"`.
-3. 항목을 모은다. 외부 접속은 기본으로 꺼져 있으므로 환경 변수를 주고 돌린다. PowerShell은 `$env:AX_RADAR_ALLOW_NETWORK = "1"; ax-radar collect`, bash는 `AX_RADAR_ALLOW_NETWORK=1 ax-radar collect`다. 변수 없이 `ax-radar collect`를 돌리면 `오류: 외부 접속이 꺼져 있음`으로 끝나고 아무것도 쓰지 않는다. 사내 구역에서는 이 단계를 하지 않는다(아래 "두 구역과 외부 전송").
-4. 에이전트에게 "skills/radar-triage/SKILL.md를 따라 이번 주 항목을 분류해 줘"라고 시킨다.
-5. `ax-radar issue`로 주간 브리핑을 만든다. `radar.yaml`에 사람 판정이 있는 카드는 그 판정에 `(사람 판정)`을 붙여 보인다.
-6. 후보의 위에서부터 카드가 없는 3건의 카드를 쓴다. `skills/radar-card/SKILL.md`를 따른다.
-7. `ax-radar judge`로 카드의 답에서 판정을 계산해 `radar.yaml`에 반영하고, `ax-radar render`로 판정 목록(`RADAR.md`)을 만든다. 메신저나 메일로 알리려면 `ax-radar digest`가 붙여 넣을 글을 낸다.
-
-## 명령
-
-| 명령 | 하는 일 | 주요 옵션 |
-| --- | --- | --- |
-| `ax-radar collect` | 소스에서 새 항목을 모은다 | |
-| `ax-radar inbox` | 분류하지 않은 항목을 JSON으로 낸다 | `--limit`(기본 50), `--out` |
-| `ax-radar triage-apply` | 분류 JSON을 검증하고 저장한다 | 인자: 분류 JSON 파일 |
-| `ax-radar issue` | 주간 브리핑 README를 만든다 | `--week`(YYYY-Www), `--top`(기본 10) |
-| `ax-radar judge` | 그 주의 카드를 읽어 `radar.yaml`에 판정을 반영한다 | `--week`(YYYY-Www) |
-| `ax-radar digest` | 그 주의 소개 카드를 메신저나 메일에 붙여 넣을 글로 화면에 낸다(파일을 쓰지 않는다) | `--week`(YYYY-Www), `--url`(화면 주소) |
-| `ax-radar render` | `radar.yaml`로 `RADAR.md`를 만든다 | |
-| `ax-radar site` | 읽는 화면을 `site/index.html` 한 파일로 쓴다 | `--contact`(검토 요청을 받을 곳. 기본 `운영자`) |
-| `ax-radar serve` | 읽는 화면을 HTTP로 내준다 | `--host`(기본 `127.0.0.1`), `--port`(기본 8000), `--contact` |
-| `ax-radar admin` | 운영자 화면을 `127.0.0.1`에만 연다. 판정을 올리는 할 일과 "자동 확인"이 있다 | `--port`(기본 8001), `--agent`(기본 `claude -p`) |
-| `ax-radar egress-check` | 이 복제본에서 밖으로 나가는 경로가 막혀 있는지 본다 | 모든 명령 공통의 `--root`는 하위 명령 앞에 쓴다(`ax-radar --root DIR egress-check`) |
-
-모든 명령은 `--root`로 저장소 루트를 받는다. 기본은 현재 폴더다. `--root`는 하위 명령 앞에 쓴다(`ax-radar --root DIR collect`). `--out FILE`과 `triage-apply`의 파일 경로는 `--root`가 아니라 현재 폴더 기준이다.
-
-## 주간 운영
+### 주간 운영
 
 | 주기 | 할 일 | 맡는 쪽 |
 | --- | --- | --- |
@@ -57,7 +53,7 @@ flowchart LR
 
 판정 목록의 현재 상태는 [RADAR.md](RADAR.md)에 있다.
 
-## 판정 기준
+### 판정 기준
 
 판정은 여섯 질문에 `예`, `아니오`, `모름`으로 답하고, 규칙 아홉 개를 위에서부터 맞춰 처음 맞는 것으로 정한다. 질문은 이렇다.
 
@@ -78,25 +74,23 @@ flowchart LR
 
 써 본 기록이 없으면 AI는 마지막 질문에 언제나 `모름`으로 답하므로, AI 판정은 시범을 넘지 않는다. 채택은 사내에서 써 보고 효과를 확인한 것에만 붙는다. 질문의 전문과 규칙은 `skills/radar-card/SKILL.md`와 화면의 `판정 기준 보기` 단추에 있다. 같은 자료가 `ax_radar/rubric.py`에 있다.
 
-## 바로 써 보기와 주차 기준
+## 빠른 시작
 
-카드에 `trial` 블록이 있고 판정이 채택, 시범, 연구이면 화면에 "바로 써 보기" 단추가 보인다. 누르면 팝업이 열리고, 미리 해 본 결과, 내 에이전트(Claude Code, Codex, Antigravity)에 붙여 넣을 "설치하고 점검하기" 지시(복사 단추 하나), 설치 뒤 써 볼 예시 요청이 차례로 나온다. 화면은 방문자의 PC에서 아무것도 실행하지 않는다. 설치와 점검은 방문자의 에이전트가 방문자의 PC에서 한다. 직접 돌려 본 것만 "미리 해 본 결과"에 적고, 안 돌렸으면 "아직 설치해 검증하지 않았다"로 보인다.
+1. 복제한 폴더에서 `python3 tools/clone_setup.py`를 돌린다(Windows는 `python tools/clone_setup.py`). Claude Code 세션이 시작될 때 자동으로 돌지만 조직이나 사용자 설정에서 훅이 꺼져 있으면 돌지 않으므로 직접 돌린다. 푸시 전 훅을 켜고, 사내 구역이면 공개 원격의 푸시를 막고, 끝에 `ax-radar egress-check`를 돌린다. 패키지는 다음 단계에서 설치하므로 이 단계의 마지막 줄은 `점검을 돌리지 못함 …`이다. 2단계 뒤에 같은 명령을 다시 돌리거나 `ax-radar egress-check`를 돌리면 사라진다. 출력의 뜻은 `docs/egress.md`에 있다. 공개 구역(개인 PC)에서 쓰려면 `python3 tools/clone_setup.py --zone public`(Windows는 `python tools/clone_setup.py --zone public`)을 한 번 돌린다.
+2. Python 3.11 이상을 준비하고 가상 환경에 설치한다.
+   - Ubuntu: `python3 -m venv .venv`, `source .venv/bin/activate`, `.venv/bin/pip install -e ".[dev]"`. `venv`가 없다고 나오면 `sudo apt install python3-venv`를 먼저 돌린다.
+   - Windows(PowerShell): `py -m venv .venv`, `.venv\Scripts\Activate.ps1`, `.venv\Scripts\pip install -e ".[dev]"`.
+3. 항목을 모은다. 외부 접속은 기본으로 꺼져 있으므로 환경 변수를 주고 돌린다. PowerShell은 `$env:AX_RADAR_ALLOW_NETWORK = "1"; ax-radar collect`, bash는 `AX_RADAR_ALLOW_NETWORK=1 ax-radar collect`다. 변수 없이 `ax-radar collect`를 돌리면 `오류: 외부 접속이 꺼져 있음`으로 끝나고 아무것도 쓰지 않는다. 사내 구역에서는 이 단계를 하지 않는다(아래 "두 구역과 외부 전송").
+4. 에이전트에게 "skills/radar-triage/SKILL.md를 따라 이번 주 항목을 분류해 줘"라고 시킨다.
+5. `ax-radar issue`로 주간 브리핑을 만든다. `radar.yaml`에 사람 판정이 있는 카드는 그 판정에 `(사람 판정)`을 붙여 보인다.
+6. 후보의 위에서부터 카드가 없는 3건의 카드를 쓴다. `skills/radar-card/SKILL.md`를 따른다.
+7. `ax-radar judge`로 카드의 답에서 판정을 계산해 `radar.yaml`에 반영하고, `ax-radar render`로 판정 목록(`RADAR.md`)을 만든다. 메신저나 메일로 알리려면 `ax-radar digest`가 붙여 넣을 글을 낸다.
 
-소개 카드는 주차별로 본다. 주차는 ISO 주(월요일부터 일요일)이고 달은 그 주 목요일이 속한 달이다. 지난 주차의 카드는 그 주차 안에 1차 출처에서 발표되거나 나온 것만 고른다(그 주차 안에 나왔다는 날짜를 1차 출처로 증명하지 못하면 고르지 않는다). `radar.yaml`의 `week`는 그 항목을 소개한 카드의 주차다. 기준은 `skills/radar-card/SKILL.md`에 있다.
+## 쓰는 법
 
-## 운영자 화면
+### 화면으로 보기
 
-판정을 올리는 화면은 운영자만 쓴다.
-
-```
-ax-radar admin
-```
-
-그러면 `http://127.0.0.1:8001/?k=<열쇠>`가 출력된다. 열쇠는 시작할 때마다 새로 만든다. 열쇠가 없거나 틀린 요청은 403이다. `127.0.0.1`에만 열리고 주소를 바꾸는 옵션이 없다. 화면은 항목마다 다음 판정과 올리려면 할 일을 보인다. 연구 항목의 "자동 확인"은 `--agent`로 준 에이전트 명령(기본 `claude -p`)을 저장소 폴더에서 한 번 실행하고, `skills/radar-promote/SKILL.md`를 따르게 한다. 작업 전후로 `issues/`, `radar.yaml`, `RADAR.md`의 내용과 git 상태를 비교한다. 카드 밖에서 git status가 보여 주는 파일이 바뀌었거나 에이전트가 커밋을 만들었거나 카드가 검증을 통과하지 못하거나 `proof`나 이미 정해진 답이 바뀌면 작업이 실패하고, `issues/`, `radar.yaml`, `RADAR.md`는 처음대로 되돌린다. 그 밖의 파일은 되돌리지 않고 작업 화면에 목록으로 보이니 운영자가 git으로 되돌린다. 시간 제한을 넘기면 어느 운영체제에서나 에이전트와 그 자식 프로세스를 모두 끝낸다(스스로 새 세션으로 떨어져 나간 프로세스는 끝내지 못한다). 에이전트가 스스로 끝난 뒤에는 Linux와 macOS에서만 남은 프로세스를 정리한다. Windows에서는 에이전트가 끝난 뒤 남은 자식 프로세스가 계속 돌 수 있다. 이 점검이 보지 못하는 것: `.git/` 안(훅, `.git/config`, 같은 커밋에 만든 새 브랜치와 태그), git이 무시하는 파일(`.venv/`, `site/`, `admin-runs/`, `.claude/settings.local.json`), 내용이 같은 채로 index만 바뀐 것, 저장소 밖(전역 설정, 다른 폴더). git이 없거나 저장소가 아니면 `issues/`, `radar.yaml`, `RADAR.md`만 본다. 성공한 확인은 그 주차 전체를 다시 판정하므로 그 주차의 다른 카드도 다시 판정될 수 있다. 시범 항목에는 써 본 결과를 적는 단추가 있다. 사내 구역의 "웹을 열지 않는다"는 에이전트에게 주는 지시이지 차단이 아니다. 사내에서 쓸 수 있는 통제는 조직이 승인한 에이전트를 `--agent`로 고르는 것뿐이다(`docs/egress.md`).
-
-## 화면으로 보기
-
-한 쪽짜리 화면이 있다. 위에서 아래로, 머리에 레이더 그림(고리가 판정이고 점이 도구 하나)과 `판정 기준 보기` 단추가 있고, 그 아래에 직군으로 거르는 단추와 찾기 칸, `이번 주 소개 카드`(주차 단추로 지난 주차도 본다), `월별 추천`, 판정 타일이 붙은 판정 목록, `눈여겨볼 소식`, `지난 주간 브리핑`(지난 주차가 있을 때만), `검토 요청`이 이어진다. 읽기 전용이고 외부 자원을 부르지 않는다. 검토 요청을 받을 곳은 `--contact 글`로 정한다.
+읽는 화면은 왼쪽 목차(개요, 이번 주, 주차별, 월별 추천, 판정 목록, 판정 기준)와 한 번에 한 구역만 보이는 본문으로 되어 있다. 카드와 판정 목록의 항목은 한 줄로 보이고, 누르면 오른쪽 서랍에 전체 내용이 열린다. 개요의 머리에는 레이더 그림(고리가 판정이고 점이 도구 하나)이 있고, 직군으로 거르는 단추와 찾기 칸, `이번 주 소개 카드`(주차 단추로 지난 주차도 본다), 판정 타일이 붙은 판정 목록, `눈여겨볼 소식`, `지난 주간 브리핑`(지난 주차가 있을 때만), `검토 요청`이 있다. `판정 기준 보기` 단추는 판정 기준을 보여 준다. 읽기 전용이고 외부 자원을 부르지 않는다. 검토 요청을 받을 곳은 `--contact 글`로 정한다. 이 컴퓨터의 `127.0.0.1`이나 `localhost`에서 열었을 때만 왼쪽 아래에 `운영자 화면` 단추가 보이고, 다른 주소에서 열면 보이지 않는다.
 
 ```
 ax-radar serve
@@ -109,6 +103,68 @@ ax-radar serve
 - 서버는 요청마다 저장소의 파일을 읽어 화면을 만든다. `git pull`만 하면 다음 요청부터 새 내용이 보인다. 서버를 다시 띄우지 않는다.
 - 서버 없이 파일이 필요하면 `ax-radar site`를 돌린다. `site/index.html`이 생긴다. 이 파일은 git이 무시한다.
 - 접속 기록을 남기지 않는다. 누가 봤는지는 재지 않는다.
+
+### 바로 써 보기와 주차 기준
+
+카드에 `trial` 블록이 있고 판정이 채택, 시범, 연구이면 화면에 "바로 써 보기" 단추가 보인다. 누르면 팝업이 열리고, 미리 해 본 결과, 내 에이전트(Claude Code, Codex, Antigravity)에 붙여 넣을 "설치하고 점검하기" 지시(복사 단추 하나), 설치 뒤 써 볼 예시 요청이 차례로 나온다. 화면은 방문자의 PC에서 아무것도 실행하지 않는다. 설치와 점검은 방문자의 에이전트가 방문자의 PC에서 한다. 직접 돌려 본 것만 "미리 해 본 결과"에 적고, 안 돌렸으면 "아직 설치해 검증하지 않았다"로 보인다.
+
+소개 카드는 주차별로 본다. 주차는 ISO 주(월요일부터 일요일)이고 달은 그 주 목요일이 속한 달이다. 지난 주차의 카드는 그 주차 안에 1차 출처에서 발표되거나 나온 것만 고른다(그 주차 안에 나왔다는 날짜를 1차 출처로 증명하지 못하면 고르지 않는다). `radar.yaml`의 `week`는 그 항목을 소개한 카드의 주차다. 기준은 `skills/radar-card/SKILL.md`에 있다.
+
+### 운영자 화면
+
+> 이 화면은 운영자만 쓴다. `127.0.0.1`에만 열리고 주소를 바꾸는 옵션이 없다.
+
+```
+ax-radar admin
+```
+
+그러면 `http://127.0.0.1:8001/?k=<열쇠>`가 출력된다(멈추려면 Ctrl+C).
+
+- 열쇠는 시작할 때마다 새로 만든다. 열쇠 주소로 한 번 열면 브라우저에 쿠키가 남아 같은 탭이 아니어도 이어서 쓸 수 있다. 열쇠가 없거나 틀린 요청은 403이다. `127.0.0.1`이 아닌 호스트 이름으로 온 요청과 다른 곳에서 온 폼 전송도 받지 않는다.
+- 읽는 화면의 `운영자 화면` 단추는 `http://127.0.0.1:8001/`를 새 탭으로 연다. 열쇠가 없으면 403 안내가 나오므로 `ax-radar admin`을 연 터미널에 출력된 열쇠 주소를 한 번 붙여 넣는다.
+- 화면은 항목마다 다음 판정과 올리려면 할 일을 보인다. 해 볼 만한 것으로 항목마다 붙여 넣을 프롬프트(작은 시범 과제 설계, 전후 비교, 사용법 정리)가 있다.
+- 시범 항목에는 "시범 → 채택 체크리스트"가 있다. 다섯 항목을 고르면 서버가 같은 규칙으로 다시 계산해 카드에 적는다. 규칙은 "1과 4, 그리고 2나 3 가운데 하나 이상이면 효과 있음"이다(5는 권장이고 결과에 영향이 없다). 써 본 결과를 적는 메모는 선택이다.
+- 연구 항목의 "자동 확인"은 `--agent`로 준 에이전트 명령(기본 `claude -p`)을 저장소 폴더에서 한 번 실행하고, `skills/radar-promote/SKILL.md`를 따르게 한다. 작업 화면은 왼쪽에 단계 레일(준비, 에이전트 실행, 바뀐 파일 점검, 다시 판정, 결과)과 "n/N" 진행 막대를 두고, 2초마다 새로 고쳐 지금 진행 중인 단계를 펼쳐 보인다. 실패하면 무엇을 하면 되는지 안내가 나온다.
+- 작업 전후로 `issues/`, `radar.yaml`, `RADAR.md`의 내용과 git 상태를 비교한다. 카드 밖에서 git status가 보여 주는 파일이 바뀌었거나 에이전트가 커밋을 만들었거나 카드가 검증을 통과하지 못하거나 `proof`나 이미 정해진 답이 바뀌면 작업이 실패하고, `issues/`, `radar.yaml`, `RADAR.md`는 처음대로 되돌린다. 그 밖의 파일은 되돌리지 않고 작업 화면에 목록으로 보이니 운영자가 git으로 되돌린다.
+- 시간 제한을 넘기면 어느 운영체제에서나 에이전트와 그 자식 프로세스를 모두 끝낸다(스스로 새 세션으로 떨어져 나간 프로세스는 끝내지 못한다). 에이전트가 스스로 끝난 뒤에는 Linux와 macOS에서만 남은 프로세스를 정리한다. Windows에서는 에이전트가 끝난 뒤 남은 자식 프로세스가 계속 돌 수 있다.
+- 이 점검이 보지 못하는 것: `.git/` 안(훅, `.git/config`, 같은 커밋에 만든 새 브랜치와 태그), git이 무시하는 파일(`.venv/`, `site/`, `admin-runs/`, `.claude/settings.local.json`), 내용이 같은 채로 index만 바뀐 것, 저장소 밖(전역 설정, 다른 폴더). git이 없거나 저장소가 아니면 `issues/`, `radar.yaml`, `RADAR.md`만 본다.
+- 성공한 확인은 그 주차 전체를 다시 판정하므로 그 주차의 다른 카드도 다시 판정될 수 있다.
+- 사내 구역의 "웹을 열지 않는다"는 에이전트에게 주는 지시이지 차단이 아니다. 사내에서 쓸 수 있는 통제는 조직이 승인한 에이전트를 `--agent`로 고르는 것뿐이다(`docs/egress.md`).
+
+### 명령
+
+| 명령 | 하는 일 | 주요 옵션 |
+| --- | --- | --- |
+| `ax-radar collect` | 소스에서 새 항목을 모은다 | |
+| `ax-radar inbox` | 분류하지 않은 항목을 JSON으로 낸다 | `--limit`(기본 50), `--out` |
+| `ax-radar triage-apply` | 분류 JSON을 검증하고 저장한다 | 인자: 분류 JSON 파일 |
+| `ax-radar issue` | 주간 브리핑 README를 만든다 | `--week`(YYYY-Www), `--top`(기본 10) |
+| `ax-radar judge` | 그 주의 카드를 읽어 `radar.yaml`에 판정을 반영한다 | `--week`(YYYY-Www) |
+| `ax-radar digest` | 그 주의 소개 카드를 메신저나 메일에 붙여 넣을 글로 화면에 낸다(파일을 쓰지 않는다) | `--week`(YYYY-Www), `--url`(화면 주소) |
+| `ax-radar render` | `radar.yaml`로 `RADAR.md`를 만든다 | |
+| `ax-radar site` | 읽는 화면을 `site/index.html` 한 파일로 쓴다 | `--contact`(검토 요청을 받을 곳. 기본 `운영자`) |
+| `ax-radar serve` | 읽는 화면을 HTTP로 내준다 | `--host`(기본 `127.0.0.1`), `--port`(기본 8000), `--contact` |
+| `ax-radar admin` | 운영자 화면을 `127.0.0.1`에만 연다. 판정을 올리는 할 일, "자동 확인", 시범 → 채택 체크리스트가 있다 | `--port`(기본 8001), `--agent`(기본 `claude -p`) |
+| `ax-radar egress-check` | 이 복제본에서 밖으로 나가는 경로가 막혀 있는지 본다 | 모든 명령 공통의 `--root`는 하위 명령 앞에 쓴다(`ax-radar --root DIR egress-check`) |
+
+모든 명령은 `--root`로 저장소 루트를 받는다. 기본은 현재 폴더다. `--root`는 하위 명령 앞에 쓴다(`ax-radar --root DIR collect`). `--out FILE`과 `triage-apply`의 파일 경로는 `--root`가 아니라 현재 폴더 기준이다.
+
+명령의 도움말(`ax-radar --help`, `ax-radar <명령> --help`)은 한국어다.
+
+### 자동 수집
+
+`.github/workflows/collect.yml`이 매일 21:17 UTC(06:17 KST)에 돌고 `data/`를 커밋한다. Actions 탭에서 수동으로 실행할 수도 있다. 실패한 소스는 `data/runs.jsonl`의 `failed`에 남는다. 처음 며칠은 이 기록을 보고 죽은 소스를 정리한다. 워크플로가 매일 `data/`를 커밋하므로 로컬에서 `ax-radar collect`나 `ax-radar triage-apply`를 돌리기 전에 `git pull`을 먼저 한다. 워크플로가 매일 수집하므로 로컬 `collect`는 선택이다.
+
+### 설정
+
+- `sources.yaml`: 수집 소스. `type`은 `feed`, `github_releases`, `github_search` 셋이다. `filter: false`는 키워드 거름을 끈다. `keywords`는 거름에 쓰는 단어이고, `max_age_days`보다 오래된 항목은 버린다.
+- `radar.yaml`: 판정 목록. `ax-radar judge`가 쓰는 파일이다. 필드는 `name`, `url`, `what`, `tags`, `checked`, `criteria`(여섯 질문의 답), `verdict`(`criteria`에서 계산한 값), `reason`, `judged_by`, 선택 `week`(소개한 카드의 주차)와 `install`이다. 사람이 판정을 바꾸면 그 항목에 `judged_by: 사람`으로 적고 `judge`는 그 항목을 덮어쓰지 않는다. `judge`는 파일을 처음부터 다시 쓰므로 손으로 적은 줄 주석은 남지 않는다. `verdict`는 채택, 시범, 연구, 참고, 보류 중 하나이고 `tags`는 기구, 공정, 설비, 로봇, SW, 스태프, 마케팅, 공통 중에서 고른다.
+- `CONTEXT.md`: 조직 맥락. 분류와 카드 작성 때 에이전트가 읽는다.
+- 값 목록을 바꾸려면 `ax_radar/vocab.py`를 고친다.
+
+### 스킬을 에이전트에 연결하기
+
+스킬은 `skills/`에 있고 `AGENTS.md`가 가리킨다. 쓰는 도구가 스킬 폴더를 자동으로 찾게 하려면 그 도구의 스킬 위치에 두 폴더를 복사한다. 위치는 도구마다 다르므로 각 도구의 문서를 확인한다.
 
 ## 두 구역과 외부 전송
 
@@ -123,6 +179,26 @@ ax-radar serve
 
 복제본이 밀봉됐는지는 `ax-radar egress-check`로 확인한다. 이 명령은 시작 폴더와 그 부모 폴더에서 저장소를 찾는다. 저장소가 전혀 없으면 `git 저장소가 아님`이 나오는데 그때는 푸시 점검이 적용되지 않은 것이다. 복제본을 확인하는 사람은 `원격 저장소 푸시` 줄이 `공개 호스트로 가는 푸시 주소 없음`처럼 그 복제본의 결과를 말하는지 본다. `.git/config`가 다른 파일을 끌어오면(`[include]`) 그 파일을 읽지 못하므로 `설정 포함 규칙` 줄이 열림으로 나온다. 사내 구역에서는 0으로 끝나야 하고, 공개 구역에서는 1로 끝나는 것이 정상이다. 경로 목록과 사내 설치 절차는 `docs/egress.md`에 있다.
 
+## 주의와 하지 않는 것
+
+### 주의
+
+- 공개 소스만 모은다. 원문은 300자 이내 발췌와 링크만 남긴다.
+- 별 수는 부풀릴 수 있다. 새 저장소는 검사와 판정을 거친 뒤에만 쓴다.
+- 판정은 기준의 질문 답에서 계산한다. 채택은 사내에서 써 본 기록이 있을 때만 나온다.
+- `radar.yaml`의 12건은 초기 목록이다.
+- 코드는 MIT 라이선스다(`LICENSE`). 모은 항목의 제목과 요약의 권리는 각 출처에 있다.
+
+### 하지 않는 것
+
+DB, 로그인, 통계가 있는 대시보드(읽기 전용 화면 한 쪽만 내준다), LLM API 직접 호출, 메신저 발송, 개인 단위 계측, 자동 설치.
+
+### 소스 확인 상태
+
+2026-12-11 첫 실제 수집에서 소스 26개(피드 16개, GitHub 릴리스 6개, GitHub 검색 4개)가 모두 응답했다. 그 뒤의 상태는 `data/runs.jsonl`의 `failed`로 확인한다.
+
+Windows에서 `CERTIFICATE_VERIFY_FAILED`로 실패하는 소스가 있으면 그 주소를 브라우저로 한 번 열고 다시 돌린다. Windows는 루트 인증서를 처음 쓸 때 내려받는데 Python은 그 과정을 시작하지 못한다.
+
 ## 개발에 참여하기
 
 코드, 테스트, 스킬, 설정을 바꾸려면 `docs/process/DEVELOPMENT.md`의 절차를 따른다. `tools/process_gate.py`가 CI와 푸시 전 훅에서 이 절차의 산출물을 검사한다. 복제본마다 한 번 할 일은 둘이다.
@@ -133,6 +209,10 @@ claude plugin install superpowers@claude-plugins-official --scope project
 ```
 
 첫 줄은 푸시 전 훅을 켜고(`git config core.hooksPath .githooks`와 같다) 사내 구역의 푸시를 막는다. 둘째 줄은 Superpowers 플러그인을 설치하며 github.com에 닿아야 한다. 닿지 않으면 `DEVELOPMENT.md`를 손으로 따른다.
+
+### 만든 방법
+
+aidlc.sh 추천기에서 고른 Superpowers 워크플로(설계, 계획, 서브에이전트 구현, 리뷰)로 만들었다. 설계는 `docs/superpowers/specs/2026-12-11-ax-radar-design.md`, 계획은 `docs/superpowers/plans/2026-12-11-ax-radar-mvp.md`에 있다.
 
 ## 파일 구조
 
@@ -156,39 +236,6 @@ LICENSE              MIT 라이선스
 AGENTS.md  CLAUDE.md  README.md  pyproject.toml
 ```
 
-## 설정
+## 라이선스
 
-- `sources.yaml`: 수집 소스. `type`은 `feed`, `github_releases`, `github_search` 셋이다. `filter: false`는 키워드 거름을 끈다. `keywords`는 거름에 쓰는 단어이고, `max_age_days`보다 오래된 항목은 버린다.
-- `radar.yaml`: 판정 목록. `ax-radar judge`가 쓰는 파일이다. 필드는 `name`, `url`, `what`, `tags`, `checked`, `criteria`(여섯 질문의 답), `verdict`(`criteria`에서 계산한 값), `reason`, `judged_by`, 선택 `week`(소개한 카드의 주차)와 `install`이다. 사람이 판정을 바꾸면 그 항목에 `judged_by: 사람`으로 적고 `judge`는 그 항목을 덮어쓰지 않는다. `judge`는 파일을 처음부터 다시 쓰므로 손으로 적은 줄 주석은 남지 않는다. `verdict`는 채택, 시범, 연구, 참고, 보류 중 하나이고 `tags`는 기구, 공정, 설비, 로봇, SW, 스태프, 마케팅, 공통 중에서 고른다.
-- `CONTEXT.md`: 조직 맥락. 분류와 카드 작성 때 에이전트가 읽는다.
-- 값 목록을 바꾸려면 `ax_radar/vocab.py`를 고친다.
-
-## 자동 수집
-
-`.github/workflows/collect.yml`이 매일 21:17 UTC(06:17 KST)에 돌고 `data/`를 커밋한다. Actions 탭에서 수동으로 실행할 수도 있다. 실패한 소스는 `data/runs.jsonl`의 `failed`에 남는다. 처음 며칠은 이 기록을 보고 죽은 소스를 정리한다. 워크플로가 매일 `data/`를 커밋하므로 로컬에서 `ax-radar collect`나 `ax-radar triage-apply`를 돌리기 전에 `git pull`을 먼저 한다. 워크플로가 매일 수집하므로 로컬 `collect`는 선택이다.
-
-## 소스 확인 상태
-
-2026-12-11 첫 실제 수집에서 소스 26개(피드 16개, GitHub 릴리스 6개, GitHub 검색 4개)가 모두 응답했다. 그 뒤의 상태는 `data/runs.jsonl`의 `failed`로 확인한다.
-
-Windows에서 `CERTIFICATE_VERIFY_FAILED`로 실패하는 소스가 있으면 그 주소를 브라우저로 한 번 열고 다시 돌린다. Windows는 루트 인증서를 처음 쓸 때 내려받는데 Python은 그 과정을 시작하지 못한다.
-
-## 스킬을 에이전트에 연결하기
-
-스킬은 `skills/`에 있고 `AGENTS.md`가 가리킨다. 쓰는 도구가 스킬 폴더를 자동으로 찾게 하려면 그 도구의 스킬 위치에 두 폴더를 복사한다. 위치는 도구마다 다르므로 각 도구의 문서를 확인한다.
-
-## 주의
-
-- 공개 소스만 모은다. 원문은 300자 이내 발췌와 링크만 남긴다.
-- 별 수는 부풀릴 수 있다. 새 저장소는 검사와 판정을 거친 뒤에만 쓴다.
-- 판정은 기준의 질문 답에서 계산한다. 채택은 사내에서 써 본 기록이 있을 때만 나온다.
-- `radar.yaml`의 12건은 초기 목록이다.
-- 코드는 MIT 라이선스다(`LICENSE`). 모은 항목의 제목과 요약의 권리는 각 출처에 있다.
-
-## 하지 않는 것
-
-DB, 로그인, 통계가 있는 대시보드(읽기 전용 화면 한 쪽만 내준다), LLM API 직접 호출, 메신저 발송, 개인 단위 계측, 자동 설치.
-
-## 만든 방법
-
-aidlc.sh 추천기에서 고른 Superpowers 워크플로(설계, 계획, 서브에이전트 구현, 리뷰)로 만들었다. 설계는 `docs/superpowers/specs/2026-12-11-ax-radar-design.md`, 계획은 `docs/superpowers/plans/2026-12-11-ax-radar-mvp.md`에 있다.
+코드는 MIT 라이선스다(`LICENSE`). 모은 항목의 제목과 요약의 권리는 각 출처에 있다.
