@@ -345,7 +345,7 @@ def test_second_post_while_running_is_409_and_wrong_entries_are_400(running, rep
     form = {"k": KEY, "week": "2026-W50", "file": "tiny.md"}
     assert app.request("POST", "/promote", form, origin)[0] == 303
     assert app.request("POST", "/promote", {**form, "file": "second.md"}, origin)[0] == 409
-    assert app.request("POST", "/proof", {**form, "result": "효과 있음", "note": "x"}, origin)[0] == 409
+    assert app.request("POST", "/proof", {**form, "result": "효과 있음", "note": "x", "c": "1"}, origin)[0] == 409
 
 
 def test_promote_refuses_entries_that_are_not_ai_research(running, repo):
@@ -413,7 +413,7 @@ def test_proof_restores_on_any_error_and_never_500(running, repo, monkeypatch):
     before = snapshot(repo)
     app = running()
     origin = {"Origin": f"http://127.0.0.1:{app.port}"}
-    form = {"k": KEY, "week": "2026-W50", "file": "tiny.md", "result": "효과 있음", "note": "x"}
+    form = {"k": KEY, "week": "2026-W50", "file": "tiny.md", "result": "효과 있음", "note": "x", "c": "1"}
 
     def boom(*args, **kwargs):
         raise OSError("locked")
@@ -608,3 +608,71 @@ def test_job_page_steps(tmp_path):
     assert '<table class="result-table">' in page
     assert "결과 복사" in page and "처음 화면으로" in page and "같은 항목 다시 확인" in page
     assert 'name="file" value="tiny.md"' in page
+
+
+def finish(app, location):
+    for _ in range(400):
+        status, _, body = app.request("GET", location)
+        assert status == 200
+        if "작업 끝" in body:
+            return body
+        time.sleep(0.05)
+    raise AssertionError("job did not finish")
+
+
+def start_job(app):
+    origin = {"Origin": f"http://127.0.0.1:{app.port}"}
+    status, response, _ = app.request("POST", "/promote", {"k": KEY, "week": "2026-W50", "file": "tiny.md"}, origin)
+    assert status == 303
+    return finish(app, response.getheader("Location"))
+
+
+def recheck_forms(body):
+    return re.findall(r'<form method="post" action="/promote">.*?</form>', body, re.S)
+
+
+def test_recheck_is_not_offered_after_a_promotion(running):
+    body = start_job(running("ok"))
+    assert "성공" in body
+    assert recheck_forms(body) == []
+    assert re.search(r'<button[^>]*disabled[^>]*>같은 항목 다시 확인</button>', body)
+    assert "#proof" in body
+
+
+def test_recheck_is_offered_after_a_failure(running):
+    body = start_job(running("idle"))
+    assert "실패" in body
+    forms = recheck_forms(body)
+    assert len(forms) == 1 and "같은 항목 다시 확인" in forms[0] and "disabled" not in forms[0]
+    assert 'name="file" value="tiny.md"' in forms[0]
+
+
+def test_proof_with_nothing_checked_is_refused(repo, running):
+    promote(repo, "ok", repo.parent / "r7")
+    before = snapshot(repo)
+    app = running()
+    origin = {"Origin": f"http://127.0.0.1:{app.port}"}
+    status, _, body = app.request("POST", "/proof", {"k": KEY, "week": "2026-W50", "file": "tiny.md", "note": "x"}, origin)
+    assert status == 400 and "체크한 항목이 없음" in body
+    assert snapshot(repo) == before
+    assert verdict_of(repo, "Tiny Tool") == "시범"
+
+
+def test_hostile_agent_log_is_escaped(tmp_path):
+    (tmp_path / "agent.log").write_text("ok\n</script><img src=x onerror=alert(1)>\n", encoding="utf-8")
+    job = {"id": "20261212-000000-abcd", "title": "<b>T</b>", "status": "running", "result": None,
+           "run_dir": str(tmp_path), "command": "a </script>"}
+    page = admin.render_job(job, KEY)
+    assert "<img src=x" not in page and "<b>T</b>" not in page
+    assert "&lt;/script&gt;&lt;img src=x onerror=alert(1)&gt;" in page
+    assert page.count("</script>") == 1  # only the page's own script closes
+
+
+def test_side_shows_the_agent_shortened():
+    full = "C:/a/very/long/folder/that/goes/on/and/on/Scripts/python.exe C:/x/" + "y" * 60 + "/fake_agent.py slow"
+    page = admin.render_admin([], [], KEY, [], full)
+    foot = page.split('class="side-foot"', 1)[1].split("</nav>", 1)[0]
+    assert f'title="{html.escape(full)}"' in foot
+    shown = re.search(r"<code[^>]*>(.*?)</code>", foot).group(1)
+    assert shown.startswith("python.exe ") and shown.endswith("…") and len(shown) <= 41
+    assert "very/long" not in shown

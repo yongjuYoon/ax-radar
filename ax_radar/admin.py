@@ -607,6 +607,7 @@ h2 { font-size: 1.625rem; font-weight: 800; letter-spacing: -0.02em; }
   border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink); font-weight: 700; text-decoration: none; cursor: pointer;
 }
 .primary:hover { filter: brightness(1.08); }
+.primary:disabled, .secondary:disabled { opacity: 0.5; cursor: not-allowed; filter: none; }
 .secondary {
   display: inline-flex; align-items: center; justify-content: center; min-height: 2.625rem; padding: 0.25rem 1.125rem; border-radius: 10px;
   border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); font-weight: 700; text-decoration: none; cursor: pointer;
@@ -688,7 +689,7 @@ th { color: var(--muted); font-size: 0.8125rem; font-weight: 800; border-top: 0;
 @media (max-width: 767px) {
   .app { grid-template-columns: minmax(0, 1fr); }
   .side { position: static; height: auto; gap: 0.75rem; padding: 0.75rem; }
-  .nav-list { display: flex; overflow-x: auto; gap: 0.25rem; scrollbar-width: none; }
+  .nav-list { display: flex; flex-wrap: wrap; gap: 0.25rem; }
   .nav-link { flex: none; min-height: 2.25rem; font-size: 0.875rem; white-space: nowrap; }
   .side-foot { display: none; }
   .content { padding: 1.25rem 1rem 3rem; }
@@ -745,6 +746,9 @@ SCRIPT = """\
         var yes = c["1"] && c["4"] && (c["2"] || c["3"]);
         out.textContent = yes ? "효과 있음" : "효과 없음";
         out.className = "verdict-out" + (yes ? " yes" : "");
+        var any = false;
+        for (var k in c) { if (c[k]) { any = true; } }
+        form.querySelector("button[type=submit]").disabled = !any;
       }
       form.addEventListener("change", update);
       update();
@@ -926,6 +930,13 @@ def _row(entry: dict, card: dict | None, key: str, busy: bool) -> list[str]:
     return out + ["</div>", "</details>"]
 
 
+def _short_command(command: str, limit: int = 40) -> str:
+    """The program's file name and its arguments, cut to `limit` characters."""
+    program, _, rest = command.strip().partition(" ")
+    text = re.split(r"[\\/]", program.strip("\"'"))[-1] + (" " + rest if rest else "")
+    return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
 def _job_link(job: dict, key: str) -> str:
     return f'<a href="/job/{_e(job["id"])}?k={quote(key)}">{_e(job["title"])}</a>'
 
@@ -976,7 +987,8 @@ def render_admin(entries: list[dict], cards: list[dict], key: str, jobs: list[di
         main.append('<p class="empty">아직 작업이 없다.</p>')
     main.append("</section>")
     counts = {key_: len(group) for key_, group in groups.items()} | {"jobs": len(jobs)}
-    foot = f"<p>자동 확인 에이전트: <code>{_e(agent)}</code></p>" if agent else ""
+    foot = (f'<p>자동 확인 에이전트: <code title="{_e(agent)}">{_e(_short_command(agent))}</code></p>'
+            if agent else "")
     return _page("AX 레이더 운영자 화면", "", main, counts, foot=foot)
 
 
@@ -1020,8 +1032,12 @@ def _result_text(job: dict, stages: list[dict], steps: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def render_job(job: dict, key: str) -> str:
-    """The job page: a step rail with each stage's status and time, the stage in view, and the result when done."""
+def render_job(job: dict, key: str, recheck: bool | None = None) -> str:
+    """The job page: a step rail with each stage's status and time, the stage in view, and the result when done.
+
+    `recheck`: whether the item is still an AI-judged 연구 entry, so the same check can run again (default: the job
+    failed).
+    """
     result = job["result"]
     running = job["status"] == "running" or result is None
     stages = job.get("stages") or [{"name": n, "status": "wait", "since": None, "seconds": None} for n in STAGES]
@@ -1089,10 +1105,15 @@ def render_job(job: dict, key: str) -> str:
         main += [f'<pre id="result-text" hidden>{_e(_result_text(job, stages, steps))}</pre>',
                  '<div class="actions"><button type="button" class="secondary" id="copy-result" hidden>결과 복사</button>',
                  f'<a class="{"primary" if result["ok"] else "secondary"}" href="/?k={quote(key)}">처음 화면으로</a>']
-        if job.get("week") and job.get("file"):
+        if recheck is None:
+            recheck = not result["ok"]
+        if recheck and job.get("week") and job.get("file"):
             main.append(f'<form method="post" action="/promote">{_hidden(key, job["week"], job["file"])}'
-                        f'<button type="submit" class="{"secondary" if result["ok"] else "primary"}">같은 항목 다시 확인'
-                        '</button></form>')
+                        '<button type="submit" class="primary">같은 항목 다시 확인</button></form>')
+        else:
+            main.append('<button type="button" class="secondary" disabled>같은 항목 다시 확인</button>'
+                        f'<span class="note">연구 항목이 아니라 다시 확인할 것이 없다. '
+                        f'<a href="/?k={quote(key)}#proof">시범 → 채택</a>에서 결과를 적는다.</span>')
         main.append("</div>")
     main += ["</div>", "</div>"]
     return _page("작업 중" if running else "작업 결과", "jobs", main, refresh=running, home=f"/?k={quote(key)}")
@@ -1159,6 +1180,8 @@ def make_admin_server(root: Path, key: str, agent_argv: list[str], zone: str, no
         if any(value not in ("1", "2", "3", "4", "5") for value in given):
             return 400, TEXT, "체크리스트 값이 잘못됨\n", ()
         checked = {int(value) for value in given}
+        if not checked:
+            return 400, TEXT, "체크한 항목이 없음\n", ()
         with jobs.lock:
             if jobs.running() is not None:
                 return 409, TEXT, "다른 작업이 돌고 있음\n", ()
@@ -1213,7 +1236,10 @@ def make_admin_server(root: Path, key: str, agent_argv: list[str], zone: str, no
                 return 200, HTML, render_admin(load_radar(root / "radar.yaml"), _all_cards(root), key, jobs.items,
                                              shlex.join(agent_argv)), extra
             if path.startswith("/job/") and JOB_ID.fullmatch(path[5:]) and jobs.get(path[5:]):
-                return 200, HTML, render_job(jobs.get(path[5:]), key), extra
+                job = jobs.get(path[5:])
+                entry = _entry(root, job["title"]) if (root / "radar.yaml").is_file() else None
+                still_open = entry is not None and entry["verdict"] == "연구" and entry["judged_by"] == "AI"
+                return 200, HTML, render_job(job, key, still_open), extra
             return 404, TEXT, "찾을 수 없음\n", ()
         origin = headers.get("Origin")
         if origin != f"http://127.0.0.1:{port}" and (origin is not None or from_cookie):
