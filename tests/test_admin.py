@@ -134,7 +134,7 @@ def test_get_with_key_shows_entries_and_steps(running):
     assert "자동 확인" in body
     csp = response.getheader("Content-Security-Policy")
     assert "form-action 'self'" in csp and "script" not in csp
-    assert response.getheader("Referrer-Policy") == "no-referrer"
+    assert response.getheader("Referrer-Policy") == "same-origin"
     assert response.getheader("X-Content-Type-Options") == "nosniff"
     assert response.getheader("Cache-Control") == "no-store"
     assert "<script" not in body
@@ -427,3 +427,48 @@ def test_a_vanished_card_is_a_korean_error_not_500(running, repo):
     assert app.request("POST", "/proof", {**form, "result": "효과 있음", "note": "x"}, origin)[0] in (400, 409)
     with pytest.raises(ValueError):
         admin._read_card(cards / "tiny.md")
+
+
+def cookie_of(response):
+    raw = response.getheader("Set-Cookie")
+    return raw, raw.split(";")[0] if raw else ""
+
+
+def test_post_with_same_origin_reaches_job(running):
+    app = running("ok")
+    form = {"k": KEY, "week": "2026-W50", "file": "tiny.md"}
+    status, response, _ = app.request("POST", "/promote", form, {"Origin": f"http://127.0.0.1:{app.port}"})
+    assert status == 303 and response.getheader("Location").startswith("/job/")
+
+
+def test_post_with_null_origin_refused_with_its_own_message(running):
+    status, _, body = running().request("POST", "/promote", {"k": KEY, "week": "2026-W50", "file": "tiny.md"},
+                                        {"Origin": "null"})
+    assert status == 403 and "다른 곳에서 온 요청이라 받지 않음" in body
+
+
+def test_keyed_visit_sets_cookie_and_cookie_opens_root(running):
+    app = running()
+    _, response, _ = app.request("GET", f"/?k={KEY}")
+    raw, pair = cookie_of(response)
+    assert pair == f"axradar_admin={KEY}"
+    assert "HttpOnly" in raw and "SameSite=Strict" in raw and "Path=/" in raw
+    status, _, body = app.request("GET", "/", headers={"Cookie": f"other=1; {pair}"})
+    assert status == 200 and "Tiny Tool" in body
+
+
+def test_cookie_post_needs_same_origin(running):
+    app = running("ok")
+    cookie = {"Cookie": f"axradar_admin={KEY}"}
+    form = {"week": "2026-W50", "file": "tiny.md"}
+    status, _, _ = app.request("POST", "/promote", form, cookie)
+    assert status == 403
+    status, _, _ = app.request("POST", "/promote", form, {**cookie, "Origin": "null"})
+    assert status == 403
+    status, _, _ = app.request("POST", "/promote", form, {**cookie, "Origin": f"http://127.0.0.1:{app.port}"})
+    assert status == 303
+
+
+def test_no_key_shows_guide(running):
+    status, _, body = running().request("GET", "/")
+    assert status == 403 and "열쇠 주소로 처음 연다" in body

@@ -29,7 +29,7 @@ ZONES = ("internal", "public")
 ADMIN_CSP = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 HEADERS = (
     ("Content-Security-Policy", ADMIN_CSP),
-    ("Referrer-Policy", "no-referrer"),
+    ("Referrer-Policy", "same-origin"),
     ("X-Content-Type-Options", "nosniff"),
     ("Cache-Control", "no-store"),
 )
@@ -39,6 +39,7 @@ JOB_ID = re.compile(r"\d{8}-\d{6}-[0-9a-f]{4}")
 PROOF_HEADING = "## 써 본 결과"
 TEXT = "text/plain; charset=utf-8"
 HTML = "text/html; charset=utf-8"
+COOKIE = "axradar_admin"
 NO_AGENT = "에이전트 명령을 찾지 못함"
 
 
@@ -575,24 +576,46 @@ def make_admin_server(root: Path, key: str, agent_argv: list[str], zone: str, no
                 return 400, TEXT, f"오류: {shown}\n", ()
         return 303, TEXT, "", (("Location", f"/?k={quote(key)}"),)
 
+    def cookie_key(headers: Mapping[str, str]) -> str:
+        for part in (headers.get("Cookie") or "").split(";"):
+            name, _, value = part.strip().partition("=")
+            if name == COOKIE:
+                return value
+        return ""
+
     def app(method: str, raw: str, headers: Mapping[str, str], body: bytes, port: int):
         denied = (403, TEXT, "열쇠가 맞지 않음\n", ())
+        guide = (403, TEXT, "열쇠 주소로 처음 연다. 운영자 화면을 연 터미널에 출력된 주소(?k=...)를 브라우저에 붙여 넣는다.\n", ())
+        foreign = (403, TEXT, "다른 곳에서 온 요청이라 받지 않음\n", ())
         if headers.get("Host") not in (None, f"127.0.0.1:{port}"):
             return denied
         split = urlsplit(raw)
         path = split.path
+        form: Mapping[str, list[str]] = {}
         if method == "GET":
-            if not authorized(parse_qs(split.query).get("k", [""])[0]):
-                return denied
-            if path == "/":
-                return 200, HTML, render_admin(load_radar(root / "radar.yaml"), _all_cards(root), key, jobs.items), ()
-            if path.startswith("/job/") and JOB_ID.fullmatch(path[5:]) and jobs.get(path[5:]):
-                return 200, HTML, render_job(jobs.get(path[5:]), key), ()
-            return 404, TEXT, "찾을 수 없음\n", ()
-        form = parse_qs(body.decode("utf-8", errors="replace"), keep_blank_values=True)
-        origin = headers.get("Origin")
-        if not authorized(form.get("k", [""])[0]) or (origin is not None and origin != f"http://127.0.0.1:{port}"):
+            given = parse_qs(split.query).get("k", [""])[0]
+        else:
+            form = parse_qs(body.decode("utf-8", errors="replace"), keep_blank_values=True)
+            given = form.get("k", [""])[0]
+        from_cookie = False
+        if not given:
+            given, from_cookie = cookie_key(headers), True
+        if not given:
+            return guide
+        if not authorized(given):
             return denied
+        extra: tuple = ()
+        if method == "GET":
+            if not from_cookie:
+                extra = (("Set-Cookie", f"{COOKIE}={key}; HttpOnly; SameSite=Strict; Path=/"),)
+            if path == "/":
+                return 200, HTML, render_admin(load_radar(root / "radar.yaml"), _all_cards(root), key, jobs.items), extra
+            if path.startswith("/job/") and JOB_ID.fullmatch(path[5:]) and jobs.get(path[5:]):
+                return 200, HTML, render_job(jobs.get(path[5:]), key), extra
+            return 404, TEXT, "찾을 수 없음\n", ()
+        origin = headers.get("Origin")
+        if origin != f"http://127.0.0.1:{port}" and (origin is not None or from_cookie):
+            return foreign
         if path == "/promote":
             return promote(form)
         if path == "/proof":
