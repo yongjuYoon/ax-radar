@@ -13,7 +13,8 @@ from urllib.parse import urlsplit
 from ax_radar.issue import (card_sections, iso_week, month_label, month_of_week, read_cards, week_candidates,
                             week_label, week_range, week_span)
 from ax_radar.render import STALE_DAYS, human_verdicts
-from ax_radar.rubric import CRITERIA, RULE_CONDITIONS, RULES, VERDICT_INFO, VERDICT_SHORT
+from ax_radar.rubric import CRITERIA, RULE_CONDITIONS, RULES, VERDICT_INFO, VERDICT_SHORT, next_steps
+from ax_radar.trial import agent_prompt
 from ax_radar.vocab import TAGS, VERDICTS
 
 CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
@@ -23,6 +24,7 @@ LIST_EMPTY_NOTE = ('<p class="empty" id="no-match" hidden>고른 조건에 맞�
                    "직군이나 판정을 전체로 바꾸거나 찾는 낱말을 지워 본다.</p>")
 FILTER_TAGS = tuple(tag for tag in TAGS if tag != "공통")
 STATEMENT = ("우리 일에 쓸 만한 AI 도구를 매주 고르고,", "써도 되는지를 알려 준다.")
+TRY_VERDICTS = ("채택", "시범", "연구")
 MONTH_GROUPS = (("써 볼 만한 것", ("채택", "시범")), ("확인 중인 것", ("연구",)), ("그 밖", ("참고", "보류")))
 NO_NEWS_YET = "이 주는 소식을 모으기 전이다."
 STEPS = (("내 직군을 고른다", ""), ("소개 카드를 읽는다", "#cards"), ("써도 되는지 판정을 본다", "#radar"))
@@ -255,10 +257,13 @@ h2 { font-size: 1.5rem; font-weight: 800; letter-spacing: -0.02em; }
 .card[open] .more::after, .why[open] > summary::after { transform: translateY(2px) rotate(225deg); }
 .card:not([open]) .when-open, .card[open] .when-closed, .card[open] .excerpts { display: none; }
 .card-body { display: grid; gap: 1.5rem 2.5rem; padding: 1.25rem 1.25rem 1.5rem; border-top: 1px solid var(--line); }
-.card-text { max-width: 44rem; min-width: 0; }
+.card-text { max-width: 68ch; min-width: 0; }
 .card-text h4 { margin: 1.25rem 0 0.25rem; font-size: 1rem; font-weight: 800; }
 .card-text h4:first-child { margin-top: 0; }
 .card-text ul { padding-left: 1.25rem; }
+.block { margin: 0 0 1.25rem; padding-left: 0.875rem; border-left: 2px solid var(--line-strong); }
+.block h4, .card-text .block h4:first-child { margin: 0 0 0.375rem; color: var(--muted); font-size: 0.8125rem; font-weight: 800; }
+.block > :last-child { margin-bottom: 0; }
 .card-text li { margin: 0.25rem 0; }
 .card-facts { align-self: start; min-width: 0; padding: 1rem 1.125rem; border-radius: 12px; background: var(--page); font-size: 0.9375rem; }
 .facts > div { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: 0.5rem; padding: 0.3125rem 0; }
@@ -353,6 +358,18 @@ h2 { font-size: 1.5rem; font-weight: 800; letter-spacing: -0.02em; }
 .month-row .one-liner { flex: 1 1 14rem; color: var(--sub); }
 .month-row .month-week { color: var(--muted); font-size: 0.875rem; }
 
+/* try it */
+.try { margin-left: 0.25rem; }
+.month-row .try, .entry-head .try { margin-left: auto; }
+.trial { margin-top: 0.5rem; }
+.trial > summary { font-weight: 800; cursor: pointer; }
+.trial-tool { margin: 0.75rem 0 0; }
+.help .trial-step h4, .trial-step h4 { margin: 0 0 0.375rem; color: var(--muted); font-size: 0.8125rem; font-weight: 800; }
+.trial-step { margin: 1rem 0 0; padding-left: 0.875rem; border-left: 2px solid var(--line-strong); }
+.trial-step p { margin: 0 0 0.375rem; }
+.trial-step pre { margin: 0 0 0.5rem; padding: 0.75rem 1rem; border-radius: 12px; background: var(--page); font-size: 0.875rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.trial-result { white-space: pre-wrap; overflow-wrap: anywhere; }
+
 /* request */
 .request { padding: 1.375rem 1.5rem; border-radius: 16px; border: 1px solid var(--accent-line); background: var(--accent-soft); }
 .request h2 { font-size: 1.1875rem; }
@@ -374,8 +391,8 @@ dialog::backdrop { background: rgba(8, 15, 30, 0.6); }
 }
 dialog:modal .help-head { position: sticky; top: 0; z-index: 1; }
 .help-head h2 { font-size: 1.25rem; }
-#close-help { min-height: 2.25rem; padding: 0.1875rem 1rem; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); font-weight: 700; cursor: pointer; }
-#close-help:hover { border-color: var(--ink); }
+#close-help, #close-trial { min-height: 2.25rem; padding: 0.1875rem 1rem; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); font-weight: 700; cursor: pointer; }
+#close-help:hover, #close-trial:hover { border-color: var(--ink); }
 .help-body { padding: 0.25rem 1.5rem 1.75rem; }
 .help h3 { margin: 1.75rem 0 0.625rem; font-size: 1.0625rem; font-weight: 800; }
 .help h4 { margin: 1.125rem 0 0.375rem; font-size: 1rem; font-weight: 800; }
@@ -459,6 +476,9 @@ SCRIPT = """\
   var listNote = document.getElementById("no-match");
   var items = document.querySelectorAll(".item");
   var notes = document.querySelectorAll(".card-grid > .empty, .news-grid > .empty");
+  var tryBox = document.getElementById("trial");
+  var tryFill = tryBox ? tryBox.querySelector(".trial-fill") : null;
+  var tryButtons = document.querySelectorAll("button[data-trial]");
   var groups = document.querySelectorAll(".group");
   var monthGroups = document.querySelectorAll(".month-group");
   var tagButtons = document.querySelectorAll("button[data-filter-tag]");
@@ -473,7 +493,7 @@ SCRIPT = """\
   var dotOf = {};
   for (var i = 0; i < items.length; i++) {
     var copy = items[i].cloneNode(true);
-    var skip = copy.querySelectorAll(".answers, .rule-line");
+    var skip = copy.querySelectorAll(".answers, .rule-line, .trial, .try");
     for (var s = 0; s < skip.length; s++) {
       skip[s].parentNode.removeChild(skip[s]);
     }
@@ -633,6 +653,67 @@ SCRIPT = """\
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
         toFilters();
+      }
+    });
+  }
+
+  function copyText(button) {
+    var pre = button.parentNode.querySelector("pre");
+    var fail = function () {
+      var range = document.createRange();
+      range.selectNodeContents(pre);
+      var selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      button.textContent = "복사하지 못했다. 골라 둔 글을 직접 복사한다";
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(pre.textContent).then(function () {
+        button.textContent = "복사했다";
+      }, fail);
+    } else {
+      fail();
+    }
+  }
+
+  function openTrial(id) {
+    var card = document.getElementById(id);
+    var source = card ? card.querySelector("details.trial > .trial-body") : null;
+    if (!source) {
+      return;
+    }
+    while (tryFill.firstChild) {
+      tryFill.removeChild(tryFill.firstChild);
+    }
+    var copy = source.cloneNode(true);
+    var copies = copy.querySelectorAll("button[data-copy]");
+    for (var c = 0; c < copies.length; c++) {
+      copies[c].hidden = false;
+      copies[c].addEventListener("click", function () {
+        copyText(this);
+      });
+    }
+    tryFill.appendChild(copy);
+    tryBox.showModal();
+  }
+
+  if (tryBox) {
+    var foldedTrials = document.querySelectorAll("details.trial");
+    for (var f = 0; f < foldedTrials.length; f++) {
+      foldedTrials[f].hidden = true;
+    }
+    for (var y = 0; y < tryButtons.length; y++) {
+      tryButtons[y].hidden = false;
+      tryButtons[y].addEventListener("click", function () {
+        openTrial(this.getAttribute("data-trial"));
+      });
+    }
+    document.getElementById("close-trial").addEventListener("click", function () {
+      tryBox.close();
+    });
+    tryBox.addEventListener("click", function (event) {
+      if (event.target === tryBox) {
+        tryBox.close();
       }
     });
   }
@@ -916,7 +997,7 @@ def _why(entry: dict) -> list[str]:
     return lines + _rule_detail(entry["rule"], entry["rule_text"], entry["criteria"]) + ["</div>", "</details>"]
 
 
-def _entry(entry: dict, number: int, today: date) -> list[str]:
+def _entry(entry: dict, number: int, today: date, try_id: str = "") -> list[str]:
     facts = [_e(INSTALL_TEXT.get(entry["install"], "")), f"{_e(entry['judged_by'])} 판정",
              f"확인 {entry['checked'].isoformat()}"]
     meta = "".join(f"<li>{value}</li>" for value in facts if value)
@@ -925,7 +1006,8 @@ def _entry(entry: dict, number: int, today: date) -> list[str]:
     meta += f"<li>들어온 때 {_e(_week_text(entry['week']))}</li>"
     return [f'<div class="item entry" id="v{number}" {_item_attrs("verdict", entry["tags"], entry["verdict"])}>',
             f'<div class="entry-head">{_badge(entry["verdict"])}'
-            f'<h4 class="name">{link(entry["name"], entry["url"])}</h4>{_facts([_e(tag) for tag in entry["tags"]])}</div>',
+            f'<h4 class="name">{link(entry["name"], entry["url"])}</h4>{_facts([_e(tag) for tag in entry["tags"]])}'
+            f'{_try_button(try_id) if try_id else ""}</div>',
             f'<p class="what">{_e(entry["what"])}</p>', f'<p class="reason">{_e(entry["reason"])}</p>',
             f'<ul class="meta">{meta}</ul>', *_why(entry), "</div>"]
 
@@ -939,7 +1021,8 @@ def _tile(value: str, count: int, action: str) -> str:
             f'<span class="tile-count"><b>{count}</b>건</span><span class="tile-do">{_e(action)}</span></button>')
 
 
-def _radar_section(groups: list[tuple[str, list[dict]]], ids: dict[int, int], today: date) -> list[str]:
+def _radar_section(groups: list[tuple[str, list[dict]]], ids: dict[int, int], today: date,
+                   tries: dict[str, str]) -> list[str]:
     total = sum(len(group) for _, group in groups)
     lines = ['<section id="radar">', '<div class="section-head"><h2>판정 목록</h2></div>']
     if not total:
@@ -957,7 +1040,8 @@ def _radar_section(groups: list[tuple[str, list[dict]]], ids: dict[int, int], to
         if group:
             lines.append('<div class="panel">')
             for entry in group:
-                lines += _entry(entry, ids[id(entry)], today)
+                try_id = tries.get(entry["name"].casefold(), "") if entry["verdict"] in TRY_VERDICTS else ""
+                lines += _entry(entry, ids[id(entry)], today, try_id)
             lines.append("</div>")
         else:
             lines.append(f'<p class="none">아직 {_e(verdict)} 판정을 받은 것이 없다.</p>')
@@ -968,6 +1052,76 @@ def _radar_section(groups: list[tuple[str, list[dict]]], ids: dict[int, int], to
 # -- weekly briefings ------------------------------------------------------------
 
 
+def _shown_verdict(card: dict, overrides: dict[str, dict]) -> str:
+    human = overrides.get(card["title"].casefold())
+    return human["verdict"] if human else card["verdict"]
+
+
+def _tryable(card: dict, overrides: dict[str, dict]) -> bool:
+    return bool(card.get("trial")) and _shown_verdict(card, overrides) in TRY_VERDICTS
+
+
+def _try_button(card_id: str) -> str:
+    return f'<button type="button" class="control try" data-trial="{_e(card_id)}" hidden>바로 써 보기</button>'
+
+
+def _open_questions(card: dict) -> list[str]:
+    """The questions 1-5 still answered 모름, as the study card's try instruction lists them."""
+    try:
+        steps = next_steps(card["criteria"])["steps"]
+    except ValueError:
+        return []
+    return [f"질문 {step['number']}({step['question']})" for step in steps if step["current"] == "모름" and step["number"] <= 5]
+
+
+def _copy_step(title: str, text: str) -> list[str]:
+    return ['<section class="trial-step">', f"<h4>{title}</h4>", f"<pre>{_e(text)}</pre>",
+            '<button type="button" class="control" data-copy hidden>복사</button>', "</section>"]
+
+
+def _trial_details(card: dict, verdict: str) -> list[str]:
+    """The try-it text folded into the card (read as is without script; the popup copies it)."""
+    trial = card["trial"]
+    questions = _open_questions(card) if verdict == "연구" else []
+    lines = ['<details class="trial">', "<summary>바로 써 보기</summary>", '<div class="trial-body">',
+             f'<p class="trial-tool"><strong>{_e(card["title"])}</strong> {_badge(verdict)}</p>']
+    if questions:
+        lines += ["<p>아직 확인이 남은 도구다. 남은 것:</p>", "<ul>" + "".join(f"<li>{_e(q)}</li>" for q in questions) + "</ul>"]
+    lines += ['<section class="trial-step">', "<h4>미리 해 본 결과</h4>"]
+    if "verified" in trial:
+        lines += [f"<p>확인한 날: {_e(trial['verified'])}</p>", f"<p>환경: {_e(trial['verified_on'])}</p>",
+                  f'<p class="trial-result">{_e(trial["verified_result"])}</p>']
+    else:
+        lines.append("<p>우리는 아직 설치해 보지 않았다.</p>")
+    lines.append("</section>")
+    lines += _copy_step("내 PC에 설치하고 점검하기", agent_prompt(card, verdict, questions))
+    lines += _copy_step("써 보기 예시", trial["prompt"])
+    return lines + ["</div>", "</details>"]
+
+
+def _card_text(body: str) -> list[str]:
+    """The card body as labelled blocks: text before the first `## ` heading, then one block per section."""
+    lead: list[str] = []
+    chunks: list[tuple[str, list[str]]] = []
+    for line in body.splitlines():
+        if line.startswith("## "):
+            chunks.append((line[3:].strip(), []))
+        elif chunks:
+            chunks[-1][1].append(line)
+        else:
+            lead.append(line)
+    lines = [f'<section class="block">{md_to_html(chr(10).join(lead))}</section>'] if "".join(lead).strip() else []
+    for name, text in chunks:
+        lines.append(f'<section class="block"><h4>{_e(name)}</h4>{md_to_html(chr(10).join(text))}</section>')
+    return lines
+
+
+def _trial_dialog() -> list[str]:
+    return ['<dialog id="trial" aria-label="바로 써 보기">', '<div class="help">',
+            '<div class="help-head"><h2>바로 써 보기</h2><button type="button" id="close-trial">닫기</button></div>',
+            '<div class="help-body trial-fill"></div>', "</div>", "</dialog>"]
+
+
 def _card_id(week: str, card: dict) -> str:
     return f"c-{week}-{card.get('slug') or Path(card['file']).stem}"
 
@@ -975,10 +1129,12 @@ def _card_id(week: str, card: dict) -> str:
 def _card(card: dict, overrides: dict[str, dict], week: str) -> list[str]:
     human = overrides.get(card["title"].casefold())
     verdict, judged = (human["verdict"], "사람 판정") if human else (card["verdict"], "AI 판정")
+    card_id = _card_id(week, card)
+    tryable = _tryable(card, overrides)
     facts = [_e(INSTALL_TEXT.get(card["install"], "")), f"처음 써 보는 데 약 {_e(card['time'])}" if card["time"] else ""]
     where = _first_paragraph(card_sections(card["body"]).get("우리 일의 어디에", ""))
     excerpts = [("판정 이유", card["reason"]), ("우리 일의 어디에", where)]
-    lines = [f'<details class="item card v-{_e(verdict)}" id="{_e(_card_id(week, card))}" {_item_attrs("card", card["tags"], verdict)}>',
+    lines = [f'<details class="item card v-{_e(verdict)}" id="{_e(card_id)}" {_item_attrs("card", card["tags"], verdict)}>',
              "<summary>",
              f'<span class="card-verdict">{_badge(verdict)}'
              f'<span class="verdict-do">{_e(VERDICT_SHORT.get(verdict, ""))}</span>'
@@ -989,9 +1145,11 @@ def _card(card: dict, overrides: dict[str, dict], week: str) -> list[str]:
              *(f'<span class="excerpt"><span class="excerpt-name">{name}</span>'
                f'<span class="excerpt-text">{_e(text)}</span></span>' for name, text in excerpts if text),
              "</span>",
-             f'<span class="card-foot">{_facts([_e(tag) for tag in card["tags"]], inline=True)}<span class="more">'
+             f'<span class="card-foot">{_facts([_e(tag) for tag in card["tags"]], inline=True)}'
+             f'{_try_button(card_id) if tryable else ""}<span class="more">'
              '<span class="when-closed">자세히 보기</span><span class="when-open">접기</span></span></span>',
-             "</summary>", '<div class="card-body">', '<div class="card-text">', md_to_html(card["body"]), "</div>",
+             "</summary>", '<div class="card-body">', '<div class="card-text">', *_card_text(card["body"]),
+             *(_trial_details(card, verdict) if tryable else []), "</div>",
              '<div class="card-facts">', '<dl class="facts">',
              f'<div><dt>판정</dt><dd>{_badge(verdict)}<span class="judged">{judged}</span></dd></div>',
              f'<div><dt>판정 이유</dt><dd>{_e(card["reason"])}</dd></div>']
@@ -1089,7 +1247,8 @@ def _month_rows(rows: list[dict]) -> list[str]:
         one = f'<span class="one-liner">{_e(card["one_liner"])}</span>' if row["full"] else ""
         lines.append(f'<li class="item month-row" {_item_attrs("month", card["tags"], row["verdict"])}>'
                      f'{_badge(row["verdict"])}<strong>{_e(card["title"])}</strong>{one}'
-                     f'<span class="month-week">{_e(week_label(row["week"]))}</span></li>')
+                     f'<span class="month-week">{_e(week_label(row["week"]))}</span>'
+                     f'{_try_button(row["try"]) if row["try"] else ""}</li>')
     return lines + ["</ul>"]
 
 
@@ -1104,7 +1263,8 @@ def _months_section(issues: list[dict], entries: list[dict], overrides: dict[str
         for card in issue["cards"]:
             key = card["title"].casefold()
             verdict = overrides[key]["verdict"] if key in overrides else named.get(key, card["verdict"])
-            rows.append({"card": card, "verdict": verdict, "week": issue["week"]})
+            rows.append({"card": card, "verdict": verdict, "week": issue["week"],
+                         "try": _card_id(issue["week"], card) if _tryable(card, overrides) else ""})
     ordered = sorted(months, reverse=True)
     lines += ['<p class="lead">달마다 그 달 주차의 카드를 판정 순으로 모았다. 기본은 가장 최근 달이다.</p>',
               _switch("data-month", "달", [(m, month_label(m)) for m in ordered])]
@@ -1148,6 +1308,11 @@ def render_site(entries: list[dict], issues: list[dict], today: date, contact: s
               for verdict in verdicts]
     ids = {id(entry): number for number, entry in
            enumerate((entry for _, group in groups for entry in group), start=1)}
+    tries: dict[str, str] = {}                            # card name -> id of its newest card with a try button
+    for issue in issues:
+        for c in issue["cards"]:
+            if _tryable(c, overrides):
+                tries.setdefault(c["title"].casefold(), _card_id(issue["week"], c))
     latest = issues[0] if issues else None
     contact = contact.strip()
     lines = ["<!DOCTYPE html>", '<html lang="ko">', "<head>", '<meta charset="utf-8">',
@@ -1157,8 +1322,8 @@ def render_site(entries: list[dict], issues: list[dict], today: date, contact: s
              "<title>AX 레이더</title>", "<style>", STYLE, "</style>", "</head>", "<body>",
              *_hero(groups, ids, latest, today), *_filters(), '<main class="wrap">',
              *_cards_section(issues, overrides, today), *_months_section(issues, entries, overrides),
-             *_radar_section(groups, ids, today)]
+             *_radar_section(groups, ids, today, tries)]
     lines += ['<section id="request" class="request">', "<h2>검토 요청</h2>",
               f"<p>보고 싶은 도구가 있다면 도구 이름과 주소를 {_e(contact) if contact else '운영자'}에게 보낸다.</p>",
-              "</section>", *_help_dialog(), "</main>", "<script>", SCRIPT, "</script>", "</body>", "</html>"]
+              "</section>", *_help_dialog(), *(_trial_dialog() if tries else []), "</main>", "<script>", SCRIPT, "</script>", "</body>", "</html>"]
     return "\n".join(lines) + "\n"

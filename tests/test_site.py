@@ -12,6 +12,7 @@ from ax_radar import site
 from ax_radar.cli import build_site, main
 from ax_radar.issue import week_candidates
 from ax_radar.rubric import CRITERIA, RULE_CONDITIONS, RULES, VERDICT_INFO
+from ax_radar.trial import agent_prompt
 from ax_radar.site import link, load_issues, md_to_html, render_site
 from ax_radar.store import read_jsonl
 from ax_radar.vocab import VERDICTS
@@ -19,7 +20,7 @@ from helpers import NOW, ROOT
 
 TODAY = date(2026, 12, 11)
 ALLOWED_TAGS = set("html head meta title style body h1 h2 h3 h4 p nav button section ul li a code span script "
-                   "details summary dialog input header footer main ol dl dt dd strong label div".split())
+                   "details summary dialog pre input header footer main ol dl dt dd strong label div".split())
 ALLOWED_TAGS |= set("svg defs clippath lineargradient radialgradient stop path line circle g text figure figcaption "
                     "i b".split())
 ALLOWED_ATTRS = set("lang charset http-equiv content name type data-tags id class href rel target "
@@ -28,7 +29,7 @@ ALLOWED_ATTRS = set("lang charset http-equiv content name type data-tags id clas
 ALLOWED_ATTRS |= set("viewbox d cx cy r x y x1 y1 x2 y2 fill stroke stroke-width stroke-linecap stroke-opacity "
                      "stroke-dasharray stroke-dashoffset clip-path gradientunits offset stop-color stop-opacity "
                      "focusable aria-hidden tabindex style disabled data-jump data-group data-step "
-                     "data-week data-week-panel data-month data-month-panel".split())
+                     "data-week data-week-panel data-month data-month-panel data-trial data-copy".split())
 ROLES = {"group"}
 BANNED_WORDS = ["fetch", "XMLHttpRequest", "sendBeacon", "WebSocket", "EventSource", "import", "url(", "http", "//",
                 "location", "window.open", "document.cookie", "Storage",
@@ -524,7 +525,7 @@ def three_weeks():
 def test_weeks_are_panels_in_the_cards_section():
     page = render([], three_weeks())
     assert 'id="weeks"' not in page and 'id="news"' not in page and "지난 주간 브리핑" not in page
-    section = between(page, '<section id="cards"', "</section>")
+    section = between(page, '<section id="cards"', 'id="months"')
     buttons = [(attrs, outer) for attrs, outer in panels(section, "data-week") if outer.startswith("<button")]
     assert [a["data-week"] for a, _ in buttons] == ["2026-W50", "2026-W49", "2026-W45"]
     assert [a["aria-pressed"] for a, _ in buttons] == ["true", "false", "false"]
@@ -609,7 +610,7 @@ def test_script_switches_week_and_month_panels():
 
 def test_no_cards_means_empty_notes_in_both_sections():
     page = render([], [week("2026-W50", [], [candidate()])])
-    assert "아직 소개 카드가 없다." in between(page, '<section id="cards"', "</section>")
+    assert "아직 소개 카드가 없다." in between(page, '<section id="cards"', 'id="months"')
     assert "아직 월별 추천이 없다." in between(page, '<section id="months"', "</section>")
     assert "아직 월별 추천이 없다." in render([])
 
@@ -694,7 +695,7 @@ def test_script_contract():
 
 def test_script_search_text_leaves_out_the_six_answers_and_the_rule_line():
     script = collect(render([entry()])).code["script"]
-    assert "cloneNode(true)" in script and '".answers, .rule-line"' in script
+    assert "cloneNode(true)" in script and '".answers, .rule-line, .trial, .try"' in script
     assert "innerHTML" not in script
 
 
@@ -816,3 +817,117 @@ def test_dots_are_all_in_by_two_seconds():
     assert max(delays) + site.BLIP_TIME <= 2.0
     style = collect(page).code["style"]
     assert f"blip {round(site.BLIP_TIME * 1000)}ms" in style and f"sweep {site.SWEEP_TIME}s" in style
+
+
+TRIAL = {"needs": ["Python 3.11"], "setup": ["pip install x"], "check": "x --version", "prompt": "x로 파일을 정리해 줘"}
+VERIFIED = {"verified": "2026-12-01", "verified_on": "Windows 11", "verified_result": "x 1.0 설치됨"}
+
+
+def try_buttons(page):
+    return [(a, o) for a, o in panels(page, "data-trial") if o.startswith("<button")]
+
+
+def trial_card(title="도구", trial=None, **extra):
+    return card(title, **{"file": f"{title}.md", "trial": dict(TRIAL if trial is None else trial), **extra})
+
+
+def folded(page):
+    return [outer for _, attrs, outer in Elements(page).ordered()
+            if attrs.get("class") == "trial" and outer.startswith("<details")]
+
+
+def test_try_button_only_on_tryable_verdicts_with_a_trial():
+    study = trial_card("연구", criteria={**GOOD, "source": "모름"}, verdict="연구")
+    cards = [trial_card("채택", verdict="채택"), trial_card("시범"), study,
+             trial_card("참고", verdict="참고"), trial_card("보류", verdict="보류"), card("없음", file="n.md", verdict="채택")]
+    page = render([], [week("2026-W50", cards)])
+    cards_html = between(page, '<section id="cards"', 'id="months"')
+    ids = [a["data-trial"] for a, _ in try_buttons(cards_html)]
+    assert ids == ["c-2026-W50-채택", "c-2026-W50-시범", "c-2026-W50-연구"]
+    assert all("바로 써 보기" in o and "control" in a["class"].split() for a, o in try_buttons(cards_html))
+    assert len(folded(cards_html)) == 3
+    shown = {a["id"]: o for a, o in items(cards_html, "card")}
+    assert all("data-trial" not in shown[f"c-2026-W50-{name}"] for name in ("참고", "보류", "n"))
+    assert all("details class=\"trial\"" not in shown[f"c-2026-W50-{name}"] for name in ("참고", "보류", "n"))
+
+
+def test_person_verdict_decides_whether_the_card_has_a_try_button():
+    page = render([human("도구", "보류")], [week("2026-W50", [trial_card("도구")])])
+    assert not try_buttons(between(page, '<section id="cards"', 'id="months"'))
+    page = render([human("도구", "채택")], [week("2026-W50", [trial_card("도구", verdict="참고")])])
+    assert len(try_buttons(between(page, '<section id="cards"', 'id="months"'))) == 1
+
+
+def test_folded_trial_has_three_steps_and_reads_without_script():
+    page = render([], [week("2026-W50", [trial_card("도구")])])
+    (fold,) = folded(page)
+    for text in ["미리 해 본 결과", "내 PC에 설치하고 점검하기", "써 보기 예시", "우리는 아직 설치해 보지 않았다"]:
+        assert text in fold
+    assert fold.index("미리 해 본 결과") < fold.index("내 PC에 설치하고 점검하기") < fold.index("써 보기 예시")
+    assert fold.count("data-copy") == 2
+    assert not re.search(r'<details class="trial"[^>]*\bhidden\b', fold)
+    verified = render([], [week("2026-W50", [trial_card("도구", trial={**TRIAL, **VERIFIED})])])
+    (fold,) = folded(verified)
+    for text in ["2026-12-01", "Windows 11", "x 1.0 설치됨"]:
+        assert text in fold
+    assert "우리는 아직 설치해 보지 않았다" not in fold
+
+
+def test_try_instruction_is_the_agent_prompt_escaped():
+    done = trial_card("도구", trial={**TRIAL, "prompt": 'x로 "a<b>" 정리해 줘'})
+    page = render([], [week("2026-W50", [done])])
+    (fold,) = folded(page)
+    pres = re.findall(r"<pre>(.*?)</pre>", fold, re.S)
+    assert pres[0] == esc(agent_prompt(done, "시범", []))
+    assert pres[1] == esc(done["trial"]["prompt"]) and "<b>" not in fold
+
+
+def test_study_card_lists_the_unknown_questions_in_its_instruction():
+    study = trial_card("연구", criteria={**GOOD, "source": "모름", "clean": "모름"}, verdict="연구")
+    page = render([], [week("2026-W50", [study])])
+    (fold,) = folded(page)
+    asked = [f"질문 {n}({CRITERIA[n - 1]['question']})" for n in (3 + 1, 4 + 1)]
+    assert pres_of(fold)[0] == esc(agent_prompt(study, "연구", asked))
+    assert "남은 것" in fold and all(esc(q) in fold for q in asked)
+
+
+def pres_of(fold):
+    return re.findall(r"<pre>(.*?)</pre>", fold, re.S)
+
+
+def test_try_popup_is_one_dialog_filled_by_the_script():
+    page = render([], [week("2026-W50", [trial_card("도구")])])
+    dialogs = [(a, o) for _, a, o in Elements(page).ordered() if a.get("id") == "trial"]
+    assert len(dialogs) == 1 and dialogs[0][1].startswith("<dialog") and "open" not in dialogs[0][0]
+    assert "close-trial" in dialogs[0][1] and "닫기" in dialogs[0][1]
+    script = collect(page).code["script"]
+    for name in ["navigator.clipboard.writeText", "data-trial", "data-copy", "cloneNode(true)", "showModal", "selectNodeContents"]:
+        assert name in script, name
+    assert "innerHTML" not in script
+    assert 'id="trial"' not in render([], [week("2026-W50", [card()])])
+
+
+def test_verdict_entry_gets_the_try_button_of_the_card_with_the_same_name():
+    cards = [trial_card("Tool", file="tool.md")]
+    page = render([entry("tool", "시범"), entry("다른", "시범")], [week("2026-W50", cards)])
+    radar = between(page, '<section id="radar"', 'id="request"')
+    (button,) = try_buttons(radar)
+    assert button[0]["data-trial"] == "c-2026-W50-tool" and "바로 써 보기" in button[1]
+    assert "data-trial" in item_html(page, "tool") and "data-trial" not in item_html(page, "다른")
+    plain = render([entry("tool", "참고")], [week("2026-W50", [trial_card("Tool", verdict="참고")])])
+    assert not try_buttons(plain)
+
+
+def test_card_text_is_split_into_labelled_blocks():
+    body = "## 무엇인가\n\n설명\n\n## 써 보려면\n\n- 하나\n- 둘"
+    page = render([], [week("2026-W50", [card("가", body=body)])])
+    shown = first_item(page, "card")
+    blocks = re.findall(r'<section class="block">(.*?)</section>', shown, re.S)
+    assert len(blocks) == 2 and blocks[0].startswith("<h4>무엇인가</h4>") and "<li>둘</li>" in blocks[1]
+    assert "max-width: 68ch" in collect(page).code["style"]
+
+
+def test_month_row_has_the_try_button_of_its_own_card():
+    page = render([], [week("2026-W50", [trial_card("도구"), card("없는 것", file="n.md")])])
+    months = between(page, '<section id="months"', "</section>")
+    assert [a["data-trial"] for a, _ in try_buttons(months)] == ["c-2026-W50-도구"]
