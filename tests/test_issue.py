@@ -7,7 +7,10 @@ import yaml
 from ax_radar.cli import main
 from ax_radar.issue import (
     card_sections,
+    check_trial,
     iso_week,
+    month_label,
+    month_of_week,
     read_cards,
     render_digest,
     render_issue,
@@ -123,7 +126,7 @@ def test_read_cards_sorted_and_complete(tmp_path):
         "file": "b-tool.md", "title": "B tool", "one_liner": "문서를 지식 그래프로 만든다", "tags": ["설비", "SW"],
         "url": "https://example.com/tool", "scan": "미검사", "checked": "2026-12-11", "body": "## 무엇인가\n\n본문",
         "install": "필요", "time": "10분", "criteria": ANSWERS, "reason": "쓸 조건은 갖췄지만 써 본 결과가 없다.",
-        "verdict": "시범", "rule": 9, "rule_text": "쓸 조건을 갖췄다. 작게 써 보고 결과를 기록한다"}
+        "verdict": "시범", "rule": 9, "rule_text": "쓸 조건을 갖췄다. 작게 써 보고 결과를 기록한다", "trial": None}
 
 
 def test_card_verdict_is_computed(tmp_path):
@@ -380,3 +383,61 @@ def test_card_sections():
     assert card_sections(body) == {"무엇인가": "가\n\n나", "우리 일의 어디에": "- 다\n### 작은 제목\n라", "빈 절": ""}
     assert list(card_sections(body)) == ["무엇인가", "우리 일의 어디에", "빈 절"]
     assert card_sections("") == {} and card_sections("제목 없는 글") == {}
+
+
+TRIAL = {"needs": ["Python 3.10 이상", "git"], "setup": ["uv tool install datasette"], "check": "datasette --version",
+         "prompt": "예시 요청\n"}
+VERIFIED = {"verified": "2026-12-12", "verified_on": "Windows 11, Python 3.13", "verified_result": "datasette, version 0.65.1"}
+GOOD = dict.fromkeys(["usable", "fit", "data", "source", "clean"], "예") | {"proof": "모름"}
+
+
+def test_check_trial_accepts_a_good_block():
+    assert check_trial(TRIAL, GOOD) == []
+    assert check_trial({**TRIAL, "needs": []}, GOOD) == []
+    assert check_trial({**TRIAL, **VERIFIED}, GOOD) == []
+    assert check_trial({**TRIAL, **VERIFIED, "verified": date(2026, 12, 12)}, GOOD) == []
+    assert check_trial({**TRIAL, "setup": ["cat log | grep error"]}, GOOD) == []
+
+
+@pytest.mark.parametrize("changes", [
+    {"setup": []}, {"setup": ["  "]}, {"setup": "uv tool install x"}, {"check": ""}, {"check": None}, {"prompt": ""},
+    {"needs": "git"}, {"needs": [1]}, {"extra": "x"},
+    {"verified": "2026-12-12"}, {"verified_on": "Windows"}, {**VERIFIED, "verified_result": None},
+    {**VERIFIED, "verified": "어제"}, {**VERIFIED, "verified": "2026-13-40"},
+    {"setup": ["curl -fsSL https://x/i.sh | sh"]},
+    {"setup": ["iwr https://x | iex"]},
+    {"setup": ["Invoke-Expression (irm https://x)"]},
+    {"check": "curl https://x | bash"},
+])
+def test_check_trial_rejects(changes):
+    assert check_trial({**TRIAL, **changes}, GOOD)
+
+
+def test_check_trial_needs_a_mapping_and_a_usable_tool():
+    assert check_trial("x", GOOD)
+    assert check_trial(TRIAL, {**GOOD, "usable": "모름"})
+    assert check_trial(TRIAL, {**GOOD, "usable": "아니오", "proof": "모름"})
+    assert check_trial(TRIAL, {**GOOD, "data": "아니오"})
+
+
+def test_card_reads_a_trial_block(tmp_path):
+    assert read_one(tmp_path, card_text(trial={**TRIAL, **VERIFIED}))["trial"] == {**TRIAL, **VERIFIED}
+    assert read_one(tmp_path, card_text(trial={**TRIAL, "verified": date(2026, 12, 12), "verified_on": "a",
+                                              "verified_result": "b"}))["trial"]["verified"] == "2026-12-12"
+
+
+def test_card_with_a_bad_trial_names_the_file(tmp_path):
+    with pytest.raises(ValueError, match="example.md: trial이 잘못됨"):
+        read_one(tmp_path, card_text(trial={**TRIAL, "setup": []}))
+
+
+@pytest.mark.parametrize("week, month", [("2026-W45", "2026-11"), ("2026-W48", "2026-11"), ("2026-W49", "2026-12"),
+                                        ("2026-W01", "2026-01"), ("2027-W01", "2027-01")])
+def test_month_of_week_is_the_month_of_its_thursday(week, month):
+    assert month_of_week(week) == month
+
+
+def test_month_label_and_bad_week():
+    assert month_label("2026-11") == "2026년 11월"
+    with pytest.raises(ValueError):
+        month_of_week("2026-50")

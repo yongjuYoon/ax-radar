@@ -152,3 +152,43 @@ def decide(criteria: dict[str, str]) -> tuple[str, int, str]:
         if matches[number]:
             return verdict, number, sentence
     raise AssertionError("rule 9 always matches")
+
+
+# question id -> what to check to turn the answer into 예 (shared by the operator page and the radar-promote skill).
+CHECK_TODO = {
+    "usable": "1차 출처에서 지금 내려받거나 접속할 수 있는지 본다",
+    "fit": "CONTEXT.md의 직군 업무 가운데 쓸 곳 하나를 구체적으로 적는다",
+    "data": "설정과 문서에서 자료가 어디로 가는지 본다. 기본으로 켜진 사용 통계와 원격 호출을 찾는다",
+    "source": "만든 곳과 라이선스 파일을 1차 출처에서 확인한다",
+    "clean": "최근 1년 안의 갱신, 보관 여부, 공개 보안 권고, 스킬·플러그인·MCP면 보안 검사 결과를 본다",
+    "proof": "작은 업무 하나에 써 보고 결과를 적는다",
+}
+
+
+def _step(number: int, current: str) -> dict:
+    criterion = CRITERIA[number - 1]
+    return {"number": number, "id": criterion["id"], "question": criterion["question"], "current": current,
+            "needed": "예", "todo": CHECK_TODO[criterion["id"]]}
+
+
+def next_steps(criteria: dict[str, str]) -> dict:
+    """What has to change to reach the next verdict: now, rule, next (or None), blocked reason (or None), steps."""
+    now, rule, sentence = decide(criteria)
+    result = {"now": now, "rule": rule, "next": None, "blocked": None, "steps": []}
+    if now == "채택":
+        return result
+    if rule <= 5:
+        result["blocked"] = sentence
+        return result
+    if rule == 6:
+        steps = [_step(2, criteria["fit"])]
+        changed = {**criteria, "fit": "예"}
+    elif rule == 7:
+        steps = [_step(n, "모름") for n, k in enumerate(CRITERIA_IDS[:5], start=1) if criteria[k] == "모름"]
+        changed = {**criteria, **{s["id"]: "예" for s in steps}}
+    else:
+        steps = [_step(6, criteria["proof"])]
+        changed = {**criteria, "proof": "예"}
+    result["steps"] = steps
+    result["next"] = decide(changed)[0]
+    return result

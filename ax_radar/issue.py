@@ -32,6 +32,16 @@ def week_label(week: str) -> str:
     return f"{week[:4]}년 {int(week[6:])}주차"
 
 
+def month_of_week(week: str) -> str:
+    """The month of the week's Thursday (ISO convention), as `YYYY-MM`."""
+    thursday = week_range(week)[0] + timedelta(days=3)
+    return f"{thursday.year}-{thursday.month:02d}"
+
+
+def month_label(month: str) -> str:
+    return f"{month[:4]}년 {int(month[5:])}월"
+
+
 def week_span(week: str) -> str:
     first, last = week_range(week)
     return f"{first.month}.{first.day} ~ {last.month}.{last.day}"
@@ -65,6 +75,59 @@ def _time_text(header: str, name: str) -> str:
     return ""
 
 
+TRIAL_KEYS = {"needs", "setup", "check", "prompt"}
+TRIAL_VERIFIED = ("verified", "verified_on", "verified_result")
+RUNS_FETCHED = re.compile(r"\|\s*(sh|bash|zsh|iex|pwsh|powershell)\b|Invoke-Expression|(^|[\s;(])iex\b", re.IGNORECASE)
+
+
+def _text(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def check_trial(value: object, criteria: dict | None) -> list[str]:
+    """Problems with a card's `trial` block (empty when valid)."""
+    if not isinstance(value, dict):
+        return ["trial은 맵이어야 함"]
+    problems = []
+    unknown = [str(k) for k in value if k not in TRIAL_KEYS and k not in TRIAL_VERIFIED]
+    if unknown:
+        problems.append("알 수 없는 키: " + ", ".join(unknown))
+    needs, setup = value.get("needs"), value.get("setup")
+    if not isinstance(needs, list) or not all(_text(n) for n in needs):
+        problems.append("needs는 글 목록이어야 함")
+    if not isinstance(setup, list) or not setup or not all(_text(line) for line in setup):
+        problems.append("setup은 비지 않은 글 목록이어야 함")
+    for key in ("check", "prompt"):
+        if not _text(value.get(key)):
+            problems.append(f"{key}는 비지 않은 글이어야 함")
+    lines = (setup if isinstance(setup, list) else []) + [value.get("check")]
+    for line in lines:
+        if isinstance(line, str) and RUNS_FETCHED.search(line):
+            problems.append(f"받은 것을 바로 실행하는 꼴은 쓸 수 없음: {line.strip()}")
+    present = [k for k in TRIAL_VERIFIED if k in value]
+    if present and len(present) != len(TRIAL_VERIFIED):
+        problems.append("verified, verified_on, verified_result는 함께 있거나 함께 없어야 함")
+    elif present:
+        if _verified_text(value["verified"]) is None:
+            problems.append("verified는 YYYY-MM-DD 날짜여야 함")
+        if not _text(value["verified_on"]) or not _text(value["verified_result"]):
+            problems.append("verified_on과 verified_result는 비지 않은 글이어야 함")
+    if isinstance(criteria, dict) and (criteria.get("usable") != "예" or criteria.get("data") == "아니오"):
+        problems.append("trial은 usable이 예이고 data가 아니오가 아닐 때만 쓸 수 있음")
+    return problems
+
+
+def _verified_text(value: object) -> str | None:
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", value, re.ASCII):
+        try:
+            return date.fromisoformat(value).isoformat()
+        except ValueError:
+            return None
+    return None
+
+
 def split_card(path: Path) -> tuple[dict, str]:
     text = path.read_text(encoding="utf-8")
     lines = text.splitlines()
@@ -89,6 +152,10 @@ def split_card(path: Path) -> tuple[dict, str]:
         raise ValueError(f"{path.name}: reason이 비어 있음")
     if front.get("install") is not None and front["install"] not in INSTALL:
         raise ValueError(f"{path.name}: install은 {', '.join(INSTALL)} 중 하나여야 함")
+    if front.get("trial") is not None:
+        problems = check_trial(front["trial"], front["criteria"])
+        if problems:
+            raise ValueError(f"{path.name}: trial이 잘못됨: " + "; ".join(problems))
     front["time"] = _time_text("\n".join(lines[1:end]), path.name)
     if CARD_BAN.search(text):
         raise ValueError(f"{path.name}: 카드에 그림이나 HTML을 넣을 수 없음")
@@ -114,11 +181,17 @@ def card_sections(body: str) -> dict[str, str]:
 def _read_card(path: Path) -> dict:
     front, body = split_card(path)
     verdict, rule, rule_text = decide(front["criteria"])
+    trial = front.get("trial")
+    if trial is not None:
+        trial = {**trial, "needs": list(trial["needs"]), "setup": list(trial["setup"])}
+        if "verified" in trial:
+            trial["verified"] = _verified_text(trial["verified"])
     return {"file": path.name, "title": front["title"].strip(), "one_liner": str(front.get("one_liner") or ""),
             "tags": front.get("tags", []), "url": str(front.get("url") or ""), "scan": str(front.get("scan") or ""),
             "checked": str(front.get("checked") or ""), "body": body, "install": front.get("install") or "",
             "time": front["time"], "criteria": dict(front["criteria"]),
-            "reason": front["reason"].strip(), "verdict": verdict, "rule": rule, "rule_text": rule_text}
+            "reason": front["reason"].strip(), "verdict": verdict, "rule": rule, "rule_text": rule_text,
+            "trial": trial}
 
 
 def read_cards(cards_dir: Path) -> list[dict]:

@@ -5,6 +5,7 @@ import pytest
 from ax_radar.rubric import (
     ANSWERS,
     CRITERIA,
+    CHECK_TODO,
     CRITERIA_IDS,
     RULE_CONDITIONS,
     RULES,
@@ -12,6 +13,7 @@ from ax_radar.rubric import (
     VERDICT_SHORT,
     check_criteria,
     decide,
+    next_steps,
 )
 from ax_radar.vocab import VERDICTS
 
@@ -152,3 +154,53 @@ def test_verdict_short_covers_every_verdict():
     assert list(VERDICT_SHORT) == list(VERDICTS)
     assert VERDICT_SHORT == {"채택": "바로 쓴다", "시범": "작게 써 본다", "연구": "확인을 기다린다", "참고": "알아만 둔다",
                              "보류": "쓰지 않는다"}
+
+
+def numbers(result):
+    return [s["number"] for s in result["steps"]]
+
+
+def test_check_todo_has_one_text_per_question():
+    assert tuple(CHECK_TODO) == CRITERIA_IDS
+    assert CHECK_TODO["usable"] == "1차 출처에서 지금 내려받거나 접속할 수 있는지 본다"
+    assert CHECK_TODO["proof"] == "작은 업무 하나에 써 보고 결과를 적는다"
+
+
+def test_next_steps_research():
+    r = next_steps(answers(data="모름", clean="모름"))
+    assert (r["now"], r["rule"], r["next"], r["blocked"]) == ("연구", 7, "시범", None)
+    assert numbers(r) == [3, 5]
+    assert all(s["needed"] == "예" and s["current"] == "모름" for s in r["steps"])
+    assert [s["todo"] for s in r["steps"]] == [CHECK_TODO["data"], CHECK_TODO["clean"]]
+    assert [s["id"] for s in r["steps"]] == ["data", "clean"]
+    assert r["steps"][0]["question"] == CRITERIA[2]["question"]
+
+
+def test_next_steps_pilot_and_adopt():
+    r = next_steps(answers())
+    assert (r["now"], r["next"], r["blocked"], numbers(r)) == ("시범", "채택", None, [6])
+    assert r["steps"][0]["needed"] == "예" and r["steps"][0]["todo"] == CHECK_TODO["proof"]
+    r = next_steps(answers(proof="예"))
+    assert (r["now"], r["next"], r["blocked"], r["steps"]) == ("채택", None, None, [])
+
+
+def test_next_steps_reference_rule_six():
+    r = next_steps(answers(fit="아니오"))
+    assert (r["now"], r["rule"], r["next"], r["blocked"], numbers(r)) == ("참고", 6, "시범", None, [2])
+    r = next_steps(answers(fit="아니오", clean="모름"))
+    assert (r["next"], numbers(r)) == ("연구", [2])
+
+
+@pytest.mark.parametrize("changes, rule", [
+    ({"usable": "아니오"}, 1), ({"data": "아니오"}, 2), ({"source": "아니오"}, 3), ({"clean": "아니오"}, 4),
+    ({"proof": "아니오"}, 5),
+])
+def test_next_steps_blocked(changes, rule):
+    r = next_steps(answers(**changes))
+    assert (r["rule"], r["next"], r["steps"]) == (rule, None, [])
+    assert r["blocked"] == RULES[rule - 1][2]
+
+
+def test_next_steps_rejects_bad_criteria():
+    with pytest.raises(ValueError):
+        next_steps({"usable": "예"})
