@@ -4,10 +4,10 @@ import pytest
 import yaml
 
 from ax_radar.issue import read_cards
-from ax_radar.rubric import CRITERIA, RULE_CONDITIONS, RULES
+from ax_radar.rubric import CHECK_TODO, CRITERIA, RULE_CONDITIONS, RULES
 from helpers import ROOT
 
-SKILLS = ["radar-triage", "radar-card"]
+SKILLS = ["radar-triage", "radar-card", "radar-promote"]
 COMMANDS = ["ax-radar collect", "ax-radar inbox", "ax-radar triage-apply", "ax-radar issue", "ax-radar render",
             "ax-radar egress-check", "ax-radar site", "ax-radar serve", "ax-radar judge", "ax-radar digest"]
 
@@ -54,6 +54,20 @@ def test_card_skill_carries_the_rubric_verbatim():
                    "install", "time", "주석은 남지 않는다"]:
         assert phrase in text
     assert "잠정" not in text and "확정" not in text
+
+
+def test_promote_skill_names_its_steps_and_todos():
+    text = (ROOT / "skills" / "radar-promote" / "SKILL.md").read_text(encoding="utf-8")
+    for expected in ["steps.json", "통과", "실패", "확인 못함", "카드 한 장만", "사내 구역에서는 웹을 열지 않는다",
+                     *CHECK_TODO.values()]:
+        assert expected in text
+
+
+def test_card_skill_describes_trial_and_week_rule():
+    text = (ROOT / "skills" / "radar-card" / "SKILL.md").read_text(encoding="utf-8")
+    for expected in ["trial", "verified", "공개 구역에서만", "그 주차 안에"]:
+        assert expected in text
+    assert "trial" in (ROOT / "skills" / "radar-card" / "card-template.md").read_text(encoding="utf-8")
 
 
 def test_card_template_is_a_readable_card(tmp_path):

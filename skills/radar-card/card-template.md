@@ -15,6 +15,19 @@ criteria:
 reason: 판정 이유를 한두 문장으로 적는다
 scan: 미검사
 checked: 2026-01-01
+# 써 볼 수 있는 도구(usable 예, data 아니오 아님)면 아래 trial 블록의 주석을 풀어 채운다. 아니면 지운다.
+# 설치 명령은 1차 출처의 것만 쓴다. 받은 것을 바로 실행하는 줄(curl ... | sh)은 쓰지 않는다.
+# verified 셋은 공개 구역에서 실제로 돌려 본 경우에만 쓴다.
+# trial:
+#   needs: []
+#   setup:
+#     - 설치 명령 한 줄
+#   check: 설치됐음을 보이는 명령 하나
+#   prompt: |
+#     설치 뒤 에이전트에 붙여 넣을 예시 요청
+#   verified: 2026-01-01
+#   verified_on: 운영체제와 환경
+#   verified_result: 확인 명령의 출력
 ---
 
 ## 무엇인가

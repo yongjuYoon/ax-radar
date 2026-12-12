@@ -20,8 +20,37 @@ description: Use when the weekly AX radar briefing has candidates that need one-
 5. `install`이 `필요`이면 공개 구역에서만 보안 검사를 돌리고 결과를 읽는다. SkillSpector가 깔려 있으면 `skillspector scan <저장소 주소나 경로> --no-llm --format json`을 실행하고, `scan`에 권고와 점수를 `SAFE (12점)`처럼 적는다. 깔려 있지 않으면 `미검사`로 두고 `clean`은 `모름`으로 답한다. 이 검사는 의존성 이름을 OSV.dev에 조회한다. 사내 구역에서는 실행하지 않는다.
 6. `ax-radar judge --week <주차>`로 판정을 `radar.yaml`에 반영하고, `ax-radar render`로 `RADAR.md`를, `ax-radar issue --week <주차>`로 주간 브리핑을 다시 만든다.
 7. 같은 도구를 다시 판정할 때는 새 근거가 있는 질문의 답만 바꾸고, 무엇이 바뀌었는지 "판정과 근거"에 적는다.
+8. 써 볼 수 있는 도구(`usable`이 `예`이고 `data`가 `아니오`가 아닌 것)면 머리말에 `trial` 블록을 더한다. 아래 "trial 블록"을 따른다.
 
 사람이 판정을 바꾸려면 `radar.yaml`의 그 항목에 `judged_by: 사람`으로 적는다. 에이전트는 그 항목을 덮어쓰지 않는다. 우리 조직에서 시범으로 써 본 결과는 카드에 "써 본 결과" 절로 적고 `proof` 답을 바꾼다. 효과가 있었으면 `예`, 없었으면 `아니오`다. 써 본 기록이 없으면 AI는 언제나 `모름`으로 답한다.
+
+## 주차 기준
+
+카드의 주차는 ISO 주(월요일부터 일요일, 한국 시간)다. 달은 그 주 목요일이 속한 달이다. 지난 주차의 카드는 그 주차 안에 1차 출처(공식 블로그, 변경 기록, 릴리스 태그, 공식 저장소)에서 발표되거나 나온 것만 고른다. 날짜를 1차 출처로 증명하지 못하면 고르지 않는다. 주마다 3건이고, CONTEXT.md의 관심사에 맞으며, 개발자가 아닌 사람이 쓸 것 하나 이상과 에이전트에서 부를 수 있는 것 하나 이상을 넣는다. 초기 목록의 항목은 1차 출처에서 찾은 가장 최근 릴리스, 태그, 변경 기록, 발표의 날짜가 든 주차에 넣는다. 그 날짜가 조사 범위보다 앞이면 목록에 들어온 주차에 넣는다. `radar.yaml`의 `week`는 그 항목을 소개한 카드의 주차이고 `ax-radar judge`가 카드에서 쓴다.
+
+## trial 블록
+
+`trial`은 화면의 "바로 써 보기" 단추가 쓰는 선택 머리말이다. 방문자가 자기 에이전트에 붙여 넣을 설치 명령과 예시 요청을 담는다. 판정이 채택, 시범, 연구인 카드에서 단추가 보인다.
+
+```yaml
+trial:
+  needs: [Python 3.10 이상, git]   # 먼저 있어야 하는 것. 비면 []
+  setup:                           # 설치 명령, 한 줄에 하나, 순서대로. 1개 이상
+    - uv tool install datasette
+  check: datasette --version       # 설치됐음을 보이는 명령 하나
+  prompt: |                        # 설치 뒤 에이전트에 붙여 넣을 예시 요청
+    ...
+  verified: 2026-12-12             # 선택. 아래 셋은 함께 있거나 함께 없다
+  verified_on: Windows 11, Python 3.13
+  verified_result: datasette, version 0.65.1
+```
+
+- `setup`의 명령은 1차 출처(공식 문서, 저장소 README)에 있는 것만 쓴다. 명령을 지어내지 않는다.
+- 내려받은 것을 바로 실행하는 명령은 쓰지 않는다. `curl ... | sh`, `iwr ... | iex`, `Invoke-Expression`이 그렇다. 내려받는 도구(`curl`, `wget`, `iwr`, `irm`)를 `|`, `$(`, `;`, `&&`와 한 줄에 함께 쓰는 것도 막힌다. 이런 줄이 있으면 `ax-radar issue`와 `judge`가 그 파일 이름을 대며 오류를 낸다. 내려받기만 하는 줄은 된다.
+- `setup`의 각 줄과 `check`는 한 줄이어야 하고 코드 블록 표지(세 개의 백틱)를 담지 않는다.
+- `trial`이 있으면 `usable`은 `예`여야 하고 `data`는 `아니오`가 아니어야 한다.
+- `verified`, `verified_on`, `verified_result`는 실제로 돌려 본 경우에만 쓴다. 해 보지 않은 설치를 해 봤다고 적지 않는다. 셋은 함께 있거나 함께 없다. `verified`는 날짜(`YYYY-MM-DD`)다.
+- 미리 해 보기는 공개 구역에서만 한다. 저장소 밖의 임시 폴더 안에서, 계정이 필요 없는 것만, 내려받은 스크립트를 실행하지 않고 한다. 사내 구역에서는 미리 해 보지 않고 `verified`를 쓰지 않는다.
 
 ## 여섯 질문
 
@@ -60,7 +89,7 @@ description: Use when the weekly AX radar briefing has candidates that need one-
 - 원문을 옮기지 않고 풀어 쓴다.
 - 수치에는 누가 쟀는지 적는다.
 - 확인하지 못한 것은 "확인 필요"로 적고 그 질문은 `모름`으로 답한다.
-- 도구를 설치하거나 실행하지 않는다. 검사만 한다.
+- 도구를 설치하거나 실행하지 않는다. 검사만 한다. 예외는 공개 구역에서 하는 미리 해 보기뿐이다(위 "trial 블록").
 - 사내 구역에서는 조직이 승인한 모델만 쓴다.
 - 사내 정보를 카드에 쓰지 않는다. 이 저장소는 공개 자료만 다룬다.
 - 카드에 그림(`![`)과 HTML 태그를 넣지 않는다. 넣으면 `ax-radar issue`가 그 파일 이름을 대며 오류를 낸다.
@@ -80,6 +109,8 @@ description: Use when the weekly AX radar briefing has candidates that need one-
 - 판정 낱말을 카드에 적거나 `radar.yaml`의 판정을 손으로 고친다.
 - 써 본 기록이 없는데 `proof`에 `예`를 적는다.
 - 파일 이름에 한글이나 공백을 쓴다.
+- 1차 출처로 날짜를 확인하지 않고 지난 주차의 카드를 쓴다.
+- 돌려 보지 않은 설치에 `verified`를 적는다.
 
 ## 완성 예시
 

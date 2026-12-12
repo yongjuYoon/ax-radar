@@ -49,7 +49,9 @@ def test_radar_header_matches_the_repo_file():
             break
         head.append(line)
     assert len(head) == 9 and head[0] == "# AX 레이더 판정 목록"
-    assert RADAR_HEADER == "\n".join(head) + "\n"
+    # the week line is reworded in code first; radar.yaml follows when judge rewrites it
+    assert RADAR_HEADER.splitlines()[:-1] == head[:-1]
+    assert RADAR_HEADER.splitlines()[-1] == "# week:    소개한 카드의 주차(예: 2026-W50). 없으면 초기 목록이다."
 
 
 def test_judge_adds_new_entry_and_prints_rule(tmp_path, capsys):

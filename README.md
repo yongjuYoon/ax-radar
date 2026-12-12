@@ -38,6 +38,7 @@ flowchart LR
 | `ax-radar render` | `radar.yaml`로 `RADAR.md`를 만든다 | |
 | `ax-radar site` | 읽는 화면을 `site/index.html` 한 파일로 쓴다 | `--contact`(검토 요청을 받을 곳. 기본 `운영자`) |
 | `ax-radar serve` | 읽는 화면을 HTTP로 내준다 | `--host`(기본 `127.0.0.1`), `--port`(기본 8000), `--contact` |
+| `ax-radar admin` | 운영자 화면을 `127.0.0.1`에만 연다. 판정을 올리는 할 일과 "자동 확인"이 있다 | `--port`(기본 8001), `--agent`(기본 `claude -p`) |
 | `ax-radar egress-check` | 이 복제본에서 밖으로 나가는 경로가 막혀 있는지 본다 | 모든 명령 공통의 `--root`는 하위 명령 앞에 쓴다(`ax-radar --root DIR egress-check`) |
 
 모든 명령은 `--root`로 저장소 루트를 받는다. 기본은 현재 폴더다. `--root`는 하위 명령 앞에 쓴다(`ax-radar --root DIR collect`). `--out FILE`과 `triage-apply`의 파일 경로는 `--root`가 아니라 현재 폴더 기준이다.
@@ -75,9 +76,25 @@ flowchart LR
 
 써 본 기록이 없으면 AI는 마지막 질문에 언제나 `모름`으로 답하므로, AI 판정은 시범을 넘지 않는다. 채택은 우리 조직에서 써 보고 효과를 확인한 것에만 붙는다. 질문의 전문과 규칙은 `skills/radar-card/SKILL.md`와 화면의 `판정 기준 보기` 단추에 있다. 같은 자료가 `ax_radar/rubric.py`에 있다.
 
+## 바로 써 보기와 주차 기준
+
+카드에 `trial` 블록이 있고 판정이 채택, 시범, 연구이면 화면에 "바로 써 보기" 단추가 보인다. 누르면 팝업이 열리고, 우리가 미리 해 본 결과, 내 에이전트(Claude Code, Codex, Antigravity)에 붙여 넣을 "설치하고 점검하기" 지시(복사 단추 하나), 설치 뒤 써 볼 예시 요청이 차례로 나온다. 화면은 방문자의 PC에서 아무것도 실행하지 않는다. 설치와 점검은 방문자의 에이전트가 방문자의 PC에서 한다. 우리가 돌려 본 것만 "미리 해 본 결과"에 적고, 안 돌렸으면 "우리는 아직 설치해 보지 않았다"로 보인다.
+
+소개 카드는 주차별로 본다. 주차는 ISO 주(월요일부터 일요일)이고 달은 그 주 목요일이 속한 달이다. 지난 주차의 카드는 그 주차 안에 1차 출처에서 발표되거나 나온 것만 고른다(그 주차 안에 나왔다는 날짜를 1차 출처로 증명하지 못하면 고르지 않는다). `radar.yaml`의 `week`는 그 항목을 소개한 카드의 주차다. 기준은 `skills/radar-card/SKILL.md`에 있다.
+
+## 운영자 화면
+
+판정을 올리는 화면은 운영자만 쓴다.
+
+```
+ax-radar admin
+```
+
+그러면 `http://127.0.0.1:8001/?k=<열쇠>`가 출력된다. 열쇠는 시작할 때마다 새로 만든다. 열쇠가 없거나 틀린 요청은 403이다. `127.0.0.1`에만 열리고 주소를 바꾸는 옵션이 없다. 화면은 항목마다 다음 판정과 올리려면 할 일을 보인다. 연구 항목의 "자동 확인"은 `--agent`로 준 에이전트 명령(기본 `claude -p`)을 저장소 폴더에서 한 번 실행하고, `skills/radar-promote/SKILL.md`를 따르게 한다. 카드 한 장 밖의 파일이 바뀌거나 카드가 검증을 통과하지 못하면 바뀐 것을 모두 되돌린다. 시범 항목에는 써 본 결과를 적는 단추가 있다. 사내 구역에서는 조직이 승인한 에이전트를 `--agent`로 주고 웹을 열지 않는다(`docs/egress.md`).
+
 ## 화면으로 보기
 
-한 쪽짜리 화면이 있다. 위에서 아래로, 머리에 레이더 그림(고리가 판정이고 점이 도구 하나)과 `판정 기준 보기` 단추가 있고, 그 아래에 직군으로 거르는 단추와 찾기 칸, `이번 주 소개 카드`, 판정 타일이 붙은 판정 목록, `눈여겨볼 소식`, `지난 주간 브리핑`(지난 주차가 있을 때만), `검토 요청`이 이어진다. 읽기 전용이고 외부 자원을 부르지 않는다. 검토 요청을 받을 곳은 `--contact 글`로 정한다.
+한 쪽짜리 화면이 있다. 위에서 아래로, 머리에 레이더 그림(고리가 판정이고 점이 도구 하나)과 `판정 기준 보기` 단추가 있고, 그 아래에 직군으로 거르는 단추와 찾기 칸, `이번 주 소개 카드`(주차 단추로 지난 주차도 본다), `월별 추천`, 판정 타일이 붙은 판정 목록, `눈여겨볼 소식`, `지난 주간 브리핑`(지난 주차가 있을 때만), `검토 요청`이 이어진다. 읽기 전용이고 외부 자원을 부르지 않는다. 검토 요청을 받을 곳은 `--contact 글`로 정한다.
 
 ```
 ax-radar serve
@@ -118,9 +135,9 @@ claude plugin install superpowers@claude-plugins-official --scope project
 ## 파일 구조
 
 ```
-ax_radar/            vocab.py  rubric.py  store.py  collect.py  render.py  triage.py  issue.py  site.py  serve.py  egress.py  cli.py  __main__.py
+ax_radar/            vocab.py  rubric.py  store.py  collect.py  render.py  triage.py  issue.py  site.py  serve.py  admin.py  trial.py  egress.py  cli.py  __main__.py
 tests/               fixtures/ 포함
-skills/              radar-triage/SKILL.md  radar-card/SKILL.md  radar-card/card-template.md
+skills/              radar-triage/SKILL.md  radar-card/SKILL.md  radar-card/card-template.md  radar-promote/SKILL.md
 CONTEXT.md           조직 맥락 (분류와 카드 작성 때 에이전트가 읽는다)
 sources.yaml         수집 소스와 키워드
 radar.yaml           판정 목록 (사람이 관리)
@@ -140,7 +157,7 @@ AGENTS.md  CLAUDE.md  README.md  pyproject.toml
 ## 설정
 
 - `sources.yaml`: 수집 소스. `type`은 `feed`, `github_releases`, `github_search` 셋이다. `filter: false`는 키워드 거름을 끈다. `keywords`는 거름에 쓰는 단어이고, `max_age_days`보다 오래된 항목은 버린다.
-- `radar.yaml`: 판정 목록. `ax-radar judge`가 쓰는 파일이다. 필드는 `name`, `url`, `what`, `tags`, `checked`, `criteria`(여섯 질문의 답), `verdict`(`criteria`에서 계산한 값), `reason`, `judged_by`, 선택 `week`와 `install`이다. 사람이 판정을 바꾸면 그 항목에 `judged_by: 사람`으로 적고 `judge`는 그 항목을 덮어쓰지 않는다. `judge`는 파일을 처음부터 다시 쓰므로 손으로 적은 줄 주석은 남지 않는다. `verdict`는 채택, 시범, 연구, 참고, 보류 중 하나이고 `tags`는 기구, 공정, 설비, 로봇, SW, 스태프, 마케팅, 공통 중에서 고른다.
+- `radar.yaml`: 판정 목록. `ax-radar judge`가 쓰는 파일이다. 필드는 `name`, `url`, `what`, `tags`, `checked`, `criteria`(여섯 질문의 답), `verdict`(`criteria`에서 계산한 값), `reason`, `judged_by`, 선택 `week`(소개한 카드의 주차)와 `install`이다. 사람이 판정을 바꾸면 그 항목에 `judged_by: 사람`으로 적고 `judge`는 그 항목을 덮어쓰지 않는다. `judge`는 파일을 처음부터 다시 쓰므로 손으로 적은 줄 주석은 남지 않는다. `verdict`는 채택, 시범, 연구, 참고, 보류 중 하나이고 `tags`는 기구, 공정, 설비, 로봇, SW, 스태프, 마케팅, 공통 중에서 고른다.
 - `CONTEXT.md`: 조직 맥락. 분류와 카드 작성 때 에이전트가 읽는다.
 - 값 목록을 바꾸려면 `ax_radar/vocab.py`를 고친다.
 

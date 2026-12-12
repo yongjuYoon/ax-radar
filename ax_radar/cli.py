@@ -31,7 +31,7 @@ RADAR_HEADER = """\
 # judged_by: AI | 사람. 사람이 판정을 바꾸면 사람으로 적는다. 그 항목은 judge가 덮어쓰지 않는다.
 # tags:    기구 | 공정 | 설비 | 로봇 | SW | 스태프 | 마케팅 | 공통
 # checked: 내용을 마지막으로 확인한 날. 180일이 지나면 "확인한 지 오래됨"이 붙는다.
-# week:    들어온 주차(예: 2026-W50). 없으면 초기 목록이다.
+# week:    소개한 카드의 주차(예: 2026-W50). 없으면 초기 목록이다.
 """
 
 
@@ -270,7 +270,7 @@ def _egress_check(args, ctx: Context) -> int:
     lines = check_egress(dict(os.environ), config, git_path is not None)
     for _, line in lines:
         print(line)
-    print("확인하지 않은 것: 전역 git 설정, 자격 증명 도우미, 목록에 없는 호스트 (docs/egress.md)")
+    print("확인하지 않은 것: 전역 git 설정, 자격 증명 도우미, 목록에 없는 호스트, 운영자 화면이 실행하는 에이전트 (docs/egress.md)")
     opened = sum(1 for is_open, _ in lines if is_open)
     print(f"외부 전송 경로: 열림 {opened}개" if opened else "외부 전송 경로: 모두 막힘")
     return 1 if opened else 0

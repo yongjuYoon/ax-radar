@@ -11,6 +11,7 @@ REQUIRED = {
         "ax-radar serve", "docs/superpowers/records/",
         "ax-radar judge", "ax-radar digest", "judged_by: 사람", "## 도구 기록", "docs/tool-log/README.md",
         "python tools/clone_setup.py", "정본", "주석은 남지 않는다",
+        "ax-radar admin", "바로 써 보기", "127.0.0.1", "그 주차 안에", "skills/radar-promote/SKILL.md",
     ],
     "README.md": [
         "ax-radar serve", "--host 0.0.0.0", "ax-radar site", "ax-radar egress-check",
@@ -19,6 +20,7 @@ REQUIRED = {
         "ax-radar judge", "ax-radar digest", "--contact", "python tools/clone_setup.py --zone public", "판정 기준",
         "주간 브리핑", "MIT", "LICENSE", "훅이 꺼져 있으면", "이번 주 소개 카드", "판정 기준 보기",
         "docs/tool-log/README.md", "tools/session_start.sh", ".claude/settings.json", "점검을 돌리지 못함",
+        "ax-radar admin", "바로 써 보기", "127.0.0.1", "그 주차 안에",
     ],
     "docs/process/DEVELOPMENT.md": [
         "feature", "fix", "docs/superpowers/specs/", "docs/superpowers/plans/",
@@ -37,6 +39,7 @@ REQUIRED = {
         "푸시 막음", "푸시 막기 실패", "푸시 주소 확인 실패", "점검을 돌리지 못함",
         "푸시 풂", "구역 기록", "git 저장소가 아님: 설정을 바꾸지 않음", "git을 찾지 못함", "설정 스크립트 오류",
         "`env`와 `permissions`를 더하지 않는다", "tools/session_start.sh",
+        "운영자 화면", "--agent",
     ],
 }
 

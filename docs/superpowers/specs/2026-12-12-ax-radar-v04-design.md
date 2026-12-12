@@ -83,6 +83,7 @@ trial:
 - `verified`, `verified_on`, `verified_result`는 셋 다 있거나 셋 다 없다. `verified`는 날짜다.
 - `setup`과 `check`의 한 줄에 받은 것을 바로 실행하는 꼴이 있으면 오류다. 막는 꼴: `\|\s*(sudo\s+)?(\S*/)?(env\s+)?(sh|bash|zsh|iex|pwsh|powershell|python\d*|node|perl|xargs)\b`, `Invoke-Expression`, `\biex\b`, 그리고 내려받는 도구(`curl`, `wget`, `iwr`, `irm`, `Invoke-WebRequest`, `Invoke-RestMethod`, `Start-BitsTransfer`)가 `|`, `$(`, `<(`, `` ` ``, `;`, `&&`, `||`와 한 줄에 함께 있는 것. 내려받기만 하는 줄(`curl -o 파일 주소`)은 된다.
 - `setup`의 각 줄과 `check`는 한 줄이어야 하고 ```` ``` ````를 담을 수 없다(지시 글의 코드 블록을 깨지 않게).
+- 내려받기와 실행을 서로 다른 두 줄에 나눠 쓰면(한 줄에 `curl -o f URL`, 다음 줄에 `sh f`) 검증이 잡지 못한다. 이 틈은 에이전트 지시의 결격 점검과 방문자의 에이전트가 두 번째 관문이다.
 - `trial`이 있는데 `usable`이 `예`가 아니거나 `data`가 `아니오`이면 오류다.
 
 ## 바로 써 보기 (요구 5, 8)
