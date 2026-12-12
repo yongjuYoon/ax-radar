@@ -46,7 +46,7 @@ trial:
 ```
 
 - `setup`의 명령은 1차 출처(공식 문서, 저장소 README)에 있는 것만 쓴다. 명령을 지어내지 않는다.
-- 내려받은 것을 바로 실행하는 명령은 쓰지 않는다. `curl ... | sh`, `iwr ... | iex`, `Invoke-Expression`이 그렇다. 내려받는 도구(`curl`, `wget`, `iwr`, `irm`)를 `|`, `$(`, `;`, `&&`와 한 줄에 함께 쓰는 것도 막힌다. 이런 줄이 있으면 `ax-radar issue`와 `judge`가 그 파일 이름을 대며 오류를 낸다. 내려받기만 하는 줄은 된다.
+- 내려받은 것을 바로 실행하는 명령은 쓰지 않는다. `curl ... | sh`, `iwr ... | iex`, `Invoke-Expression`이 그렇다. 내려받는 도구(`curl`, `wget`, `iwr`, `irm`)를 `|`, `$(`, `;`, `&&`와 한 줄에 함께 쓰는 것도 막힌다. 이런 줄이 있으면 `ax-radar issue`와 `judge`가 그 파일 이름을 대며 오류를 낸다. 내려받기만 하는 줄은 된다. 검사가 막는 꼴은 `| sh`, `| bash`, `| zsh`, `| iex`, `| pwsh`, `| powershell`, `| python`, `| node`, `| perl`, `| xargs`(앞에 `sudo`나 `env`, 경로가 붙어도), `Invoke-Expression`, `iex`, 그리고 내려받는 도구(`curl`, `wget`, `iwr`, `irm`, `Invoke-WebRequest`, `Invoke-RestMethod`, `Start-BitsTransfer`)가 `|`, `$(`, `<(`, 역따옴표, `;`, `&&`와 한 줄에 있는 것이다. 한 줄에서 내려받고 다음 줄에서 실행하는 것(`curl -o f URL`, 이어서 `sh f`)은 검사가 잡지 못한다. 그렇게 쓰지 않는다.
 - `setup`의 각 줄과 `check`는 한 줄이어야 하고 코드 블록 표지(세 개의 백틱)를 담지 않는다.
 - `trial`이 있으면 `usable`은 `예`여야 하고 `data`는 `아니오`가 아니어야 한다.
 - `verified`, `verified_on`, `verified_result`는 실제로 돌려 본 경우에만 쓴다. 해 보지 않은 설치를 해 봤다고 적지 않는다. 셋은 함께 있거나 함께 없다. `verified`는 날짜(`YYYY-MM-DD`)다.

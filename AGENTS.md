@@ -34,7 +34,6 @@ python3 -m pytest -q   # Windows: python -m pytest -q
 
 - 카드의 `trial` 블록은 화면의 "바로 써 보기"가 쓴다. `verified`는 실제로 돌린 경우에만 적고, 내려받은 스크립트를 바로 실행하는 명령은 쓰지 않는다(`skills/radar-card/SKILL.md`).
 - 카드의 주차는 그 주차 안에 1차 출처에서 나온 것만 고른다. 초기 항목은 가장 최근 릴리스가 든 주차, 없으면 목록에 들어온 주차다.
-
 - `data/*.jsonl`은 명령으로만 바꾼다.
 - `RADAR.md`와 `issues/*/README.md`는 생성물이다. `radar.yaml`과 카드를 고친 뒤 다시 만든다.
 - `radar.yaml`은 `ax-radar judge`가 쓴다. 사람이 판정을 바꾸면 `judged_by: 사람`으로 적고, 에이전트는 그 항목을 덮어쓰지 않는다.
@@ -66,7 +65,7 @@ Superpowers 플러그인이 있으면 그 스킬(brainstorming, writing-plans, s
 ## 외부 전송 금지
 
 - 밖으로 접속하는 코드는 `ax_radar/collect.py`의 `fetch_url`뿐이다. `AX_RADAR_ALLOW_NETWORK=1`일 때만 돈다.
-- 프로세스를 띄우는 곳은 `ax_radar/admin.py` 하나다. 운영자 화면의 자동 확인이 운영자가 고른 에이전트를 실행한다.
+- 프로세스를 띄우는 곳은 `ax_radar/admin.py` 하나다. 운영자 화면의 자동 확인이 운영자가 고른 에이전트를 실행한다. 화면이 점검하고 되돌리는 것은 `issues/`, `radar.yaml`, `RADAR.md`뿐이다. 그 밖의 파일을 바꾸거나 커밋을 만들면 작업이 실패하고 바뀐 파일을 화면에 적으니 운영자가 git으로 되돌린다. 사내 구역의 "웹을 열지 않는다"는 에이전트에게 주는 지시이지 차단이 아니다. 사내에서 쓸 수 있는 통제는 조직이 승인한 에이전트를 `--agent`로 고르는 것뿐이다.
 - 사내 구역(조직 안의 복제본)에서는 이 변수와 토큰 변수(`GITHUB_TOKEN`, `GH_TOKEN`)를 두지 않는다. 웹을 열지 않고, 조직이 승인한 모델만 쓰고, 공개 원격으로 푸시하지 않는다.
 - 새 네트워크 코드, 새 의존성, 외부 자원을 부르는 화면을 더하지 않는다.
 - `ax-radar egress-check`로 확인한다. 자세한 것은 `docs/egress.md`.
