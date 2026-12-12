@@ -129,11 +129,11 @@ def test_judge_refuses_an_invalid_radar_yaml_before_merging(tmp_path, capsys):
 def test_judge_writes_nothing_when_a_card_is_bad(tmp_path, capsys):
     write_radar(tmp_path, [entry("가")])
     write_card(tmp_path, "a.md", title="좋은 카드")
-    write_card(tmp_path, "b.md", title="나쁜 카드", url="ftp://x", checked="어제")
+    write_card(tmp_path, "b.md", title="나쁜 카드", url="https://x", checked="어제")
     before = (tmp_path / "radar.yaml").read_bytes()
     assert run_week(tmp_path) == 1
     captured = capsys.readouterr()
-    assert "url" in captured.err and "checked" in captured.err and "나쁜 카드" in captured.err
+    assert "checked" in captured.err and "나쁜 카드" in captured.err
     assert captured.out == ""
     assert (tmp_path / "radar.yaml").read_bytes() == before and not (tmp_path / "data" / "runs.jsonl").exists()
 

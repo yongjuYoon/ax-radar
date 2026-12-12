@@ -84,6 +84,20 @@ DOWNLOADS = re.compile(r"\b(curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMetho
 CHAINS = re.compile(r"\||\$\(|<\(|`|;|&&")
 
 
+URL_FORM = re.compile(r"https?://\S+")
+
+
+# Cc (C0, DEL, C1), Cf (soft hyphen, Arabic marks, zero-width, bidi, word joiner, BOM, tags ...), Zl, Zp, and CR.
+UNSAFE = re.compile("[\x00-\x1f\x7f-\x9f\xad\u0600-\u0605\u061c\u06dd\u070f\u08e2\u180e\u200b-\u200f"
+                    "\u2028-\u202e\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb\U000110bd\U000110cd"
+                    "\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0001\U000e0020-\U000e007f]")
+
+
+def _unsafe_chars(text: str, allow_newline_tab: bool = False) -> bool:
+    """Control, format and line-separator characters that could hide or fake a line in the instruction."""
+    return bool(UNSAFE.search(text.replace("\n", "").replace("\t", "") if allow_newline_tab else text))
+
+
 def _text(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
@@ -109,10 +123,18 @@ def check_trial(value: object, criteria: dict | None) -> list[str]:
                       *[("setup", n) for n in (setup if isinstance(setup, list) else []) if isinstance(n, str)]]:
         if "```" in text:
             problems.append(f"{key}에 ```를 넣을 수 없음")
+    for key, text in [*[(k, v) for k, v in value.items() if isinstance(v, str)],
+                      *[("needs", n) for n in (needs if isinstance(needs, list) else []) if isinstance(n, str)],
+                      *[("setup", n) for n in (setup if isinstance(setup, list) else []) if isinstance(n, str)]]:
+        if _unsafe_chars(text, key == "prompt"):
+            problems.append(f"{key}에 제어 문자나 보이지 않는 문자를 넣을 수 없음")
     for line in ([*setup] if isinstance(setup, list) else []) + [value.get("check")]:
         if isinstance(line, str) and "\n" in line.strip():
             problems.append("setup의 각 줄과 check는 한 줄이어야 함")
-    lines = (setup if isinstance(setup, list) else []) + [value.get("check")]
+    for need in needs if isinstance(needs, list) else []:
+        if isinstance(need, str) and "\n" in need.strip():
+            problems.append("needs의 각 항목은 한 줄이어야 함")
+    lines = (setup if isinstance(setup, list) else []) + [value.get("check")] + (needs if isinstance(needs, list) else [])
     for line in lines:
         if isinstance(line, str) and (RUNS_FETCHED.search(line) or (DOWNLOADS.search(line) and CHAINS.search(line))):
             problems.append(f"받은 것을 바로 실행하는 꼴은 쓸 수 없음: {line.strip()}")
@@ -150,6 +172,9 @@ def split_card(path: Path) -> tuple[dict, str]:
         front = yaml.safe_load("\n".join(lines[1:end]))
     except yaml.YAMLError:
         raise ValueError(f"{path.name}: 머리말을 읽을 수 없음") from None
+    head_end = text.find("\n---", 4)
+    if re.search("[\x85\u2028\u2029]", text if head_end < 0 else text[:head_end]):
+        raise ValueError(f"{path.name}: 머리말에 줄을 바꾸는 특수 문자가 있음")
     title = front.get("title") if isinstance(front, dict) else None
     tags = front.get("tags", []) if isinstance(front, dict) else []
     if (not isinstance(title, str) or not title.strip() or not isinstance(tags, list)
@@ -164,6 +189,11 @@ def split_card(path: Path) -> tuple[dict, str]:
         raise ValueError(f"{path.name}: reason이 비어 있음")
     if front.get("install") is not None and front["install"] not in INSTALL:
         raise ValueError(f"{path.name}: install은 {', '.join(INSTALL)} 중 하나여야 함")
+    if _unsafe_chars(title) or "\n" in title.strip():
+        raise ValueError(f"{path.name}: title은 제어 문자 없는 한 줄이어야 함")
+    url = front.get("url")
+    if url is not None and url != "" and not (isinstance(url, str) and URL_FORM.fullmatch(url) and not _unsafe_chars(url)):
+        raise ValueError(f"{path.name}: url은 http:// 또는 https://로 시작하는 공백 없는 한 줄이어야 함")
     if front.get("trial") is not None:
         problems = check_trial(front["trial"], front["criteria"])
         if problems:
