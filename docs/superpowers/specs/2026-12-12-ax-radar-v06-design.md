@@ -26,7 +26,7 @@ v0.5.1의 자동 확인을 실제 저장소에 돌려 보니 문제가 셋 드�
 |---|---|---|---|---|---|
 | SkillSpector | 2.13.8 | `uv tool install skillspector` → `~/.local/bin` | 스킬 폴더 | 의존성 이름 → OSV.dev(`--no-llm`) | caveman `skills/` 폴더만 `--recursive`로 23초, 스킬 22개, 범위 86.4% |
 | OSV-Scanner | 2.7.1 | winget `Google.OSVScanner` | lockfile 의존성의 알려진 취약점 | 패키지 이름과 버전 → api.osv.dev | caveman 8초, lockfile 6개 |
-| Application Inspector | 1.10.5 (MIT) | GitHub 릴리스 zip(해시 확인) → `%LOCALAPPDATA%\Programs\ApplicationInspector`, PATH 추가. .NET 10 런타임 필요(winget) | 기능 태그(`OS.Network.Connection.*`, `AI.Library.*`, `CloudServices.*`) | 없음(로컬 분석) | caveman 23초, 태그 103개 |
+| Application Inspector | 1.10.5 (MIT) | GitHub 릴리스 zip(해시 확인) → 사용자 폴더에 풀고 PATH에 추가. .NET 10 런타임 필요(winget) | 기능 태그(`OS.Network.Connection.*`, `AI.Library.*`, `CloudServices.*`) | 없음(로컬 분석) | caveman 23초, 태그 103개 |
 
 - 셋 다 LLM을 쓰지 않는다. GPU를 쓰는 도구는 없다.
 - 셋 다 저장소 밖에 설치한다. 없으면 그 단계를 "건너뜀"으로 두고, 판정은 근거 부족으로 남는다.
