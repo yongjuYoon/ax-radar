@@ -52,9 +52,10 @@ def git_sections(config_text: str) -> list[tuple[str, str, dict[str, list[str]]]
 def check_egress(env: dict[str, str], git_config: str | None, has_git: bool) -> list[tuple[bool, str]]:
     lines: list[tuple[bool, str]] = []
     if env.get(NETWORK_ENV) == "1":
-        lines.append((True, f"[열림] 외부 접속 허용 변수: {NETWORK_ENV}=1"))
+        # Reading public sources is allowed in-house too; this is not a path that sends internal data out.
+        lines.append((False, f"[허용] 공개 자료 읽기 허용 변수: {NETWORK_ENV}=1 (공개 자료만 읽는다)"))
     else:
-        lines.append((False, f"[막힘] 외부 접속 허용 변수: {NETWORK_ENV} 꺼짐"))
+        lines.append((False, f"[막힘] 공개 자료 읽기 허용 변수: {NETWORK_ENV} 꺼짐"))
     tokens = [name for name in TOKEN_ENVS if env.get(name)]
     lines.extend((True, f"[열림] 토큰 변수: {name} 있음") for name in tokens)
     if not tokens:

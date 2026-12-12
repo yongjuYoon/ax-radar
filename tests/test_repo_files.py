@@ -59,7 +59,7 @@ def test_card_skill_carries_the_rubric_verbatim():
 
 def test_promote_skill_names_its_steps_and_todos():
     text = (ROOT / "skills" / "radar-promote" / "SKILL.md").read_text(encoding="utf-8")
-    for expected in ["steps.json", "통과", "실패", "확인 못함", "카드 한 장만", "사내 구역에서는 웹을 열지 않는다",
+    for expected in ["steps.json", "통과", "실패", "확인 못함", "카드 한 장만", "사내 데이터",
                      *CHECK_TODO.values()]:
         assert expected in text
 

@@ -215,7 +215,8 @@ def _zone(root: Path) -> str:
 
 def _agent_prompt(card_rel: str, steps_rel: str, zone: str, steps: list[dict]) -> str:
     open_lines = [f"- 질문 {s['number']} {s['id']}: 지금 {s['current']}. 할 일: {s['todo']}" for s in steps]
-    rules = ("웹을 열지 않는다. 조직이 승인한 모델만 쓴다. 공개 원격으로 푸시하지 않는다." if zone == "internal"
+    rules = ("사내 데이터(파일, 키, 토큰, 내부 정보)를 밖으로 보내지 않는다. 공개 자료를 읽으러 웹에 접속하는 것은 된다. "
+             "조직이 승인한 모델만 쓴다. 공개 원격으로 푸시하지 않는다." if zone == "internal"
              else "공개 구역이다. 1차 출처를 웹에서 확인해도 된다.")
     return "\n".join([
         "skills/radar-promote/SKILL.md를 읽고 그 순서를 따른다.",

@@ -24,7 +24,7 @@ TITLE_MAX = 200
 RELEASES_PER_PAGE = 10
 SOURCE_TYPES = ("feed", "github_releases", "github_search")
 NETWORK_ENV = "AX_RADAR_ALLOW_NETWORK"
-NETWORK_OFF = "외부 접속이 꺼져 있음: 공개 구역에서만 AX_RADAR_ALLOW_NETWORK=1로 켠다"
+NETWORK_OFF = "외부 접속이 꺼져 있음: 공개 자료를 읽으려면 AX_RADAR_ALLOW_NETWORK=1로 켠다"
 
 
 def network_allowed() -> bool:

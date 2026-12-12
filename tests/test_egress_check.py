@@ -54,7 +54,7 @@ def test_git_sections():
 
 def test_sealed_lines_exact():
     assert check_egress({}, SEALED, True) == [
-        (False, "[막힘] 외부 접속 허용 변수: AX_RADAR_ALLOW_NETWORK 꺼짐"),
+        (False, "[막힘] 공개 자료 읽기 허용 변수: AX_RADAR_ALLOW_NETWORK 꺼짐"),
         (False, "[막힘] 토큰 변수: 없음"),
         (False, "[막힘] 원격 저장소 푸시: 공개 호스트로 가는 푸시 주소 없음"),
     ]
@@ -97,9 +97,19 @@ def test_token_reported_without_value():
     assert lines[1] == (True, "[열림] 토큰 변수: GITHUB_TOKEN 있음")
 
 
-def test_network_switch_open():
+def test_network_switch_allows_public_reads_and_is_not_a_leak():
     lines = check_egress({"AX_RADAR_ALLOW_NETWORK": "1"}, None, False)
-    assert lines[0] == (True, "[열림] 외부 접속 허용 변수: AX_RADAR_ALLOW_NETWORK=1")
+    assert lines[0] == (False, "[허용] 공개 자료 읽기 허용 변수: AX_RADAR_ALLOW_NETWORK=1 (공개 자료만 읽는다)")
+
+
+def test_command_network_switch_does_not_open_a_path(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("AX_RADAR_ALLOW_NETWORK", "1")
+    for name in ("GITHUB_TOKEN", "GH_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    write_config(tmp_path, SEALED)
+    code, lines = run(tmp_path, capsys)
+    assert code == 0
+    assert lines[-1] == "외부 전송 경로: 모두 막힘"
 
 
 @pytest.fixture

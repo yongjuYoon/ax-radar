@@ -22,7 +22,7 @@ description: Use when the operator page's 자동 확인 hands you one research-v
 ## 순서
 
 1. `CONTEXT.md`와 카드를 읽는다. 카드의 `criteria`에서 `모름`인 질문이 남은 질문이다.
-2. 남은 질문마다 아래 "질문별 확인할 일"대로 확인한다. 1차 출처(공식 저장소, 공식 문서, 공식 블로그, 릴리스)만 근거로 쓴다. 사내 구역에서는 웹을 열지 않는다(화면이 막는 것이 아니라 이 지시를 따르는 것이다). 그때는 카드와 `data/`에 이미 있는 내용으로만 확인하고, 확인하지 못한 질문은 `모름`으로 둔다.
+2. 남은 질문마다 아래 "질문별 확인할 일"대로 확인한다. 1차 출처(공식 저장소, 공식 문서, 공식 블로그, 릴리스)만 근거로 쓴다. 사내 데이터(파일, 키, 토큰, 내부 정보)를 밖으로 보내지 않는다. 공개 자료를 읽으러 웹에 접속하는 것은 된다(화면이 막는 것이 아니라 이 지시를 따르는 것이다). 검색어와 주소에 사내 데이터를 넣지 않는다. 확인하지 못한 질문은 `모름`으로 둔다.
 3. 확인한 질문만 그 카드의 `criteria`에서 `예`나 `아니오`로 바꾸고, "판정과 근거"의 그 질문 줄에 근거와 출처를 적는다. 확인하지 못한 질문은 `모름`으로 두고 "확인 필요"로 적는다.
 4. 단계마다 결과를 `admin-runs/<작업 id>/steps.json`에 쓴다. 형식은 다음 JSON 목록이다. `result`는 `통과`, `실패`, `확인 못함` 셋 가운데 하나다.
 
@@ -48,6 +48,34 @@ description: Use when the operator page's 자동 확인 hands you one research-v
 | 6 proof | 작은 업무 하나에 써 보고 결과를 적는다 |
 
 질문 6은 사람이 써 보고 정한다. 에이전트는 `proof`를 바꾸지 않는다.
+
+## 자동 확인 규칙(에이전트 없이)
+
+`--agent`는 선택이다. 주지 않으면 운영자 화면의 "자동 확인(규칙)" 단추가 `rules/promote.yaml`의 규칙으로 `모름`인 답만 정한다. 이 스킬은 `--agent`를 줬을 때의 순서이고, 아래는 두 길이 같이 쓰는 규칙 파일과 근거 파일이다.
+
+규칙 파일 `rules/promote.yaml`은 `version`과 `rules` 목록이다. 규칙의 필드는 다음과 같다.
+
+| 필드 | 뜻 |
+| --- | --- |
+| `id` | 규칙 이름(겹치지 않게) |
+| `question` | 답을 정할 질문(`usable`, `fit`, `data`, `source`, `clean`. `proof`는 정할 수 없다) |
+| `answer` | `예` 또는 `아니오` |
+| `when` | 조건 목록. 항목마다 `field`, `op`, `value`. 모두 맞아야 한다 |
+| `reason` | 결과 화면에 보일 이유 |
+| `missing` | 근거가 모자랄 때 보일 안내(선택) |
+
+- 연산(`op`)은 `exists`, `eq`, `ne`, `gt`, `lt`, `within_days`, `older_than_days`, `in`, `matches`다. 필드가 없으면 그 조건은 맞지 않는다(`exists`만 예외).
+- 질문마다 위에서부터 보고 첫 번째로 맞는 규칙이 답을 정한다. 지금 `모름`인 답만 바뀌고 `proof`와 이미 정해진 답은 바뀌지 않는다.
+- 예(줄 하나): `{field: scan.code_high, op: gt, value: 0}`. 필드는 `repo.license`, `repo.last_commit`, `scan.code_high`, `operator.archived`, `card.trial.verified`처럼 근거 파일의 절 이름과 항목 이름을 점으로 잇는다.
+- 규칙을 고치면 파일을 읽을 때 검사하고, 오류가 있으면 운영자 화면이 자동 확인 단추를 끄고 오류를 보인다.
+
+규칙은 근거 파일 `issues/<주차>/evidence/<slug>.yaml`을 본다. 절은 셋이다.
+
+- `repo`: 받은 저장소에서 읽은 `license`, `last_commit` 등.
+- `scan`: SkillSpector 결과. `applies`(스킬류인가), `complete`(끝까지 했는가), `coverage`(검사 범위 %), `code_critical`, `code_high`, `recommendation` 등.
+- `operator`: 운영자가 화면에서 적은 값. `archived`, `advisories`, `data_out`, `source_link`와 다른 곳에서 한 검사 결과 `scan_tool`, `scan_date`, `scan_recommendation`, `scan_code_critical`, `scan_code_high`.
+
+SkillSpector는 스킬류 저장소(루트에 `SKILL.md`, `skills/`, `.claude-plugin/plugin.json` 가운데 하나가 있는 곳)에만 `--no-llm`으로 돌고, 시간 제한은 1800초다. 범위가 80% 미만이거나 끝까지 하지 못한 부분 검사는 `scan.complete`가 `아니오`라서 지적 수를 세지 않는다(규칙이 `scan.complete = 예`를 요구한다). 이때는 운영자가 다른 곳에서 끝까지 한 검사 결과를 `operator.scan_*`에 적을 수 있다.
 
 ## 하지 않는 것
 

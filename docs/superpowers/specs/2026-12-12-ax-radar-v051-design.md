@@ -86,12 +86,15 @@ rules:
 
 | id | 질문 | 답 | 조건 |
 | --- | --- | --- | --- |
-| clean-code-critical | clean | 아니오 | scan.code_critical > 0 |
-| clean-code-high | clean | 아니오 | scan.code_high > 0 |
+| clean-code-critical | clean | 아니오 | 끝까지 한 검사(scan.complete = 예)에서 scan.code_critical > 0 |
+| clean-code-high | clean | 아니오 | 끝까지 한 검사에서 scan.code_high > 0 |
+| clean-operator-scan-critical | clean | 아니오 | 운영자가 적은 검사의 operator.scan_code_critical > 0 |
+| clean-operator-scan-high | clean | 아니오 | 운영자가 적은 검사의 operator.scan_code_high > 0 |
 | clean-archived | clean | 아니오 | operator.archived = 예 |
 | clean-advisories | clean | 아니오 | operator.advisories = 있음 |
 | clean-stale | clean | 아니오 | repo.last_commit이 365일보다 오래됨 |
-| clean-ok-scanned | clean | 예 | 스킬류: 검사함, 실행 코드 지적 0, 1년 안 갱신, 보관 아님, 공지 없음 |
+| clean-ok-scanned | clean | 예 | 스킬류이고 끝까지 한 검사(scan.complete = 예)에서 실행 코드 지적 0, 1년 안 갱신, 보관 아님, 공지 없음 |
+| clean-ok-operator-scan | clean | 예 | 운영자가 적은 검사가 SAFE이고 지적 0, 1년 안 갱신, 보관 아님, 공지 없음 |
 | clean-ok-not-skill | clean | 예 | 스킬류 아님(scan.applies = 아니오), 1년 안 갱신, 보관 아님, 공지 없음 |
 | source-ok-license | source | 예 | repo.license ∈ {MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, MPL-2.0} |
 | source-agpl | source | 아니오 | repo.license가 AGPL로 시작(AGPL-3.0 등) |

@@ -27,7 +27,7 @@ python3 -m pytest -q   # Windows: python -m pytest -q
 - `ax-radar render`: `radar.yaml`로 판정 목록 `RADAR.md`를 만든다.
 - `ax-radar site`: 읽는 화면을 `site/index.html` 한 파일로 쓴다(git이 무시한다).
 - `ax-radar serve`: 같은 화면을 HTTP로 내준다. 기본 `127.0.0.1:8000`이고 읽기 전용이다.
-- `ax-radar admin`: 운영자 화면. `127.0.0.1`에만 열리고 시작할 때 열쇠 주소(`?k=`)를 출력한다. `--agent`로 준 에이전트가 `skills/radar-promote/SKILL.md`를 따라 연구 카드 한 장을 확인한다.
+- `ax-radar admin`: 운영자 화면. `127.0.0.1`에만 열리고 시작할 때 열쇠 주소(`?k=`)를 출력한다. 연구 카드의 자동 확인은 기본으로 `rules/promote.yaml`의 규칙으로 한다. `--agent`(선택)를 주면 그 에이전트가 `skills/radar-promote/SKILL.md`를 따라 한 장을 확인한다.
 - `ax-radar egress-check`: 이 복제본에서 밖으로 나가는 경로가 막혀 있는지 본다. 부모 폴더로 올라가며 저장소를 찾고, `원격 저장소 푸시` 줄이 `git 저장소가 아님`이면 확인된 것이 아니다.
 
 ## 규칙
@@ -64,9 +64,10 @@ Superpowers 플러그인이 있으면 그 스킬(brainstorming, writing-plans, s
 
 ## 외부 전송 금지
 
-- 밖으로 접속하는 코드는 `ax_radar/collect.py`의 `fetch_url`뿐이다. `AX_RADAR_ALLOW_NETWORK=1`일 때만 돈다.
-- 프로세스를 띄우는 곳은 `ax_radar/admin.py` 하나다. 운영자 화면의 자동 확인이 운영자가 고른 에이전트를 실행한다. 화면이 되돌리는 것은 `issues/`, `radar.yaml`, `RADAR.md`뿐이다. git status가 보여 주는 그 밖의 파일을 바꾸거나 커밋을 만들면 작업이 실패하고 바뀐 파일을 화면에 적으니 운영자가 git으로 되돌린다. 이 점검이 보지 못하는 것: `.git/` 안(훅, `.git/config`, 같은 커밋에 만든 새 브랜치와 태그), git이 무시하는 파일(`.venv/`, `site/`, `admin-runs/`, `.claude/settings.local.json`), 내용이 같은 채로 index만 바뀐 것, 저장소 밖(전역 설정, 다른 폴더). git이 없거나 저장소가 아니면 `issues/`, `radar.yaml`, `RADAR.md`만 본다. 시간 제한을 넘기면 어느 운영체제에서나 에이전트와 그 자식 프로세스를 모두 끝낸다(스스로 새 세션으로 떨어져 나간 프로세스는 끝내지 못한다). 에이전트가 스스로 끝난 뒤에는 Linux와 macOS에서만 남은 프로세스를 정리한다. Windows에서는 에이전트가 끝난 뒤 남은 자식 프로세스가 계속 돌 수 있다. 사내 구역의 "웹을 열지 않는다"는 에이전트에게 주는 지시이지 차단이 아니다. 사내에서 쓸 수 있는 통제는 조직이 승인한 에이전트를 `--agent`로 고르는 것뿐이다.
-- 사내 구역(조직 안의 복제본)에서는 이 변수와 토큰 변수(`GITHUB_TOKEN`, `GH_TOKEN`)를 두지 않는다. 웹을 열지 않고, 조직이 승인한 모델만 쓰고, 공개 원격으로 푸시하지 않는다.
+- 사내 데이터(파일, 키, 토큰, 내부 정보)를 밖으로 보내지 않는다. 공개 자료를 읽으러 웹에 접속하는 것은 된다.
+- 밖으로 접속하는 곳은 셋이다. `ax_radar/collect.py`의 `fetch_url`(`AX_RADAR_ALLOW_NETWORK=1`일 때만 돈다), 운영자 화면 자동 확인의 `git clone`(공개 GitHub 저장소), SkillSpector `--no-llm`(공개 의존성 이름만 보낸다). 사내 코드나 문서를 외부 검사기와 외부 모델에 넣지 않는다.
+- 프로세스를 띄우는 곳은 `ax_radar/admin.py` 하나다. 운영자 화면의 자동 확인이 git과 SkillSpector를 실행하고, 운영자가 `--agent`로 골랐을 때만 그 에이전트를 실행한다. 화면이 되돌리는 것은 `issues/`, `radar.yaml`, `RADAR.md`뿐이다. git status가 보여 주는 그 밖의 파일을 바꾸거나 커밋을 만들면 작업이 실패하고 바뀐 파일을 화면에 적으니 운영자가 git으로 되돌린다. 이 점검이 보지 못하는 것: `.git/` 안(훅, `.git/config`, 같은 커밋에 만든 새 브랜치와 태그), git이 무시하는 파일(`.venv/`, `site/`, `admin-runs/`, `.claude/settings.local.json`), 내용이 같은 채로 index만 바뀐 것, 저장소 밖(전역 설정, 다른 폴더). git이 없거나 저장소가 아니면 `issues/`, `radar.yaml`, `RADAR.md`만 본다. 시간 제한을 넘기면 어느 운영체제에서나 에이전트와 그 자식 프로세스를 모두 끝낸다(스스로 새 세션으로 떨어져 나간 프로세스는 끝내지 못한다). 에이전트가 스스로 끝난 뒤에는 Linux와 macOS에서만 남은 프로세스를 정리한다. Windows에서는 에이전트가 끝난 뒤 남은 자식 프로세스가 계속 돌 수 있다. 에이전트에게 주는 "사내 데이터를 밖으로 보내지 않는다"는 지시이지 차단이 아니다. 에이전트에 쓸 수 있는 통제는 조직이 승인한 에이전트를 `--agent`로 고르는 것뿐이다.
+- 사내 구역(조직 안의 복제본)에서는 토큰 변수(`GITHUB_TOKEN`, `GH_TOKEN`)를 두지 않는다. 조직이 승인한 모델만 쓰고, 공개 원격으로 푸시하지 않는다. `AX_RADAR_ALLOW_NETWORK=1`은 공개 피드만 읽으므로 켤 수 있다.
 - 새 네트워크 코드, 새 의존성, 외부 자원을 부르는 화면을 더하지 않는다.
 - `ax-radar egress-check`로 확인한다. 자세한 것은 `docs/egress.md`.
 - 화면 서버(`serve`)는 들어오는 접속만 받으므로 막지 않는다.
