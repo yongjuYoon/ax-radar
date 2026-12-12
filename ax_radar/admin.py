@@ -91,7 +91,10 @@ def _card_ref(root: Path, card_path: Path) -> tuple[str, str]:
 
 
 def _read_card(card_path: Path) -> dict:
-    return next(card for card in read_cards(card_path.parent) if card["file"] == card_path.name)
+    card = next((card for card in read_cards(card_path.parent) if card["file"] == card_path.name), None)
+    if card is None:
+        raise ValueError("카드를 찾지 못함")
+    return card
 
 
 def _entry(root: Path, title: str) -> dict | None:
@@ -280,9 +283,14 @@ def run_promote(root: Path, card_path: Path, agent_argv: list[str], zone: str, r
     week, name = _card_ref(root, card_path)
     card = _read_card(card_path)
     before = _entry_verdict(root, card["title"]) or card["verdict"]
-    exe = shutil.which(agent_argv[0], path=os.environ.get("PATH", "")) if agent_argv else None
-    if exe is not None and Path(exe).resolve().is_relative_to(root):
-        exe = None  # an executable inside the repository is never the operator's agent
+    found = shutil.which(agent_argv[0], path=os.environ.get("PATH", "")) if agent_argv else None
+    exe = None
+    if found is not None:
+        # Popen runs a relative path from the repository folder, so judge that same path.
+        resolved = Path(found) if Path(found).is_absolute() else root / found
+        resolved = resolved.resolve()
+        if not resolved.is_relative_to(root):  # an executable inside the repository is never the operator's agent
+            exe = str(resolved)
     if exe is None:
         return _fail(before, [], NO_AGENT)
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -558,10 +566,11 @@ def make_admin_server(root: Path, key: str, agent_argv: list[str], zone: str, no
                 record_proof(root, path, result == "효과 있음", form.get("note", [""])[0],
                              (now or datetime.now().astimezone()).date())
                 _apply_week(root, path.parent.parent.name, now)
-            except (ValueError, StopIteration) as error:
+            except Exception as error:
                 _restore(root, saved)
                 lines = str(error).splitlines()
-                return 400, TEXT, f"오류: {lines[0] if lines else '실패'}\n", ()
+                shown = lines[0] if lines and isinstance(error, ValueError) else "예상하지 못한 오류"
+                return 400, TEXT, f"오류: {shown}\n", ()
         return 303, TEXT, "", (("Location", f"/?k={quote(key)}"),)
 
     def app(method: str, raw: str, headers: Mapping[str, str], body: bytes, port: int):

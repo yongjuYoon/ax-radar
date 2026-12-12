@@ -1,4 +1,5 @@
 import http.client
+import os
 import subprocess
 import sys
 import threading
@@ -263,6 +264,17 @@ def test_job_page_refreshes_while_running():
     assert 'http-equiv="refresh" content="5"' in page
 
 
+def alive(pid):
+    if sys.platform == "win32":
+        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True).stdout
+        return str(pid).encode() in out
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
 def test_timeout_ends_the_whole_process_tree(repo, tmp_path):
     before = snapshot(repo)
     card = repo / "issues" / "2026-W50" / "cards" / "tiny.md"
@@ -272,6 +284,12 @@ def test_timeout_ends_the_whole_process_tree(repo, tmp_path):
     assert time.monotonic() - started < 30
     assert result["ok"] is False and "시간 제한" in result["message"]
     assert snapshot(repo) == before
+    pid = int((tmp_path.with_name(tmp_path.name + "-run3") / "grandchild.pid").read_text(encoding="utf-8"))
+    for _ in range(50):
+        if not alive(pid):
+            break
+        time.sleep(0.1)
+    assert not alive(pid)
 
 
 def test_change_outside_the_card_fails_and_is_listed(repo, tmp_path):
@@ -335,3 +353,44 @@ def test_agent_is_not_searched_in_the_current_directory(repo, tmp_path, monkeypa
     card = repo / "issues" / "2026-W50" / "cards" / "tiny.md"
     result = admin.run_promote(repo, card, ["fake-agent-cmd"], "internal", tmp_path.with_name(tmp_path.name + "-run4"), now=NOW)
     assert result["ok"] is False and "에이전트 명령을 찾지 못함" in result["message"]
+
+
+def test_relative_agent_path_is_resolved_against_the_repository(repo, tmp_path, monkeypatch):
+    outside = tmp_path.with_name(tmp_path.name + "-elsewhere")
+    outside.mkdir()
+    for folder in (outside, repo):
+        (folder / "x.cmd").write_text("@echo off\n", encoding="utf-8")
+        (folder / "x.cmd").chmod(0o755)
+    monkeypatch.chdir(outside)
+    card = repo / "issues" / "2026-W50" / "cards" / "tiny.md"
+    before = snapshot(repo)
+    result = admin.run_promote(repo, card, ["./x.cmd"], "internal", tmp_path.with_name(tmp_path.name + "-run5"), now=NOW)
+    assert result["ok"] is False and "에이전트 명령을 찾지 못함" in result["message"]
+
+
+def test_proof_restores_on_any_error_and_never_500(running, repo, monkeypatch):
+    promote(repo, "ok", repo.parent / "r3")
+    before = snapshot(repo)
+    app = running()
+    origin = {"Origin": f"http://127.0.0.1:{app.port}"}
+    form = {"k": KEY, "week": "2026-W50", "file": "tiny.md", "result": "효과 있음", "note": "x"}
+
+    def boom(*args, **kwargs):
+        raise OSError("locked")
+
+    monkeypatch.setattr(admin, "_apply_week", boom)
+    status, _, body = app.request("POST", "/proof", form, origin)
+    assert status == 400 and "오류" in body
+    assert snapshot(repo) == before
+
+
+def test_a_vanished_card_is_a_korean_error_not_500(running, repo):
+    app = running()
+    origin = {"Origin": f"http://127.0.0.1:{app.port}"}
+    cards = repo / "issues" / "2026-W50" / "cards"
+    (cards / "tiny.md").unlink()
+    form = {"k": KEY, "week": "2026-W50", "file": "tiny.md"}
+    assert app.request("POST", "/promote", form, origin)[0] in (400, 409)
+    assert app.request("POST", "/proof", {**form, "result": "효과 있음", "note": "x"}, origin)[0] in (400, 409)
+    with pytest.raises(ValueError):
+        admin._read_card(cards / "tiny.md")

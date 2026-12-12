@@ -24,7 +24,9 @@ if mode == "commit":
     for command in (["git", "add", "-A"], ["git", "commit", "-q", "-m", "agent commit"]):
         subprocess.run(command, check=True)
 if mode == "linger":
-    subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    steps.parent.mkdir(parents=True, exist_ok=True)
+    (steps.parent / "grandchild.pid").write_text(str(child.pid), encoding="utf-8")
     time.sleep(60)
 if mode == "stray":
     other = card.parent / "second.md"
