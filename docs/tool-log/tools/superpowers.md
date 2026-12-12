@@ -27,6 +27,7 @@ sends_data_out: 도구 자체는 보내지 않는다. 설치할 때 github.com�
 | 2026-12-11 | ax-radar | MVP(명령줄 도구 처음 만들기, Task 4개) | subagent-driven-development: Task마다 구현자(sonnet)와 리뷰어(sonnet), 끝에 브랜치 전체 리뷰(opus) | 테스트 104건. Task 리뷰에서 중요 지적 1건, 전체 리뷰에서 5건(1건은 오탐). 모두 처리 후 병합 |
 | 2026-12-11 | ax-radar | v0.2(외부 전송 차단, 화면 서버, 절차 검사, Task 7개) | brainstorming(설계 문서와 빈틈 점검) → writing-plans → subagent-driven-development → 전체 리뷰 → 수정 한 번 → 재리뷰 | 테스트 286건. Task 7개 중 4개에서 리뷰가 실제 결함을 잡음. 전체 리뷰에서 중요 지적 4건. 첫 커밋부터 마지막 커밋까지 32분(설계와 계획을 쓴 시간은 빼고) |
 | 2026-12-12 | ax-radar | v0.3(판정 기준, 화면 재디자인 두 번, 복제본 설정, Task 8개) | brainstorming → writing-plans → subagent-driven-development. Task마다 구현자와 리뷰어(주로 sonnet, 화면 구현 한 번은 opus), 끝에 전체 리뷰(opus)와 보안 리뷰, 수정 한 번과 재리뷰 | 커밋 28개, 테스트 286개에서 460개. Task 3, 6, 7, 8에서 수정 라운드 1회씩. 전체 리뷰가 Task 리뷰에서 나오지 않은 중요 결함 1건을 찾았다. 토큰 합계는 재지 않았다 |
+| 2026-12-12 | ax-radar | v0.4(주차별 화면, 월별 추천, 바로 써 보기, 운영자 화면, Task 7개) | writing-plans → subagent-driven-development. 구현자는 sonnet, Task 리뷰는 sonnet(운영자 화면만 opus), 끝에 전체 리뷰(opus), 보안 리뷰, 브라우저 점검, 마지막 수정 묶음과 재리뷰 | 테스트 504개에서 663개. 운영자 화면 Task에서 수정 라운드 2회. 전체 리뷰가 Task 리뷰에서 안 나온 중요 결함 2건(자동 확인이 `proof`를 바꿀 수 있음, 설치가 결격 점검보다 먼저)을 찾았다. 조사 하위 에이전트 둘이 권한 검사에 거절돼 읽기 전용으로 다시 돌렸고, 하나는 끝난 뒤에도 도는 대기 루프 둘을 남겨 직접 멈췄다. 토큰 합계는 재지 않았다 |
 
 ## 실제로 얻은 것
 

@@ -25,6 +25,7 @@ sends_data_out: 설정에 따라. 정적 분석(--no-llm)만 돌려도 의존성
 | 날짜 | 프로젝트 | 무슨 일에 | 어떻게 | 결과 |
 | --- | --- | --- | --- | --- |
 | 2026-12-11 | ax-radar | 조직 안에서 의무로 쓰려는 Superpowers 7.0.2 플러그인 검사 | `skillspector scan <플러그인 폴더> --recursive --no-llm --format json > report.json` | 점수 100, CRITICAL, DO_NOT_INSTALL. 지적 196건(HIGH 73, MEDIUM 120, LOW 3). 검사 범위 87.2%(부분), 104초 |
+| 2026-12-12 | ax-radar | 카드에 올릴 스킬 저장소 둘(mattpocock/skills, AI-DLC) 검사 | `pip install skillspector`(PyPI v2.13.8)로 임시 가상 환경에 설치, `--no-llm` 정적 검사 | mattpocock/skills: DO_NOT_INSTALL, 100점, 발견 49건. CRITICAL 1건은 개발용 package-lock의 cross-spawn이고 HIGH 대부분은 문서 문구에 걸린 것이라 판정 근거로는 약했다(카드의 clean은 모름으로 둠). AI-DLC: 11분 넘게 끝나지 않아 멈췄고 결과 없음 |
 
 ## 실제로 얻은 것
 
