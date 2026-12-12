@@ -177,15 +177,21 @@ def test_write_evidence_replaces_stale_scan(tmp_path):
 
 
 EXPECTED_RULES = [
-    ("clean-code-critical", "clean", "아니오", [("scan.code_critical", "gt", 0)]),
-    ("clean-code-high", "clean", "아니오", [("scan.code_high", "gt", 0)]),
+    ("clean-code-critical", "clean", "아니오", [("scan.complete", "eq", "예"), ("scan.code_critical", "gt", 0)]),
+    ("clean-code-high", "clean", "아니오", [("scan.complete", "eq", "예"), ("scan.code_high", "gt", 0)]),
+    ("clean-operator-scan-critical", "clean", "아니오", [("operator.scan_code_critical", "gt", 0)]),
+    ("clean-operator-scan-high", "clean", "아니오", [("operator.scan_code_high", "gt", 0)]),
     ("clean-archived", "clean", "아니오", [("operator.archived", "eq", "예")]),
     ("clean-advisories", "clean", "아니오", [("operator.advisories", "eq", "있음")]),
     ("clean-stale", "clean", "아니오", [("repo.last_commit", "older_than_days", 365)]),
     ("clean-ok-scanned", "clean", "예", [
-        ("scan.applies", "eq", "예"), ("scan.code_critical", "eq", 0), ("scan.code_high", "eq", 0),
-        ("repo.last_commit", "within_days", 365), ("operator.archived", "eq", "아니오"),
+        ("scan.applies", "eq", "예"), ("scan.complete", "eq", "예"), ("scan.code_critical", "eq", 0),
+        ("scan.code_high", "eq", 0), ("repo.last_commit", "within_days", 365), ("operator.archived", "eq", "아니오"),
         ("operator.advisories", "eq", "없음")]),
+    ("clean-ok-operator-scan", "clean", "예", [
+        ("operator.scan_recommendation", "eq", "SAFE"), ("operator.scan_code_critical", "eq", 0),
+        ("operator.scan_code_high", "eq", 0), ("repo.last_commit", "within_days", 365),
+        ("operator.archived", "eq", "아니오"), ("operator.advisories", "eq", "없음")]),
     ("clean-ok-not-skill", "clean", "예", [
         ("scan.applies", "eq", "아니오"), ("repo.last_commit", "within_days", 365),
         ("operator.archived", "eq", "아니오"), ("operator.advisories", "eq", "없음")]),
@@ -217,8 +223,9 @@ def test_repo_rules_file_has_the_spec_rules():
     data = load_rules(ROOT / "rules" / "promote.yaml")
     assert data["version"] == 1
     assert [r["id"] for r in data["rules"]] == [
-        "clean-code-critical", "clean-code-high", "clean-archived", "clean-advisories", "clean-stale",
-        "clean-ok-scanned", "clean-ok-not-skill", "source-ok-license", "source-agpl", "data-out", "data-local",
+        "clean-code-critical", "clean-code-high", "clean-operator-scan-critical", "clean-operator-scan-high",
+        "clean-archived", "clean-advisories", "clean-stale", "clean-ok-scanned", "clean-ok-operator-scan",
+        "clean-ok-not-skill", "source-ok-license", "source-agpl", "data-out", "data-local",
         "usable-verified"]
     assert all(r["reason"] and r["missing"] for r in data["rules"])
 
@@ -226,7 +233,7 @@ def test_repo_rules_file_has_the_spec_rules():
 def test_repo_rules_decide_a_clean_card():
     data = load_rules(ROOT / "rules" / "promote.yaml")
     evidence = {"repo": {"license": "MIT", "last_commit": date(2026, 12, 1)},
-                "scan": {"applies": "예", "code_critical": 0, "code_high": 0},
+                "scan": {"applies": "예", "complete": "예", "code_critical": 0, "code_high": 0},
                 "operator": {"archived": "아니오", "advisories": "없음", "data_out": "없음"}}
     card = {"criteria": {"usable": "모름", "fit": "예", "data": "모름", "source": "모름", "clean": "모름", "proof": "모름"}}
     answers = evaluate(data, evidence, card, today=TODAY)["answers"]
@@ -244,3 +251,11 @@ def test_write_evidence_keeps_operator(tmp_path):
     write_operator_evidence(path, {"data_out": "없음"})
     data = read_evidence(path)
     assert data["operator"] == {"archived": "아니오", "data_out": "없음"} and data["repo"] == {"license": "MIT"}
+
+
+def test_a_partial_scan_neither_clears_nor_disqualifies():
+    data = load_rules(ROOT / "rules" / "promote.yaml")
+    evidence = {"repo": {"last_commit": date(2026, 12, 1)},
+                "scan": {"applies": "예", "complete": "아니오", "code_critical": 2, "code_high": 3},
+                "operator": {"archived": "아니오", "advisories": "없음"}}
+    assert "clean" not in evaluate(data, evidence, {"criteria": {"clean": "모름"}}, today=TODAY)["answers"]

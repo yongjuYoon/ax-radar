@@ -3,6 +3,7 @@ import http.client
 import json
 import re
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -719,12 +720,13 @@ def test_side_shows_the_agent_shortened():
 
 FAKE_TOOLS = ROOT / "tests" / "fake_tools.py"
 RULE_STAGES = ["준비", "근거 수집", "규칙 판정", "다시 판정", "결과"]
+REAL_GIT = shutil.which("git")
 
 
-def scan_report(issues, coverage=99.1):
-    return {"skill": {"name": "x"}, "risk_assessment": {"score": 10, "severity": "LOW", "recommendation": "REVIEW"},
+def scan_report(issues, coverage=99.1, status="complete", recommendation="REVIEW"):
+    return {"skill": {"name": "x"}, "risk_assessment": {"score": 10, "severity": "LOW", "recommendation": recommendation},
             "components": [], "issues": issues,
-            "analysis_completeness": {"coverage_percent": coverage, "status": "complete"},
+            "analysis_completeness": {"coverage_percent": coverage, "status": status},
             "metadata": {"skillspector_version": "2.13.8"}}
 
 
@@ -752,6 +754,7 @@ def tools(tmp_path, monkeypatch):
         log = folder / "calls.log"
         report = folder / "scan.json"
         report.write_bytes(b"\xef\xbb\xbf" + json.dumps(scan or scan_report([]), ensure_ascii=False).encode("utf-8"))
+        monkeypatch.setenv("REAL_GIT", REAL_GIT)
         monkeypatch.setenv("PATH", str(folder))
         monkeypatch.setenv("FAKE_TOOLS_LOG", str(log))
         monkeypatch.setenv("FAKE_SCAN", str(report))
@@ -802,13 +805,22 @@ def test_rule_job_collects_evidence_and_raises_a_scanned_skill(repo, skill, tool
     assert str(evidence["repo"]["collected"]) == "2026-12-11"
     scan = evidence["scan"]
     assert scan["applies"] == "예" and scan["tool"] == "SkillSpector 2.13.8" and scan["coverage"] == 99.1
+    assert scan["complete"] == "예"
     assert (scan["code_critical"], scan["code_high"], scan["dependency_critical"], scan["docs_high"]) == (0, 0, 0, 0)
     assert evidence["operator"]["archived"] == "아니오"  # collection never touches the operator's values
     assert "clean-ok-scanned" in body and "맞음" in body and "rules/promote.yaml v1" in body
     assert "질문 5 알려진 결격 사유가 없는가: 모름 → 예" in body
     made = calls()
-    clone = next(c for c in made if c[:2] == ["git", "clone"])
+    clone = next(c for c in made if c[0] == "git" and "clone" in c)
     assert "--depth" in clone and "https://github.com/example/skill-tool" in clone
+    # the operator's stored credentials and sign-in windows are kept out of the clone
+    assert clone[1:3] == ["-c", "credential.helper="] and clone.index("credential.helper=") < clone.index("clone")
+    env = next(c[1] for c in made if c[0] == "env")
+    assert env == {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "GIT_ASKPASS": "", "SSH_ASKPASS": "",
+                   "GIT_LFS_SKIP_SMUDGE": "1"}
+    run_dir = Path(re.search(r"(admin-runs[\\/][\d-]+[0-9a-f]{4})", clone[-1]).group(1))
+    assert not (repo / run_dir / "src").exists()  # the clone is removed after collection
+    assert (repo / run_dir / "scan.json").is_file() and (repo / run_dir / "run.log").is_file()
     scan_call = next(c for c in made if c[0] == "skillspector")
     assert scan_call[1] == "scan" and "--no-llm" in scan_call and scan_call[scan_call.index("--format") + 1] == "json"
     assert "--output" not in scan_call  # SkillSpector refuses --output on Windows; the report comes on stdout
@@ -822,7 +834,7 @@ def test_non_github_url_skips_the_clone(repo, tools, tmp_path):
     clone = step_of(result, "저장소")
     assert clone["result"] == "건너뜀" and "GitHub" in clone["note"]
     evidence = read_evidence(evidence_path(repo, "tiny"))
-    assert evidence["scan"]["applies"] == "아니오" and "license" not in (evidence.get("repo") or {})
+    assert "scan" not in evidence and "license" not in (evidence.get("repo") or {})
     assert result["after"] == "연구" and result["rules"]["missing"]["clean"]
 
 
@@ -867,13 +879,14 @@ def test_code_high_rejects_and_dependency_and_docs_findings_are_warnings(repo, s
 
 
 def test_relative_root_and_run_folder_still_clone_into_the_run_folder(repo, skill, tools, monkeypatch):
-    tools()
+    calls = tools()
     monkeypatch.chdir(repo.parent)
     run_dir = Path(repo.name) / "admin-runs" / "20261212-000000-abcd"
     result = admin.run_rules(Path(repo.name), Path(repo.name) / "issues" / "2026-W50" / "cards" / "skill.md",
                              load_rules(repo / "rules" / "promote.yaml"), run_dir, now=NOW)
     assert step_of(result, "저장소")["result"] == "통과", result
-    assert (repo / "admin-runs" / "20261212-000000-abcd" / "src" / "LICENSE").is_file()
+    clone = next(c for c in calls() if c[0] == "git" and "clone" in c)
+    assert Path(clone[-1]) == (repo / "admin-runs" / "20261212-000000-abcd" / "src").resolve()
 
 
 def test_failed_clone_is_noted_and_the_job_still_ends(repo, skill, tools, tmp_path):
@@ -991,3 +1004,223 @@ def test_start_up_lines_name_the_rules_file_and_the_agent(repo, monkeypatch, cap
 def test_version_is_0_5_1():
     import tomllib
     assert tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"] == "0.5.1"
+
+
+# ---- v0.5.1 fix round 1 ----
+
+def clean_answer(result):
+    return next((a for a in result["answers"] if a.startswith("질문 5 ")), None)
+
+
+@pytest.mark.parametrize("kind", ["skill", "skills", "plugin"])
+def test_skillspector_runs_for_skill_repositories(repo, skill, tools, tmp_path, kind):
+    calls = tools(FAKE_REPO=kind)
+    result = check_rules(repo, skill, tmp_path)
+    assert any(c[0] == "skillspector" for c in calls())
+    assert read_evidence(evidence_path(repo, "skill"))["scan"]["applies"] == "예"
+    assert step_of(result, "SkillSpector")["result"] == "통과"
+
+
+def test_skillspector_is_not_run_for_other_repositories(repo, skill, tools, tmp_path):
+    calls = tools(FAKE_REPO="plain")
+    result = check_rules(repo, skill, tmp_path)
+    assert result["ok"] is True, result
+    assert not any(c[0] == "skillspector" for c in calls())
+    assert read_evidence(evidence_path(repo, "skill"))["scan"] == {"applies": "아니오"}
+    scan = step_of(result, "SkillSpector")
+    assert scan["result"] == "건너뜀" and "폼" in scan["note"]
+
+
+def test_scan_timeout_is_thirty_minutes():
+    assert admin.SCAN_TIMEOUT == 1800 and admin.CLONE_TIMEOUT == 180
+
+
+def test_partial_scan_decides_nothing_and_says_how_much_was_covered(repo, skill, tools, tmp_path):
+    write_operator_evidence(evidence_path(repo, "skill"), {"archived": "아니오", "advisories": "없음"})
+    tools(scan=scan_report([finding("HIGH", "code")], coverage=40.5, status="partial"))
+    result = check_rules(repo, skill, tmp_path)
+    scan = read_evidence(evidence_path(repo, "skill"))["scan"]
+    assert scan["complete"] == "아니오" and scan["coverage"] == 40.5 and scan["code_high"] == 1
+    assert clean_answer(result) is None and result["after"] == "연구"  # neither cleared nor disqualified
+    assert any("40.5" in hint for hint in result["rules"]["missing"]["clean"])
+
+
+def test_high_coverage_counts_as_complete(repo, skill, tools, tmp_path):
+    write_operator_evidence(evidence_path(repo, "skill"), {"archived": "아니오", "advisories": "없음"})
+    tools(scan=scan_report([], coverage=85, status="partial"))
+    result = check_rules(repo, skill, tmp_path)
+    assert read_evidence(evidence_path(repo, "skill"))["scan"]["complete"] == "예"
+    assert clean_answer(result).endswith("모름 → 예")
+
+
+def test_nonzero_scan_exit_with_a_report_is_still_counted(repo, skill, tools, tmp_path):
+    tools(scan=scan_report([finding("HIGH", "code")]), FAKE_SCAN_EXIT="1")
+    result = check_rules(repo, skill, tmp_path)
+    assert step_of(result, "SkillSpector")["result"] == "통과"
+    assert read_evidence(evidence_path(repo, "skill"))["scan"]["code_high"] == 1
+    assert clean_answer(result).endswith("모름 → 아니오")
+
+
+def test_clone_timeout_is_a_failed_step(repo, skill, tools, tmp_path, monkeypatch):
+    tools(FAKE_GIT="slow")
+    monkeypatch.setattr(admin, "CLONE_TIMEOUT", 2)
+    started = time.monotonic()
+    result = check_rules(repo, skill, tmp_path)
+    assert time.monotonic() - started < 30
+    assert result["ok"] is True
+    clone = step_of(result, "저장소")
+    assert clone["result"] == "실패" and "시간 제한(2초)" in clone["note"]
+
+
+def test_scan_timeout_is_a_failed_step(repo, skill, tools, tmp_path, monkeypatch):
+    tools(FAKE_SCAN_MODE="slow")
+    monkeypatch.setattr(admin, "SCAN_TIMEOUT", 2)
+    result = check_rules(repo, skill, tmp_path)
+    assert result["ok"] is True
+    scan = step_of(result, "SkillSpector")
+    assert scan["result"] == "실패" and "시간 제한(2초)" in scan["note"]
+    assert "code_critical" not in read_evidence(evidence_path(repo, "skill"))["scan"]
+
+
+def test_evidence_post_is_refused_while_a_job_runs(repo, skill, tools, running, monkeypatch):
+    tools(FAKE_GIT="slow")
+    monkeypatch.setattr(admin, "CLONE_TIMEOUT", 4)
+    app = running()
+    origin = {"Origin": f"http://127.0.0.1:{app.port}"}
+    status, response, _ = app.request("POST", "/promote", {"k": KEY, "week": "2026-W50", "file": "skill.md",
+                                                           "mode": "rules"}, origin)
+    assert status == 303
+    form = {"k": KEY, "week": "2026-W50", "file": "skill.md", "archived": "아니오"}
+    assert app.request("POST", "/evidence", form, origin)[0] == 409
+    finish(app, response.getheader("Location"))
+    assert app.request("POST", "/evidence", form, origin)[0] == 303
+
+
+def test_a_file_changed_outside_by_a_tool_fails_the_rule_job(repo, skill, tools, tmp_path):
+    tools(FAKE_STRAY=str(repo / "notes.txt"))
+    skill.write_text(skill.read_text(encoding="utf-8").replace("  source: 예", "  source: 모름"), encoding="utf-8")
+    before = snapshot(repo)
+    result = check_rules(repo, skill, tmp_path)
+    assert result["ok"] is False and result["outside"] == ["notes.txt"]
+    assert "notes.txt" in result["message"]
+    after = snapshot(repo)
+    assert after.pop("notes.txt").strip() == b"changed by a tool"
+    before.pop("notes.txt")
+    assert after == before  # issues/, radar.yaml, RADAR.md (and the evidence file) are restored
+
+
+def test_operator_scan_result_is_stored_under_operator_and_validated(repo, skill, tools, running):
+    app = running()
+    origin = {"Origin": f"http://127.0.0.1:{app.port}"}
+    form = {"k": KEY, "week": "2026-W50", "file": "skill.md", "scan_tool": "<b>SkillSpector 2.13.8</b> (다른 PC)",
+            "scan_date": "2026-12-10", "scan_recommendation": "SAFE", "scan_code_critical": "0", "scan_code_high": "0"}
+    for field, bad in (("scan_recommendation", "GOOD"), ("scan_code_high", "-1"), ("scan_code_critical", "x"),
+                       ("scan_date", "2026-13-01"), ("scan_tool", "a" * 81), ("scan_tool", "a\nb")):
+        assert app.request("POST", "/evidence", {**form, field: bad}, origin)[0] == 400, (field, bad)
+    assert not evidence_path(repo, "skill").exists()
+    assert app.request("POST", "/evidence", form, origin)[0] == 303
+    operator = read_evidence(evidence_path(repo, "skill"))["operator"]
+    assert operator["scan_tool"] == "<b>SkillSpector 2.13.8</b> (다른 PC)" and operator["scan_date"] == date(2026, 12, 10)
+    assert (operator["scan_recommendation"], operator["scan_code_critical"], operator["scan_code_high"]) == ("SAFE", 0, 0)
+    _, _, body = app.request("GET", f"/?k={KEY}")
+    assert "<b>SkillSpector" not in body and "&lt;b&gt;SkillSpector 2.13.8&lt;/b&gt;" in body
+    assert 'name="scan_recommendation"' in body and 'name="scan_code_high"' in body
+
+
+def test_operator_scan_result_clears_or_disqualifies(repo, skill, tools, tmp_path):
+    path = evidence_path(repo, "skill")
+    write_operator_evidence(path, {"archived": "아니오", "advisories": "없음", "scan_recommendation": "SAFE",
+                                   "scan_code_critical": 0, "scan_code_high": 0})
+    tools(scan=scan_report([], coverage=10, status="partial"))  # the automatic scan alone decides nothing
+    result = check_rules(repo, skill, tmp_path)
+    assert clean_answer(result).endswith("모름 → 예")
+    assert any(f["id"] == "clean-ok-operator-scan" for f in result["rules"]["fired"])
+
+
+def test_operator_scan_findings_disqualify(repo, skill, tools, tmp_path):
+    write_operator_evidence(evidence_path(repo, "skill"), {"scan_recommendation": "CAUTION", "scan_code_critical": 0,
+                                                           "scan_code_high": 2})
+    tools(FAKE_REPO="plain")
+    result = check_rules(repo, skill, tmp_path)
+    assert clean_answer(result).endswith("모름 → 아니오")
+    assert any(f["id"] == "clean-operator-scan-high" for f in result["rules"]["fired"])
+
+
+MIT_TEXT = ("Copyright (c) 2026 Someone Limited\n\nPermission is hereby granted, free of charge, to any person obtaining "
+            "a copy of this software\n")
+BSD = ("Redistribution and use in source and binary forms, with or without\nmodification, are permitted provided that "
+       "the following conditions are met:\n")
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("MIT License\n\n" + MIT_TEXT, "MIT"),
+    (MIT_TEXT, "MIT"),
+    ("\n                                 Apache License\n                           Version 2.0, January 2004\n", "Apache-2.0"),
+    ("BSD 3-Clause License\n\n" + BSD + "3. Neither the name of the copyright holder nor the names", "BSD-3-Clause"),
+    ("Copyright 2026\n\n" + BSD + "1. Redistributions of source code must retain\n2. Redistributions in binary form\n",
+     "BSD-2-Clause"),
+    ("ISC License\n\nPermission to use, copy, modify, and/or distribute this software for any purpose", "ISC"),
+    ("Mozilla Public License Version 2.0\n==================================\n", "MPL-2.0"),
+    ("                    GNU AFFERO GENERAL PUBLIC LICENSE\n                       Version 3, 19 November 2007\n", "AGPL-3.0"),
+    ("                    GNU GENERAL PUBLIC LICENSE\n                       Version 3, 29 June 2007\n", "GPL-3.0"),
+    ("                    GNU GENERAL PUBLIC LICENSE\n                       Version 2, June 1991\n", "GPL-2.0"),
+    ("All rights reserved. Do not copy.\n", "확인 못함"),
+])
+def test_license_is_detected_from_the_whole_text(text, expected):
+    assert admin.detect_license(text) == expected
+
+
+def test_unknown_license_is_recorded_as_unconfirmed(repo, skill, tools, tmp_path):
+    tools(FAKE_LICENSE="Proprietary. All rights reserved.\n")
+    check_rules(repo, skill, tmp_path)
+    assert read_evidence(evidence_path(repo, "skill"))["repo"]["license"] == "확인 못함"
+
+
+@pytest.mark.parametrize("url, expected", [
+    ("https://github.com/o/r", "https://github.com/o/r"),
+    ("https://github.com/o/r/", "https://github.com/o/r"),
+    ("https://github.com/o/r.git", "https://github.com/o/r"),
+    ("https://github.com/o/r/tree/main/skills/x", "https://github.com/o/r"),
+    ("https://github.com/o/r/blob/main/README.md", "https://github.com/o/r"),
+    ("http://github.com/o/r", None),
+    ("https://github.com/o", None),
+    ("https://github.com/../r", None),
+    ("https://github.com/o/r/issues/1", None),
+    ("https://gitlab.com/o/r", None),
+])
+def test_github_url_forms(url, expected):
+    assert admin.github_repo(url) == expected
+
+
+def test_hints_name_the_fields_that_failed(repo, skill, tools, tmp_path):
+    write_operator_evidence(evidence_path(repo, "skill"), {"archived": "예"})  # present but not 아니오
+    tools(FAKE_REPO="plain")
+    result = check_rules(repo, skill, tmp_path)
+    assert clean_answer(result).endswith("모름 → 아니오")  # clean-archived fires
+    skill.write_text(skill.read_text(encoding="utf-8").replace("  clean: 아니오", "  clean: 모름"), encoding="utf-8")
+    write_operator_evidence(evidence_path(repo, "skill"), {"archived": "아니오"})
+    result = check_rules(repo, skill, tmp_path, run="second")
+    hints = " ".join(result["rules"]["missing"]["clean"])
+    assert "operator.advisories" in hints  # the field still missing is named
+    assert "clean-ok-not-skill" in hints
+
+
+def test_answers_are_written_into_a_crlf_card_keeping_its_line_endings(repo, skill, tools, tmp_path):
+    write_operator_evidence(evidence_path(repo, "skill"), {"archived": "아니오", "advisories": "없음"})
+    skill.write_bytes(skill.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+    tools()
+    result = check_rules(repo, skill, tmp_path)
+    assert result["ok"] is True, result
+    data = skill.read_bytes()
+    assert "  clean: 예\r\n".encode() in data and data.count(b"\n") == data.count(b"\r\n")
+
+
+def test_answers_change_only_the_criteria_block(tmp_path):
+    card = tmp_path / "issues" / "2026-W50" / "cards" / "x.md"
+    card.parent.mkdir(parents=True)
+    text = CARD.format(title="X", slug="x", clean="모름").replace(
+        "scan: 미검사", "scan: 미검사\ntrial:\n  needs: [a]\n  setup: [b]\n  check: c\n  prompt: |\n    clean: 모름\n")
+    card.write_text(text, encoding="utf-8")
+    admin._set_answers(card, {"clean": "예"})
+    out = card.read_text(encoding="utf-8")
+    assert "  clean: 예\n" in out and "    clean: 모름\n" in out

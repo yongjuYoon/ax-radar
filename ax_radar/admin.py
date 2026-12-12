@@ -48,18 +48,26 @@ STAGES = ("준비", "에이전트 실행", "바뀐 파일 점검", "다시 판�
 RULE_STAGES = ("준비", "근거 수집", "규칙 판정", "다시 판정", "결과")
 RULES_FILE = "rules/promote.yaml"
 CLONE_TIMEOUT = 180
-SCAN_TIMEOUT = 900
-GITHUB_REPO = re.compile(r"https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?")
-SKILL_WORDS = re.compile(r"MCP|스킬|skill|플러그인|plugin", re.IGNORECASE)
+SCAN_TIMEOUT = 1800
+COMPLETE_COVERAGE = 80  # a scan with at least this coverage (percent) counts as complete
+GITHUB_REPO = re.compile(r"https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?(?:/(?:tree|blob)/.*|/)?")
 LICENSE_FILES = ("LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING", "COPYING.md")
-# Checked in order against the first line of the license file, upper-cased.
-LICENSE_KINDS = (("AFFERO", "AGPL"), ("LESSER GENERAL PUBLIC", "LGPL"), ("GENERAL PUBLIC LICENSE", "GPL"),
-                 ("MOZILLA PUBLIC LICENSE", "MPL-2.0"), ("APACHE LICENSE", "Apache-2.0"), ("BSD 3-CLAUSE", "BSD-3-Clause"),
-                 ("BSD 2-CLAUSE", "BSD-2-Clause"), ("ISC LICENSE", "ISC"), ("MIT LICENSE", "MIT"), ("MIT", "MIT"))
-OPERATOR_CHOICES = {"archived": ("아니오", "예"), "advisories": ("없음", "있음"), "data_out": ("없음", "있음")}
+LICENSE_UNKNOWN = "확인 못함"
+# What makes a repository skill-type, so SkillSpector is run on it: a file or folder at its root.
+SKILL_MARKERS = ("SKILL.md", "skills", ".claude-plugin/plugin.json")
+# Git must never ask for or send the operator's credentials, nor fetch LFS objects.
+GIT_ENV = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "GIT_ASKPASS": "", "SSH_ASKPASS": "",
+           "GIT_LFS_SKIP_SMUDGE": "1"}
+OPERATOR_CHOICES = {"archived": ("아니오", "예"), "advisories": ("없음", "있음"), "data_out": ("없음", "있음"),
+                    "scan_recommendation": ("SAFE", "CAUTION", "DO_NOT_INSTALL")}
+OPERATOR_COUNTS = ("scan_code_critical", "scan_code_high")
 OPERATOR_LABELS = {"archived": "보관(archived) 여부", "advisories": "고쳐지지 않은 보안 공지", "data_out": "사내 자료 반출",
-                   "source_link": "확인한 출처 주소"}
+                   "source_link": "확인한 출처 주소", "scan_tool": "보안 검사 도구(다른 곳에서 한 검사)",
+                   "scan_date": "검사한 날", "scan_recommendation": "검사 권고",
+                   "scan_code_critical": "실행 코드 CRITICAL 수", "scan_code_high": "실행 코드 HIGH 수"}
 NO_SKILLSPECTOR = "SkillSpector가 설치돼 있지 않아 건너뛴다. 설치해 PATH에 skillspector 명령을 두면 검사한다."
+NOT_SKILL_REPO = ("스킬 저장소(루트의 SKILL.md, skills/, .claude-plugin/plugin.json)가 아니라 자동 검사하지 않는다. "
+                  "다른 곳에서 한 보안 검사 결과가 있으면 근거 폼에 적는다.")
 STATE_TEXT = {"wait": "대기", "run": "확인 중", "ok": "완료", "fail": "실패", "skip": "건너뜀"}
 STATE_MARK = {"wait": "○", "run": "◐", "ok": "✓", "fail": "✕", "skip": "–"}
 LOG_LINES = 40
@@ -256,8 +264,9 @@ def _no_progress(stage: int, status: str) -> None:
 
 
 def _git(root: Path, *args: str) -> bytes | None:
+    exe = _find_exe(root.resolve(), "git") or "git"  # the git on PATH, as the rule check runs it
     try:
-        done = subprocess.run(["git", *args], cwd=root, capture_output=True, timeout=60)
+        done = subprocess.run([exe, *args], cwd=root, capture_output=True, timeout=60)
     except (OSError, subprocess.SubprocessError):
         return None
     return done.stdout if done.returncode == 0 else None
@@ -448,7 +457,10 @@ def _log_line(log_path: Path, text: str) -> None:
 
 
 def read_scan(path: Path) -> dict:
-    """Counts from a SkillSpector JSON report (a leading BOM is allowed). Raises ValueError when it is not one."""
+    """Counts from a SkillSpector JSON report (a leading BOM is allowed). Raises ValueError when it is not one.
+
+    `complete` is 예 when the report says the analysis is complete or covers at least COMPLETE_COVERAGE percent.
+    """
     data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
     if not isinstance(data, dict) or not isinstance(data.get("issues", []), list):
         raise ValueError("SkillSpector 결과 형식이 아님")
@@ -470,26 +482,61 @@ def read_scan(path: Path) -> dict:
     done = data.get("analysis_completeness") if isinstance(data.get("analysis_completeness"), dict) else {}
     out = {"tool": f"SkillSpector {meta.get('skillspector_version') or ''}".strip(),
            "recommendation": str(risk.get("recommendation") or ""), **counts}
-    if isinstance(done.get("coverage_percent"), (int, float)):
-        out["coverage"] = done["coverage_percent"]
+    coverage = done.get("coverage_percent")
+    coverage = coverage if isinstance(coverage, (int, float)) and not isinstance(coverage, bool) else None
+    if coverage is not None:
+        out["coverage"] = coverage
+    complete = str(done.get("status") or "").lower() == "complete" or (coverage is not None and coverage >= COMPLETE_COVERAGE)
+    out["complete"] = "예" if complete else "아니오"
     return out
 
 
+def detect_license(text: str) -> str:
+    """The SPDX id of a license text, from markers anywhere in it; LICENSE_UNKNOWN when none is found."""
+    flat = " ".join(text.split()).casefold()
+    if "gnu affero general public license" in flat:
+        return "AGPL-3.0"
+    if "gnu lesser general public license" in flat:
+        return "LGPL-2.1" if "version 2.1" in flat else "LGPL-3.0"
+    if "gnu general public license" in flat:
+        version = re.search(r"gnu general public license version (\d)", flat)
+        return {"2": "GPL-2.0", "3": "GPL-3.0"}.get(version.group(1) if version else "", "GPL")
+    if re.search(r"mozilla public license(,)? (version|v\.) 2\.0", flat):
+        return "MPL-2.0"
+    if "apache license" in flat and "version 2.0" in flat:
+        return "Apache-2.0"
+    if "isc license" in flat or ("permission to use, copy, modify, and/or distribute this software for any purpose"
+                                 in flat):
+        return "ISC"
+    if "redistribution and use in source and binary forms" in flat:
+        three = "bsd 3-clause" in flat or "neither the name" in flat
+        return "BSD-2-Clause" if "bsd 2-clause" in flat or not three else "BSD-3-Clause"
+    if re.search(r"\bmit license\b", flat) or "permission is hereby granted, free of charge" in flat:
+        return "MIT"
+    return LICENSE_UNKNOWN
+
+
 def _license(src: Path) -> tuple[str | None, str]:
-    """(license id, first line) from the repository's license file; (None, "") when there is none."""
+    """(license id, file name) from the repository's license file; (None, "") when there is none."""
     for name in LICENSE_FILES:
         path = src / name
         if path.is_file() and not path.is_symlink():
-            text = path.read_bytes()[:4096].decode("utf-8", errors="replace")
-            first = next((line.strip().lstrip("#").strip() for line in text.splitlines() if line.strip()), "")
-            upper = first.upper()
-            return next((kind for word, kind in LICENSE_KINDS if re.search(rf"\b{word}\b", upper)), "기타"), first
+            return detect_license(path.read_bytes()[:65536].decode("utf-8", errors="replace")), name
     return None, ""
+
+
+def github_repo(url: str) -> str | None:
+    """`https://github.com/<owner>/<repo>` for a card URL that points into one GitHub repository; None otherwise."""
+    match = GITHUB_REPO.fullmatch(url.strip())
+    if match is None or {match.group(1), match.group(2)} & {".", ".."}:
+        return None
+    return f"https://github.com/{match.group(1)}/{match.group(2)}"
 
 
 def _last_commit(git: str, src: Path, run_dir: Path) -> date | None:
     out = run_dir / "git-log.txt"
-    if _spawn([git, "-C", str(src), "log", "-1", "--format=%cI"], run_dir, out, 30) != 0:
+    if _spawn([git, "-C", str(src), "log", "-1", "--format=%cI"], run_dir, run_dir / "run.log", 30, append=True,
+              stdout_path=out) != 0:
         return None
     try:
         return datetime.fromisoformat(out.read_text(encoding="utf-8", errors="replace").strip()).date()
@@ -497,53 +544,74 @@ def _last_commit(git: str, src: Path, run_dir: Path) -> date | None:
         return None
 
 
-def _is_skill(card: dict) -> bool:
-    return SKILL_WORDS.search(" ".join([card["title"], card["one_liner"], *map(str, card["tags"])])) is not None
+def _is_skill_repo(src: Path) -> bool:
+    """A skill-type repository: SKILL.md, a skills/ folder or .claude-plugin/plugin.json at its root."""
+    for marker in SKILL_MARKERS:
+        path = src / marker
+        if not path.is_symlink() and (path.is_dir() if marker == "skills" else path.is_file()):
+            return True
+    return False
+
+
+def _remove_tree(path: Path) -> bool:
+    """Delete a folder (git's read-only objects included); False when it could not be deleted."""
+    def retry(func, name, *_):
+        Path(name).chmod(0o700)
+        func(name)
+
+    try:
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(path, onexc=retry)
+        else:
+            shutil.rmtree(path, onerror=retry)
+    except OSError:
+        return False
+    return not path.exists()
 
 
 def _collect(root: Path, card: dict, run_dir: Path, today: date, steps: list[dict]) -> dict:
-    """Clone the card's GitHub repository, read its license and last commit, scan it if it is a skill. No LLM."""
+    """Clone the card's GitHub repository, read its license and last commit, scan it if it is a skill repo. No LLM."""
     log = run_dir / "run.log"
     repo: dict = {}
-    scan: dict = {"applies": "예" if _is_skill(card) else "아니오"}
     src = None
     git = None
-    match = GITHUB_REPO.fullmatch(card["url"].strip())
-    if match is None or {match.group(1), match.group(2)} & {".", ".."}:
+    url = github_repo(card["url"])
+    if url is None:
         steps.append({"step": "저장소 받기", "result": "건너뜀",
                       "note": "카드 주소가 GitHub 저장소(https://github.com/<소유자>/<저장소>)가 아니다"})
     elif (git := _find_exe(root, "git")) is None:
         steps.append({"step": "저장소 받기", "result": "실패", "note": "git 명령을 찾지 못했다"})
     else:
-        url = f"https://github.com/{match.group(1)}/{match.group(2)}"
-        _log_line(log, f"$ git clone --depth 1 {url}")
-        code = _spawn([git, "clone", "--depth", "1", "--quiet", url, str(run_dir / "src")], run_dir, log, CLONE_TIMEOUT,
-                      env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}, append=True)
+        _log_line(log, f"$ git -c credential.helper= clone --depth 1 {url}")
+        code = _spawn([git, "-c", "credential.helper=", "clone", "--depth", "1", "--quiet", url, str(run_dir / "src")],
+                      run_dir, log, CLONE_TIMEOUT, env={**os.environ, **GIT_ENV}, append=True)
         if code == 0 and (run_dir / "src").is_dir():
             src = run_dir / "src"
             steps.append({"step": "저장소 받기", "result": "통과", "note": url})
         else:
             why = f"시간 제한({CLONE_TIMEOUT}초)을 넘김" if code is None else f"git이 오류로 끝남(종료 코드 {code})"
             steps.append({"step": "저장소 받기", "result": "실패", "note": f"{url}: {why}"})
-    if src is not None:
-        repo["collected"] = today
-        kind, first = _license(src)
-        if kind is None:
-            steps.append({"step": "라이선스", "result": "확인 못함", "note": "LICENSE, COPYING 파일이 없다"})
-        else:
-            repo["license"] = kind
-            steps.append({"step": "라이선스", "result": "통과", "note": f"{kind} ({first[:80]})"})
-        last = _last_commit(git, src, run_dir)
-        if last is None:
-            steps.append({"step": "마지막 커밋", "result": "확인 못함", "note": "git log를 읽지 못했다"})
-        else:
-            repo["last_commit"] = last
-            steps.append({"step": "마지막 커밋", "result": "통과", "note": last.isoformat()})
     name = "보안 검사(SkillSpector)"
-    if scan["applies"] == "아니오":
-        steps.append({"step": name, "result": "건너뜀", "note": "스킬, 플러그인, MCP 서버가 아니라 검사하지 않는다"})
-    elif src is None:
+    if src is None:
         steps.append({"step": name, "result": "건너뜀", "note": "저장소를 받지 못해 검사하지 못했다"})
+        return {"repo": repo} if repo else {}
+    repo["collected"] = today
+    kind, file = _license(src)
+    if kind is None:
+        steps.append({"step": "라이선스", "result": "확인 못함", "note": "LICENSE, COPYING 파일이 없다"})
+    else:
+        repo["license"] = kind
+        steps.append({"step": "라이선스", "result": "통과" if kind != LICENSE_UNKNOWN else "확인 못함",
+                      "note": f"{kind} ({file})"})
+    last = _last_commit(git, src, run_dir)
+    if last is None:
+        steps.append({"step": "마지막 커밋", "result": "확인 못함", "note": "git log를 읽지 못했다"})
+    else:
+        repo["last_commit"] = last
+        steps.append({"step": "마지막 커밋", "result": "통과", "note": last.isoformat()})
+    scan: dict = {"applies": "예" if _is_skill_repo(src) else "아니오"}
+    if scan["applies"] == "아니오":
+        steps.append({"step": name, "result": "건너뜀", "note": NOT_SKILL_REPO})
     elif (exe := _find_exe(root, "skillspector")) is None:
         steps.append({"step": name, "result": "건너뜀", "note": NO_SKILLSPECTOR})
     else:
@@ -557,26 +625,39 @@ def _collect(root: Path, card: dict, run_dir: Path, today: date, steps: list[dic
         else:
             try:
                 scan.update(read_scan(report), date=today)
+                coverage = f", 범위 {scan['coverage']}%" if "coverage" in scan else ""
                 steps.append({"step": name, "result": "통과",
                               "note": f"권고 {scan['recommendation']}, 실행 코드 CRITICAL {scan['code_critical']}, "
-                                      f"HIGH {scan['code_high']}"})
+                                      f"HIGH {scan['code_high']}{coverage}"
+                                      + ("" if scan["complete"] == "예" else " (부분 검사)")})
             except (OSError, ValueError):
                 steps.append({"step": name, "result": "실패", "note": f"결과 파일을 읽지 못했다(종료 코드 {code})"})
-    return {"repo": repo, "scan": scan} if repo else {"scan": scan}
+    return {"repo": repo, "scan": scan}
 
 
 def _set_answers(card_path: Path, answers: dict[str, str]) -> None:
-    """Write answers into the card's criteria (only `모름` lines change); the card must still validate."""
+    """Write answers into the card's `criteria:` block (only `모름` lines change, line endings kept).
+
+    The card must still validate, or it is put back.
+    """
     if not answers:
         return
     original = card_path.read_bytes()
-    lines = original.decode("utf-8").splitlines()
-    end = lines.index("---", 1)
+    lines = original.decode("utf-8").splitlines(keepends=True)
+    bodies = [line.rstrip("\r\n") for line in lines]
+    end = bodies.index("---", 1)
+    inside = False
     for index in range(1, end):
-        match = re.fullmatch(r"(\s+)(\w+):\s*모름\s*", lines[index])
+        body = bodies[index]
+        if re.fullmatch(r"criteria:\s*", body):
+            inside = True
+            continue
+        if inside and body and not body[0].isspace():
+            inside = False
+        match = re.fullmatch(r"(\s+)(\w+):\s*모름\s*", body) if inside else None
         if match and match.group(2) in answers:
-            lines[index] = f"{match.group(1)}{match.group(2)}: {answers[match.group(2)]}"
-    card_path.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
+            lines[index] = f"{match.group(1)}{match.group(2)}: {answers[match.group(2)]}" + lines[index][len(body):]
+    card_path.write_bytes("".join(lines).encode("utf-8"))
     try:
         _read_card(card_path)
     except Exception:
@@ -596,11 +677,55 @@ def _warnings(evidence: dict) -> list[str]:
     return out
 
 
+def _has(context: dict, field: str) -> bool:
+    node = context
+    for part in field.split("."):
+        if not isinstance(node, dict) or node.get(part) is None:
+            return False
+        node = node[part]
+    return True
+
+
+def _hints(rules: dict, outcome: dict, evidence: dict, card: dict) -> dict[str, list[str]]:
+    """For each question the rules left open: the rules that could decide it and the evidence fields they lacked.
+
+    A rule is listed when it would answer 예 or when one of its fields is missing; a partial scan is said so with
+    its coverage.
+    """
+    context = {**evidence, "card": card}
+    rule_of = {rule["id"]: rule for rule in rules["rules"]}
+    hints: dict[str, list[str]] = {}
+    for item in outcome["checked"]:
+        question = item["question"]
+        if question in outcome["answers"] or item["matched"]:
+            continue
+        rule = rule_of[item["id"]]
+        absent = [field for field in item["failed"] if not _has(context, field)]
+        if rule["answer"] != "예" and not absent:
+            continue
+        parts = []
+        if absent:
+            parts.append("없는 근거 " + ", ".join(absent))
+        failed = [field for field in item["failed"] if field not in absent]
+        if failed:
+            parts.append("맞지 않은 근거 " + ", ".join(failed))
+        text = f"{item['id']}({rule['answer']}): {'; '.join(parts)}" + (f" - {rule['missing']}" if rule.get("missing") else "")
+        hints.setdefault(question, []).append(text)
+    scan = evidence.get("scan") if isinstance(evidence.get("scan"), dict) else {}
+    if "clean" in hints and scan.get("complete") == "아니오":
+        covered = f"범위 {scan['coverage']}%" if scan.get("coverage") is not None else "범위 모름"
+        hints["clean"].insert(0, f"보안 검사가 끝까지 되지 않았다({covered}). 부분 검사의 지적은 판정에 쓰지 않는다. "
+                                 "다른 곳에서 끝까지 한 검사 결과가 있으면 근거 폼에 적는다.")
+    return hints
+
+
 def run_rules(root: Path, card_path: Path, rules: dict, run_dir: Path, now: datetime | None = None,
               progress=_no_progress) -> dict:
     """Collect evidence for one card, answer its open questions by the rules, write the card and judge its week.
 
-    issues/, radar.yaml and RADAR.md (the evidence file too) are restored on failure. `progress` follows RULE_STAGES.
+    issues/, radar.yaml and RADAR.md (the evidence file too) are restored on failure. A change the tools made
+    elsewhere in the checkout, or a new commit, fails the job and is listed in `outside`, as in `run_promote`.
+    `progress` follows RULE_STAGES.
     """
     progress(0, "run")
     root = root.resolve()
@@ -613,13 +738,29 @@ def run_rules(root: Path, card_path: Path, rules: dict, run_dir: Path, now: date
     run_dir.mkdir(parents=True, exist_ok=True)
     (run_dir / "run.log").write_bytes(b"")
     saved = _guarded(root)
+    tree = _tree_state(root)
     target = evidence_path(root, card_path)
     steps: list[dict] = []
+    outside: list[str] = []
+    notes: list[str] = []
     progress(0, "ok")
     stage = 1
     progress(1, "run")
     try:
-        write_evidence(target, _collect(root, card, run_dir, today, steps))
+        auto = _collect(root, card, run_dir, today, steps)
+        if (run_dir / "src").exists() and not _remove_tree(run_dir / "src"):
+            notes.append(f"받은 저장소({_rel(root, run_dir / 'src')})를 지우지 못했다. 직접 지운다.")
+        if tree is not None:
+            after_tree = _tree_state(root)
+            if after_tree is None:
+                raise ValueError("근거 수집 뒤에 git 상태를 읽지 못함")
+            outside = [rel for rel in _changed_outside(root, tree, after_tree)
+                       if not rel.startswith("issues/") and rel not in ("radar.yaml", "RADAR.md")]
+            if after_tree["head"] != tree["head"]:
+                raise ValueError("근거 수집 중에 커밋이 생김: git으로 되돌려야 함")
+            if outside:
+                raise ValueError("근거 수집 중에 다른 파일이 바뀜: " + ", ".join(outside))
+        write_evidence(target, auto)
         evidence = read_evidence(target)
         progress(1, "ok")
         stage = 2
@@ -640,7 +781,7 @@ def run_rules(root: Path, card_path: Path, rules: dict, run_dir: Path, now: date
         restored = _restore(root, saved)
         lines = str(error).splitlines()
         text = lines[0] if lines and isinstance(error, ValueError) else f"예상하지 못한 오류: {type(error).__name__}"
-        return _fail(before, steps, text, [], restored)
+        return {**_fail(before, steps, text, outside, restored), "warnings": notes}
     answer_of = {rule["id"]: rule["answer"] for rule in rules["rules"]}
     after = _entry_verdict(root, card["title"]) or changed["verdict"]
     answers = _changed_answers(card["criteria"], changed["criteria"])
@@ -654,10 +795,10 @@ def run_rules(root: Path, card_path: Path, rules: dict, run_dir: Path, now: date
             "restored": [], "answers": answers,
             "rules": {"label": f"{RULES_FILE} v{rules['version']}",
                       "checked": [{**item, "answer": answer_of.get(item["id"], "")} for item in outcome["checked"]],
-                      "missing": outcome["missing"],
+                      "missing": _hints(rules, outcome, evidence, card),
                       "fired": [{"question": q, "answer": a, "id": rid, "reason": why}
                                 for q, (a, rid, why) in outcome["answers"].items()]},
-            "warnings": _warnings(evidence), "evidence": evidence}
+            "warnings": _warnings(evidence) + notes, "evidence": evidence}
 
 
 class Jobs:
@@ -949,7 +1090,10 @@ th { color: var(--muted); font-size: 0.8125rem; font-weight: 800; border-top: 0;
 .evidence-table .from { color: var(--muted); font-size: 0.75rem; font-weight: 700; }
 .evidence-form { display: grid; gap: 0.5rem; }
 .evidence-form label { display: grid; gap: 0.125rem; font-size: 0.875rem; font-weight: 700; color: var(--sub); }
-.evidence-form select, .evidence-form input[type=url] { min-height: 2.375rem; padding: 0.25rem 0.625rem; border-radius: 10px;
+.evidence-form fieldset { display: grid; gap: 0.5rem; margin: 0.25rem 0 0; padding: 0.625rem 0.75rem; border: 1px solid var(--line); border-radius: 12px; }
+.evidence-form legend { padding: 0 0.25rem; color: var(--muted); font-size: 0.8125rem; font-weight: 800; }
+.evidence-form select, .evidence-form input[type=url], .evidence-form input[type=text], .evidence-form input[type=date],
+.evidence-form input[type=number] { min-height: 2.375rem; padding: 0.25rem 0.625rem; border-radius: 10px;
   border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); font: inherit; }
 .rule-table .hit { color: var(--ok-ink); font-weight: 800; }
 .rule-table .miss { color: var(--muted); }
@@ -1097,8 +1241,13 @@ EVIDENCE_ROWS = (("repo", "license", "라이선스"), ("repo", "last_commit", "�
                  ("scan", "recommendation", "검사 권고"), ("scan", "code_critical", "실행 코드 CRITICAL"),
                  ("scan", "code_high", "실행 코드 HIGH"), ("scan", "dependency_critical", "의존성 CRITICAL"),
                  ("scan", "docs_high", "문서 HIGH 이상"), ("scan", "coverage", "검사 범위(%)"),
+                 ("scan", "complete", "끝까지 검사함"),
                  ("operator", "archived", "보관 여부"), ("operator", "advisories", "보안 공지"),
                  ("operator", "data_out", "자료 반출"), ("operator", "source_link", "출처"),
+                 ("operator", "scan_tool", "다른 곳에서 한 검사"), ("operator", "scan_date", "그 검사를 한 날"),
+                 ("operator", "scan_recommendation", "그 검사의 권고"),
+                 ("operator", "scan_code_critical", "그 검사의 실행 코드 CRITICAL"),
+                 ("operator", "scan_code_high", "그 검사의 실행 코드 HIGH"),
                  ("operator", "date", "운영자가 적은 날"))
 PROMPTS = (
     ("작은 시범 과제 설계", "이 도구로 한 시간 안에 끝낼 수 있는 업무 과제 하나와 성공 기준을 정해 달라."),
@@ -1198,14 +1347,28 @@ def _evidence_table(evidence: dict) -> str:
 def _evidence_form(key: str, card: dict, evidence: dict, rules_ok: bool) -> list[str]:
     operator = evidence.get("operator") if isinstance(evidence.get("operator"), dict) else {}
     out = [f'<form class="evidence-form" method="post" action="/evidence">{_hidden(key, card["week"], card["file"])}']
-    for field, choices in OPERATOR_CHOICES.items():
+
+    def select(field: str) -> str:
         current = str(operator.get(field) or "")
         options = ['<option value="">적지 않음</option>'] + [
-            f'<option value="{_e(c)}"{" selected" if c == current else ""}>{_e(c)}</option>' for c in choices]
-        out.append(f'<label>{_e(OPERATOR_LABELS[field])}<select name="{field}">{"".join(options)}</select></label>')
-    link = str(operator.get("source_link") or "")
-    out.append(f'<label>{_e(OPERATOR_LABELS["source_link"])}<input type="url" name="source_link" maxlength="500" '
-               f'value="{_e(link)}" placeholder="https://"></label>')
+            f'<option value="{_e(c)}"{" selected" if c == current else ""}>{_e(c)}</option>'
+            for c in OPERATOR_CHOICES[field]]
+        return f'<label>{_e(OPERATOR_LABELS[field])}<select name="{field}">{"".join(options)}</select></label>'
+
+    def text(field: str, kind: str, extra: str) -> str:
+        value = operator.get(field)
+        shown = value.isoformat() if isinstance(value, date) else "" if value is None else str(value)
+        return (f'<label>{_e(OPERATOR_LABELS[field])}<input type="{kind}" name="{field}" value="{_e(shown)}" {extra}>'
+                "</label>")
+
+    out += [select("archived"), select("advisories"), select("data_out"),
+            text("source_link", "url", 'maxlength="500" placeholder="https://"'),
+            '<fieldset class="scan-entry"><legend>다른 곳에서 한 보안 검사(있으면)</legend>',
+            text("scan_tool", "text", 'maxlength="80" placeholder="예: SkillSpector 2.13.8"'),
+            text("scan_date", "date", ""), select("scan_recommendation"),
+            text("scan_code_critical", "number", 'min="0" step="1"'), text("scan_code_high", "number", 'min="0" step="1"'),
+            "</fieldset>",
+            '<p class="note">적지 않음으로 두면 저장된 값을 그대로 둔다.</p>']
     out.append('<div class="actions"><button type="submit" class="secondary">근거 저장</button>')
     if rules_ok:
         out.append('<button type="submit" class="primary" name="then" value="rules">저장하고 규칙으로 확인</button>')
@@ -1543,6 +1706,42 @@ def render_job(job: dict, key: str, recheck: bool | None = None) -> str:
 
 # ---- the server ----
 
+def operator_values(form: Mapping[str, list[str]]) -> dict:
+    """The operator's evidence from the form, checked; empty fields are left out. Raises ValueError (Korean)."""
+    values: dict = {}
+    for field, choices in OPERATOR_CHOICES.items():
+        value = form.get(field, [""])[0].strip()
+        if value:
+            if value not in choices:
+                raise ValueError(f"{OPERATOR_LABELS[field]} 값이 잘못됨: {' 또는 '.join(choices)}")
+            values[field] = value
+    link = form.get("source_link", [""])[0].strip()
+    if link:
+        if not re.fullmatch(r"https?://[^\s<>\"']{1,500}", link):
+            raise ValueError("출처 주소는 http:// 또는 https://로 시작해야 함")
+        values["source_link"] = link
+    tool = form.get("scan_tool", [""])[0].strip()
+    if tool:
+        if len(tool) > 80 or not tool.isprintable():
+            raise ValueError(f"{OPERATOR_LABELS['scan_tool']}는 한 줄 80자까지 적음")
+        values["scan_tool"] = tool
+    when = form.get("scan_date", [""])[0].strip()
+    if when:
+        try:
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", when):
+                raise ValueError
+            values["scan_date"] = date.fromisoformat(when)
+        except ValueError:
+            raise ValueError("검사한 날은 YYYY-MM-DD로 적음") from None
+    for field in OPERATOR_COUNTS:
+        value = form.get(field, [""])[0].strip()
+        if value:
+            if not re.fullmatch(r"\d{1,6}", value):
+                raise ValueError(f"{OPERATOR_LABELS[field]}는 0 이상의 정수로 적음")
+            values[field] = int(value)
+    return values
+
+
 def _all_cards(root: Path) -> list[dict]:
     cards = []
     issues = root / "issues"
@@ -1641,18 +1840,10 @@ def make_admin_server(root: Path, key: str, agent_argv: list[str], zone: str, no
         path, problem = card_from(form)
         if path is None:
             return 400, TEXT, problem + "\n", ()
-        values: dict = {}
-        for field, choices in OPERATOR_CHOICES.items():
-            value = form.get(field, [""])[0].strip()
-            if value:
-                if value not in choices:
-                    return 400, TEXT, f"{OPERATOR_LABELS[field]} 값이 잘못됨: {' 또는 '.join(choices)}\n", ()
-                values[field] = value
-        link = form.get("source_link", [""])[0].strip()
-        if link:
-            if not re.fullmatch(r"https?://[^\s<>\"']{1,500}", link):
-                return 400, TEXT, "출처 주소는 http:// 또는 https://로 시작해야 함\n", ()
-            values["source_link"] = link
+        try:
+            values = operator_values(form)
+        except ValueError as error:
+            return 400, TEXT, f"{error}\n", ()
         if not values:
             return 400, TEXT, "적은 값이 없음\n", ()
         values["date"] = (now or datetime.now().astimezone()).date()

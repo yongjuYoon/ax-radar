@@ -8,16 +8,32 @@ rules:
     question: clean
     answer: 아니오
     when:
+      - {field: scan.complete, op: eq, value: 예}
       - {field: scan.code_critical, op: gt, value: 0}
-    reason: 실행되는 코드나 지시문에 CRITICAL 지적이 있다
-    missing: 보안 검사(SkillSpector) 결과가 필요하다
+    reason: 끝까지 한 보안 검사에서 실행되는 코드나 지시문에 CRITICAL 지적이 있다(부분 검사의 지적은 세지 않는다)
+    missing: 끝까지 한 보안 검사(SkillSpector) 결과가 필요하다
   - id: clean-code-high
     question: clean
     answer: 아니오
     when:
+      - {field: scan.complete, op: eq, value: 예}
       - {field: scan.code_high, op: gt, value: 0}
-    reason: 실행되는 코드나 지시문에 HIGH 지적이 있다
-    missing: 보안 검사(SkillSpector) 결과가 필요하다
+    reason: 끝까지 한 보안 검사에서 실행되는 코드나 지시문에 HIGH 지적이 있다(부분 검사의 지적은 세지 않는다)
+    missing: 끝까지 한 보안 검사(SkillSpector) 결과가 필요하다
+  - id: clean-operator-scan-critical
+    question: clean
+    answer: 아니오
+    when:
+      - {field: operator.scan_code_critical, op: gt, value: 0}
+    reason: 운영자가 적은 보안 검사 결과에 실행 코드 CRITICAL 지적이 있다
+    missing: 다른 곳에서 한 보안 검사 결과가 있으면 운영자가 근거 폼에 적는다
+  - id: clean-operator-scan-high
+    question: clean
+    answer: 아니오
+    when:
+      - {field: operator.scan_code_high, op: gt, value: 0}
+    reason: 운영자가 적은 보안 검사 결과에 실행 코드 HIGH 지적이 있다
+    missing: 다른 곳에서 한 보안 검사 결과가 있으면 운영자가 근거 폼에 적는다
   - id: clean-archived
     question: clean
     answer: 아니오
@@ -44,13 +60,26 @@ rules:
     answer: 예
     when:
       - {field: scan.applies, op: eq, value: 예}
+      - {field: scan.complete, op: eq, value: 예}
       - {field: scan.code_critical, op: eq, value: 0}
       - {field: scan.code_high, op: eq, value: 0}
       - {field: repo.last_commit, op: within_days, value: 365}
       - {field: operator.archived, op: eq, value: 아니오}
       - {field: operator.advisories, op: eq, value: 없음}
-    reason: 실행 코드에 높은 지적이 없고 최근 1년 안에 갱신됐으며 보관·보안 공지가 없다
-    missing: 보안 검사 결과, 마지막 커밋 날짜, 보관 여부, 보안 공지 여부가 모두 필요하다
+    reason: 끝까지 한 보안 검사에서 실행 코드에 높은 지적이 없고 최근 1년 안에 갱신됐으며 보관·보안 공지가 없다
+    missing: 끝까지 한 보안 검사 결과, 마지막 커밋 날짜, 보관 여부, 보안 공지 여부가 모두 필요하다
+  - id: clean-ok-operator-scan
+    question: clean
+    answer: 예
+    when:
+      - {field: operator.scan_recommendation, op: eq, value: SAFE}
+      - {field: operator.scan_code_critical, op: eq, value: 0}
+      - {field: operator.scan_code_high, op: eq, value: 0}
+      - {field: repo.last_commit, op: within_days, value: 365}
+      - {field: operator.archived, op: eq, value: 아니오}
+      - {field: operator.advisories, op: eq, value: 없음}
+    reason: 운영자가 적은 보안 검사가 SAFE이고 실행 코드 지적이 없으며 최근 1년 안에 갱신됐고 보관·보안 공지가 없다
+    missing: 운영자가 적은 보안 검사 결과(권고 SAFE, 지적 0), 마지막 커밋 날짜, 보관 여부, 보안 공지 여부가 필요하다
   - id: clean-ok-not-skill
     question: clean
     answer: 예
