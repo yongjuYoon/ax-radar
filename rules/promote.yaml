@@ -1,0 +1,98 @@
+# 자동 확인(규칙) 파일. 사람이 고친다. 위에서부터 보고, 질문마다 처음 맞는 규칙이 답을 정한다.
+# 지금 `모름`인 답만 바꾼다. `proof`는 규칙으로 정하지 않는다.
+# 조건(when)은 모두 맞아야 하고, 필드가 없으면 그 조건은 맞지 않는다(exists만 예외).
+# 연산: exists, eq, ne, gt, lt, within_days, older_than_days, in, matches
+version: 1
+rules:
+  - id: clean-code-critical
+    question: clean
+    answer: 아니오
+    when:
+      - {field: scan.code_critical, op: gt, value: 0}
+    reason: 실행되는 코드나 지시문에 CRITICAL 지적이 있다
+    missing: 보안 검사(SkillSpector) 결과가 필요하다
+  - id: clean-code-high
+    question: clean
+    answer: 아니오
+    when:
+      - {field: scan.code_high, op: gt, value: 0}
+    reason: 실행되는 코드나 지시문에 HIGH 지적이 있다
+    missing: 보안 검사(SkillSpector) 결과가 필요하다
+  - id: clean-archived
+    question: clean
+    answer: 아니오
+    when:
+      - {field: operator.archived, op: eq, value: 예}
+    reason: 저장소가 보관(archived) 처리됐다
+    missing: 운영자가 보관 여부를 적어야 한다
+  - id: clean-advisories
+    question: clean
+    answer: 아니오
+    when:
+      - {field: operator.advisories, op: eq, value: 있음}
+    reason: 고쳐지지 않은 보안 공지가 있다
+    missing: 운영자가 보안 공지 여부를 적어야 한다
+  - id: clean-stale
+    question: clean
+    answer: 아니오
+    when:
+      - {field: repo.last_commit, op: older_than_days, value: 365}
+    reason: 마지막 커밋이 1년보다 오래됐다
+    missing: 저장소의 마지막 커밋 날짜가 필요하다(근거 수집)
+  - id: clean-ok-scanned
+    question: clean
+    answer: 예
+    when:
+      - {field: scan.applies, op: eq, value: 예}
+      - {field: scan.code_critical, op: eq, value: 0}
+      - {field: scan.code_high, op: eq, value: 0}
+      - {field: repo.last_commit, op: within_days, value: 365}
+      - {field: operator.archived, op: eq, value: 아니오}
+      - {field: operator.advisories, op: eq, value: 없음}
+    reason: 실행 코드에 높은 지적이 없고 최근 1년 안에 갱신됐으며 보관·보안 공지가 없다
+    missing: 보안 검사 결과, 마지막 커밋 날짜, 보관 여부, 보안 공지 여부가 모두 필요하다
+  - id: clean-ok-not-skill
+    question: clean
+    answer: 예
+    when:
+      - {field: scan.applies, op: eq, value: 아니오}
+      - {field: repo.last_commit, op: within_days, value: 365}
+      - {field: operator.archived, op: eq, value: 아니오}
+      - {field: operator.advisories, op: eq, value: 없음}
+    reason: 스킬류가 아니고 최근 1년 안에 갱신됐으며 보관·보안 공지가 없다
+    missing: 마지막 커밋 날짜, 보관 여부, 보안 공지 여부가 필요하다
+  - id: source-ok-license
+    question: source
+    answer: 예
+    when:
+      - {field: repo.license, op: in, value: [MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, MPL-2.0]}
+    reason: 업무 사용을 막지 않는 라이선스다
+    missing: 저장소의 라이선스 확인이 필요하다(근거 수집)
+  - id: source-agpl
+    question: source
+    answer: 아니오
+    when:
+      - {field: repo.license, op: eq, value: AGPL}
+    reason: AGPL 라이선스라 업무 사용에 걸린다
+    missing: 저장소의 라이선스 확인이 필요하다(근거 수집)
+  - id: data-out
+    question: data
+    answer: 아니오
+    when:
+      - {field: operator.data_out, op: eq, value: 있음}
+    reason: 쓰려면 사내 자료를 밖으로 보내야 한다
+    missing: 운영자가 자료 반출 여부를 적어야 한다
+  - id: data-local
+    question: data
+    answer: 예
+    when:
+      - {field: operator.data_out, op: eq, value: 없음}
+    reason: 사내 자료가 밖으로 가지 않는다
+    missing: 운영자가 자료 반출 여부를 적어야 한다
+  - id: usable-verified
+    question: usable
+    answer: 예
+    when:
+      - {field: card.trial.verified, op: exists}
+    reason: 카드에 실제로 돌려 본 기록(trial.verified)이 있다
+    missing: 카드의 trial.verified에 실제로 돌려 본 기록이 필요하다
