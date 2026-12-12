@@ -768,7 +768,8 @@ def test_site_command(repo, capsys):
     assert main(["--root", str(repo), "site"], now=NOW) == 0
     out = capsys.readouterr().out
     count = len(__import__("ax_radar.render", fromlist=["x"]).load_radar(repo / "radar.yaml"))
-    assert out == f"화면 생성: site/index.html (판정 {count}건, 주간 브리핑 1개)\n"
+    weeks = len([path for path in (repo / "issues").iterdir() if path.is_dir()])
+    assert out == f"화면 생성: site/index.html (판정 {count}건, 주간 브리핑 {weeks}개)\n"
     first = (repo / "site" / "index.html").read_bytes()
     assert b"\r\n" not in first
     assert main(["--root", str(repo), "site"], now=NOW) == 0

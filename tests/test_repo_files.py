@@ -3,6 +3,7 @@ import shutil
 import pytest
 import yaml
 
+from ax_radar.vocab import VERDICTS
 from ax_radar.issue import read_cards
 from ax_radar.rubric import CHECK_TODO, CRITERIA, RULE_CONDITIONS, RULES
 from helpers import ROOT
@@ -81,8 +82,11 @@ def test_card_template_is_a_readable_card(tmp_path):
 
 
 def test_repo_cards_are_all_readable():
-    cards = read_cards(ROOT / "issues" / "2026-W50" / "cards")
-    assert cards and {card["verdict"] for card in cards} <= {"보류", "연구"}
+    weeks = sorted(path for path in (ROOT / "issues").iterdir() if (path / "cards").is_dir())
+    assert weeks
+    for week in weeks:
+        cards = read_cards(week / "cards")
+        assert cards and {card["verdict"] for card in cards} <= set(VERDICTS), week.name
 
 
 def test_docs_cover_every_command_and_both_skills():

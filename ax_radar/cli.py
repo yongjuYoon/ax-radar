@@ -182,7 +182,7 @@ def judge_week(ctx: Context, week: str) -> tuple[list[str], int, int]:
             lines.append(f"사람 판정 유지: {previous['name']}")
             kept += 1
             continue
-        entry = _entry_from_card(card, week if previous is None else previous.get("week"))
+        entry = _entry_from_card(card, (previous or {}).get("week") or week)  # the first card that introduced it
         if previous is None:
             position[card["title"].casefold()] = len(data)
             data.append(entry)

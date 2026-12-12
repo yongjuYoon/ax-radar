@@ -49,9 +49,7 @@ def test_radar_header_matches_the_repo_file():
             break
         head.append(line)
     assert len(head) == 9 and head[0] == "# AX 레이더 판정 목록"
-    # the week line is reworded in code first; radar.yaml follows when judge rewrites it
-    assert RADAR_HEADER.splitlines()[:-1] == head[:-1]
-    assert RADAR_HEADER.splitlines()[-1] == "# week:    소개한 카드의 주차(예: 2026-W50). 없으면 초기 목록이다."
+    assert "\n".join(head) + "\n" == RADAR_HEADER
 
 
 def test_judge_adds_new_entry_and_prints_rule(tmp_path, capsys):
@@ -87,7 +85,7 @@ def test_judge_updates_existing_keeps_week_and_reports_change(tmp_path, capsys):
     assert "  바뀜: 연구 → 시범" in out
     entries = load_radar(tmp_path / "radar.yaml")
     assert len(entries) == 1 and entries[0]["verdict"] == "시범"
-    assert entries[0]["week"] == ""  # first value kept: an initial-list entry stays initial
+    assert entries[0]["week"] == "2026-W50"  # an initial-list entry takes the week of the card that introduces it
 
 
 def test_judge_keeps_the_first_week_of_an_existing_entry(tmp_path):
