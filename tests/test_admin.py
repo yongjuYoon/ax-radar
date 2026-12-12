@@ -375,6 +375,30 @@ def test_relative_agent_path_is_resolved_against_the_repository(repo, tmp_path, 
     before = snapshot(repo)
     result = admin.run_promote(repo, card, ["./x.cmd"], "internal", tmp_path.with_name(tmp_path.name + "-run5"), now=NOW)
     assert result["ok"] is False and "에이전트 명령을 찾지 못함" in result["message"]
+    assert snapshot(repo) == before
+
+
+def test_a_symlinked_agent_runs_by_the_path_found_not_its_target(repo, tmp_path, monkeypatch):
+    outside = tmp_path.with_name(tmp_path.name + "-bin")
+    outside.mkdir()
+    real = outside / "real-agent"
+    real.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    real.chmod(0o755)
+    link = outside / "agent-link"
+    try:
+        link.symlink_to(real)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks cannot be made here")
+    ran = []
+
+    def fake_run(exe, args, prompt, root, log, timeout):
+        ran.append(exe)
+        return 0
+
+    monkeypatch.setattr(admin, "_run_agent", fake_run)
+    card = repo / "issues" / "2026-W50" / "cards" / "tiny.md"
+    admin.run_promote(repo, card, [str(link)], "internal", tmp_path.with_name(tmp_path.name + "-run6"), now=NOW)
+    assert ran == [os.path.abspath(link)] and ran != [str(real.resolve())]
 
 
 def test_proof_restores_on_any_error_and_never_500(running, repo, monkeypatch):

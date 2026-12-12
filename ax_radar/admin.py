@@ -287,10 +287,9 @@ def run_promote(root: Path, card_path: Path, agent_argv: list[str], zone: str, r
     exe = None
     if found is not None:
         # Popen runs a relative path from the repository folder, so judge that same path.
-        resolved = Path(found) if Path(found).is_absolute() else root / found
-        resolved = resolved.resolve()
+        resolved = (Path(found) if Path(found).is_absolute() else root / found).resolve()
         if not resolved.is_relative_to(root):  # an executable inside the repository is never the operator's agent
-            exe = str(resolved)
+            exe = os.path.abspath(os.path.join(root, found))  # run the path found; a venv's python is a symlink
     if exe is None:
         return _fail(before, [], NO_AGENT)
     run_dir.mkdir(parents=True, exist_ok=True)
