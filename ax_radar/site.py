@@ -248,11 +248,11 @@ h2 { font-size: 1.5rem; font-weight: 800; letter-spacing: -0.02em; }
 .excerpt-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: 0.9375rem; line-height: 1.6; }
 .card-foot { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: auto; padding-top: 0.875rem; }
 .more { display: inline-flex; align-items: center; gap: 0.4375rem; margin-left: auto; color: var(--link); font-size: 0.9375rem; font-weight: 700; }
-.more::after, .why > summary::after, .week > summary::after {
+.more::after, .why > summary::after {
   content: ""; width: 0.4375rem; height: 0.4375rem; flex: none; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor;
   transform: translateY(-2px) rotate(45deg);
 }
-.card[open] .more::after, .why[open] > summary::after, .week[open] > summary::after { transform: translateY(2px) rotate(225deg); }
+.card[open] .more::after, .why[open] > summary::after { transform: translateY(2px) rotate(225deg); }
 .card:not([open]) .when-open, .card[open] .when-closed, .card[open] .excerpts { display: none; }
 .card-body { display: grid; gap: 1.5rem 2.5rem; padding: 1.25rem 1.25rem 1.5rem; border-top: 1px solid var(--line); }
 .card-text { max-width: 44rem; min-width: 0; }
@@ -337,21 +337,6 @@ h2 { font-size: 1.5rem; font-weight: 800; letter-spacing: -0.02em; }
 .meter-bar i.on { background: var(--accent); }
 .news-lines { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 0.25rem 0.75rem; margin-top: 0.625rem; font-size: 0.9375rem; }
 .news-lines dt { color: var(--muted); font-weight: 700; }
-
-/* older weeks on a timeline */
-.timeline { display: grid; gap: 0.75rem; margin-top: 1rem; margin-left: 0.3125rem; padding-left: 1.375rem; border-left: 2px solid var(--line-strong); }
-.week { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
-.week::before {
-  content: ""; position: absolute; top: 1.3125rem; left: calc(-1.375rem - 7px); width: 0.75rem; height: 0.75rem;
-  border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px var(--page);
-}
-.week > summary { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: center; padding: 0.9375rem 1.25rem; font-weight: 800; list-style: none; cursor: pointer; }
-.week > summary::-webkit-details-marker { display: none; }
-.week > summary::after { margin-left: auto; color: var(--muted); }
-.week > summary:focus-visible { border-radius: 12px; }
-.span { color: var(--sub); font-weight: 400; }
-.week-body { padding: 0 1.25rem 1.25rem; }
-.week-body h3 { margin: 1rem 0 0.625rem; font-size: 1rem; font-weight: 800; }
 
 /* weekly panels and monthly recommendations */
 .switch { margin: 0 0 1.125rem; }
@@ -455,7 +440,7 @@ dialog:modal .help-head { position: sticky; top: 0; z-index: 1; }
   .blip circle { animation: blip @BLIP@ease-out both; }
   .sweep { animation: sweep @SWEEP@cubic-bezier(0.4, 0, 0.6, 1) @START@; }
   .card { transition: box-shadow 160ms ease, transform 160ms ease; }
-  .more::after, .why > summary::after, .week > summary::after { transition: transform 160ms ease; }
+  .more::after, .why > summary::after { transition: transform 160ms ease; }
   dialog:modal { animation: open-help 180ms ease-out; }
 }
 @keyframes sweep { 0% { transform: rotate(0deg); opacity: 0; } 10% { opacity: 1; } 88% { opacity: 1; } 100% { transform: rotate(180deg); opacity: 0; } }
@@ -475,6 +460,7 @@ SCRIPT = """\
   var items = document.querySelectorAll(".item");
   var notes = document.querySelectorAll(".card-grid > .empty, .news-grid > .empty");
   var groups = document.querySelectorAll(".group");
+  var monthGroups = document.querySelectorAll(".month-group");
   var tagButtons = document.querySelectorAll("button[data-filter-tag]");
   var verdictButtons = document.querySelectorAll("button[data-filter-verdict]");
   var dots = document.querySelectorAll("a[data-jump]");
@@ -589,6 +575,20 @@ SCRIPT = """\
         }
       }
       notes[e].hidden = any;
+    }
+    for (var m = 0; m < monthGroups.length; m++) {
+      var rows = monthGroups[m].querySelectorAll(".item");
+      var seen = 0;
+      for (var r = 0; r < rows.length; r++) {
+        if (!rows[r].hidden) {
+          seen += 1;
+        }
+      }
+      monthGroups[m].querySelector(".group-n").textContent = seen + "건";
+      var none = monthGroups[m].querySelector(".empty");
+      if (none) {
+        none.hidden = seen > 0;
+      }
     }
   }
 
@@ -968,14 +968,17 @@ def _radar_section(groups: list[tuple[str, list[dict]]], ids: dict[int, int], to
 # -- weekly briefings ------------------------------------------------------------
 
 
-def _card(card: dict, overrides: dict[str, dict]) -> list[str]:
+def _card_id(week: str, card: dict) -> str:
+    return f"c-{week}-{card.get('slug') or Path(card['file']).stem}"
+
+
+def _card(card: dict, overrides: dict[str, dict], week: str) -> list[str]:
     human = overrides.get(card["title"].casefold())
     verdict, judged = (human["verdict"], "사람 판정") if human else (card["verdict"], "AI 판정")
     facts = [_e(INSTALL_TEXT.get(card["install"], "")), f"처음 써 보는 데 약 {_e(card['time'])}" if card["time"] else ""]
     where = _first_paragraph(card_sections(card["body"]).get("우리 일의 어디에", ""))
     excerpts = [("판정 이유", card["reason"]), ("우리 일의 어디에", where)]
-    slug = card.get("slug") or Path(card["file"]).stem
-    lines = [f'<details class="item card v-{_e(verdict)}" id="c-{_e(slug)}" {_item_attrs("card", card["tags"], verdict)}>',
+    lines = [f'<details class="item card v-{_e(verdict)}" id="{_e(_card_id(week, card))}" {_item_attrs("card", card["tags"], verdict)}>',
              "<summary>",
              f'<span class="card-verdict">{_badge(verdict)}'
              f'<span class="verdict-do">{_e(VERDICT_SHORT.get(verdict, ""))}</span>'
@@ -1021,12 +1024,12 @@ def _news(c: dict) -> list[str]:
             f'<dt>우리와의 관련</dt><dd>{_e(c["reason"])}</dd></dl>', "</div>"]
 
 
-def _card_grid(cards: list[dict], overrides: dict[str, dict]) -> list[str]:
+def _card_grid(cards: list[dict], overrides: dict[str, dict], week: str) -> list[str]:
     if not cards:
         return ['<p class="none">아직 소개 카드가 없다.</p>']
     lines = ['<div class="card-grid">']
     for card in cards:
-        lines += _card(card, overrides)
+        lines += _card(card, overrides, week)
     return lines + [EMPTY_NOTE, "</div>"]
 
 
@@ -1058,7 +1061,7 @@ def _week_panel(issue: dict, overrides: dict[str, dict], today: date) -> list[st
     else:
         news = [f'<p class="none">{NO_NEWS_YET}</p>']
     return [f'<div class="week-panel" data-week-panel="{_e(week)}">', _week_of(week, len(issue["cards"])),
-            f"<h3>소개 카드 {len(issue['cards'])}건</h3>", *_card_grid(issue["cards"], overrides),
+            f"<h3>소개 카드 {len(issue['cards'])}건</h3>", *_card_grid(issue["cards"], overrides, week),
             f"<h3>눈여겨볼 소식 {len(issue['candidates'])}건</h3>", *news, "</div>"]
 
 
@@ -1108,14 +1111,15 @@ def _months_section(issues: list[dict], entries: list[dict], overrides: dict[str
     for month in ordered:
         lines.append(f'<div class="month-panel" data-month-panel="{_e(month)}">')
         if not months[month]:
-            lines.append('<p class="none">이 달에는 소개한 카드가 없다.</p>')
+            lines += ['<p class="none">이 달에는 소개한 카드가 없다.</p>', "</div>"]
+            continue
         for name, verdicts in MONTH_GROUPS:
             rows = sorted((r for r in months[month] if r["verdict"] in verdicts),
                           key=lambda r: verdicts.index(r["verdict"]))
-            if not months[month]:
-                break
             rows = [{**r, "full": verdicts[0] != "참고"} for r in rows]
-            lines += ['<div class="month-group">', f"<h3>{name}<span>{len(rows)}건</span></h3>", *_month_rows(rows), "</div>"]
+            note = [EMPTY_NOTE] if rows else []              # the script shows it when the filters hide every row
+            lines += ['<div class="month-group">', f'<h3>{name}<span class="group-n">{len(rows)}건</span></h3>',
+                      *_month_rows(rows), *note, "</div>"]
         lines.append("</div>")
     return lines + ["</section>"]
 

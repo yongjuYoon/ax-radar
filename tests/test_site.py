@@ -421,12 +421,12 @@ def test_every_empty_note_sits_beside_its_items():
         return min(around, key=lambda trio: trio[2])
 
     notes = [start for start, attrs, _ in found if "empty" in attrs.get("class", "").split()]
-    assert len(notes) == 3 and all("hidden" in attrs for _, attrs, _ in found if "empty" in attrs.get("class", "").split())
+    assert len(notes) == 4 and all("hidden" in attrs for _, attrs, _ in found if "empty" in attrs.get("class", "").split())
     item_parents = {parent(start)[0] for start, attrs, _ in found if "item" in attrs.get("class", "").split()}
     beside = [note for note in notes if parent(note)[0] in item_parents]
     assert len(beside) == 2                      # the card grid and the news grid
-    (other,) = [note for note in notes if note not in beside]
-    assert parent(other)[1].get("id") == "radar"   # the verdict list's own note
+    others = [parent(note)[1] for note in notes if note not in beside]
+    assert sorted(a.get("id") or a["class"] for a in others) == ["month-group", "radar"]   # month list and verdict list
 
 
 def test_cards_show_the_latest_week_first():
@@ -536,7 +536,7 @@ def test_weeks_are_panels_in_the_cards_section():
     assert "옛 카드" in found[1][1] and "십일월 카드" in found[2][1]
     assert not any("hidden" in a for a, _ in found)          # the script hides the other panels
     assert "이 주는 소식을 모으기 전이다" in found[1][1] and "이 주는 소식을 모으기 전이다" not in found[0][1]
-    assert 'id="c-n"' in found[2][1]
+    assert 'id="c-2026-W45-n"' in found[2][1]
 
 
 def test_months_come_before_the_verdict_list_newest_first():
@@ -576,6 +576,29 @@ def test_month_rows_follow_the_filters_and_stay_visible_without_script():
     rows = [a for a, _ in items(page, "card")] + [a for a, _ in items(page, "month")]
     assert len(rows) == 2 and all("hidden" not in a for a in rows)
     assert all(a["data-tags"] == "SW" for a in rows)
+
+
+def test_card_ids_name_the_week_so_equal_file_names_stay_unique():
+    page = render([], [week("2026-W50", [card("가", file="same.md")]), week("2026-W49", [card("나", file="same.md")])])
+    ids = [a["id"] for a, _ in items(page, "card")]
+    assert ids == ["c-2026-W50-same", "c-2026-W49-same"] and len(set(ids)) == 2
+
+
+def test_month_group_counts_follow_the_filters_and_say_when_nothing_matches():
+    page = render([], [week("2026-W50", [card("가")])])
+    (_, panel), = panels(between(page, '<section id="months"', "</section>"), "data-month-panel")
+    good = panel[panel.index("써 볼 만한 것"):panel.index("확인 중인 것")]
+    assert '<span class="group-n">1건</span>' in good and 'class="empty" hidden' in good
+    assert "아직 없다" in panel[panel.index("확인 중인 것"):] and panel.count('class="empty"') == 1
+    script = collect(page).code["script"]
+    for name in [".month-group", "group-n", "monthGroups", "querySelector(\".empty\")"]:
+        assert name in script, name
+
+
+def test_dead_timeline_styles_are_gone():
+    style = collect(render([entry()])).code["style"]
+    for name in [".timeline", ".week-body", ".span", ".week > summary", ".week::before"]:
+        assert name not in style, name
 
 
 def test_script_switches_week_and_month_panels():
