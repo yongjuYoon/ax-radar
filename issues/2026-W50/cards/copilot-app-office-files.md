@@ -20,7 +20,7 @@ checked: 2026-12-11
 
 GitHub Copilot 앱의 대화 옆 캔버스에서 Office 파일을 열고 고치는 기능이다. Copilot에게 새 파일을 만들게 하거나 OneDrive, SharePoint의 기존 파일 링크를 줄 수 있다. 여러 사람이 같은 파일을 함께 편집한다. 공개 프리뷰 단계다.
 
-## 우리 일의 어디에
+## 업무 적용 분야
 
 문서 작성과 보고서 초안 같은 공통 업무에 해당한다. 직군별로 쓸 곳은 아직 떠오르지 않는다.
 
@@ -33,11 +33,11 @@ Copilot 정책 "Built-in Office plugins"를 켜고 앱에서 Microsoft 계정으
 여섯 질문의 답이다. 판정은 이 답에서 규칙으로 나온다.
 
 - 지금 쓸 수 있는 물건인가: 예. 공개 프리뷰로 정책에서 켜면 쓴다. 개인은 기본 켜짐, Business·Enterprise는 기본 꺼짐. https://blog.github.com/changelog/2026-12-09-create-and-edit-word-excel-and-powerpoint-files-in-the-github-copilot-app
-- 우리 업무에 쓸 곳이 있는가: 예. 보고서와 발표 자료 초안 작성 같은 공통 업무에 댈 수 있다. 같은 URL
+- 업무에 쓸 곳이 있는가: 예. 보고서와 발표 자료 초안 작성 같은 공통 업무에 댈 수 있다. 같은 URL
 - 사내 자료를 밖으로 보내지 않고 쓸 수 있는가: 아니오. 새 파일은 OneDrive에 저장되고 Microsoft 계정으로 로그인해 쓴다. 문서가 외부 서비스로 간다. 같은 URL
 - 출처와 이용 조건이 확인되는가: 예. 만든 곳은 GitHub이고 Microsoft 365 Copilot 라이선스가 필요하다고 changelog에 있다. 기능 전용 약관은 없고 일반 약관만 링크된다. 같은 URL
 - 알려진 결격 사유가 없는가: 모름. 보안 사고 보고가 있는지 확인하지 못했다.
-- 우리 조직에서 써 보고 효과를 확인했는가: 모름. 아직 써 보지 않았다.
+- 사내에서 써 보고 효과를 확인했는가: 모름. 아직 써 보지 않았다.
 
 ## 주의
 

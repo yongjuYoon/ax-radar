@@ -31,7 +31,7 @@ trial:
 
 NVIDIA가 공개한 스킬과 MCP 서버 보안 스캐너다. 프롬프트 주입, 자료 유출, 공급망 위험 같은 패턴을 정적 분석으로 찾고 0~100 점수와 권고(SAFE, CAUTION, DO_NOT_INSTALL)로 알려 준다. 모델을 쓰는 의미 분석은 선택이고 `--no-llm`이면 끈다. 라이선스는 Apache-2.0이다.
 
-## 우리 일의 어디에
+## 업무 적용 분야
 
 외부 스킬이나 플러그인을 사내에 들이기 전의 검사 단계에 쓴다. SW 직군과 공통 업무에 해당한다. 이 저장소의 카드 작성 절차도 같은 검사를 쓴다.
 
@@ -42,11 +42,11 @@ NVIDIA가 공개한 스킬과 MCP 서버 보안 스캐너다. 프롬프트 주�
 ## 판정과 근거
 
 - 지금 쓸 수 있는 물건인가: 예. PyPI와 저장소에서 설치해 쓴다. 최신 릴리스는 v2.13.9(2026-12-04)이고 PyPI에는 v2.13.8이 올라 있어 이 카드의 설치 명령과 미리 해 본 결과는 v2.13.8이다. https://github.com/NVIDIA/SkillSpector/releases/tag/v2.13.9
-- 우리 업무에 쓸 곳이 있는가: 예. 외부 스킬을 들이기 전 검사에 댈 수 있다(CONTEXT.md의 개발 도구 관심사). https://github.com/NVIDIA/SkillSpector
+- 업무에 쓸 곳이 있는가: 예. 외부 스킬을 들이기 전 검사에 댈 수 있다(CONTEXT.md의 개발 도구 관심사). https://github.com/NVIDIA/SkillSpector
 - 사내 자료를 밖으로 보내지 않고 쓸 수 있는가: 예. `--no-llm`은 내 PC에서 정적 분석만 한다. 다만 의존성 이름은 OSV.dev에 조회한다. https://github.com/NVIDIA/SkillSpector#readme
 - 출처와 이용 조건이 확인되는가: 예. NVIDIA 저장소이고 LICENSE가 Apache-2.0이다. https://github.com/NVIDIA/SkillSpector/blob/main/LICENSE
 - 알려진 결격 사유가 없는가: 예. 2026-12-11까지 갱신되고 보관 처리되지 않았으며 공개된 보안 권고가 없다. 도구 자체의 검사는 하지 않았다. https://github.com/NVIDIA/SkillSpector/security
-- 우리 조직에서 써 보고 효과를 확인했는가: 모름. 아직 써 보지 않았다.
+- 사내에서 써 보고 효과를 확인했는가: 모름. 아직 써 보지 않았다.
 
 ## 주의
 

@@ -77,7 +77,7 @@ def test_card_template_is_a_readable_card(tmp_path):
     assert read_cards(tmp_path)[0]["verdict"] == "연구"
     text = template.read_text(encoding="utf-8")
     positions = [text.index(heading) for heading in
-                 ["## 무엇인가", "## 우리 일의 어디에", "## 써 보려면", "## 판정과 근거", "## 주의", "## 출처"]]
+                 ["## 무엇인가", "## 업무 적용 분야", "## 써 보려면", "## 판정과 근거", "## 주의", "## 출처"]]
     assert positions == sorted(positions)
 
 
@@ -212,3 +212,17 @@ def test_docs_name_the_ubuntu_command_first():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "python3 -m venv .venv" in readme and ".venv/bin/pip" in readme and "source .venv/bin/activate" in readme
     assert ".venv\\Scripts" in readme
+
+
+def test_no_first_person_plural():
+    word = "\uc6b0\ub9ac"
+    files = [*ROOT.joinpath("ax_radar").rglob("*.py"), *ROOT.joinpath("skills").rglob("*"),
+             *ROOT.joinpath("issues").rglob("*"), *ROOT.joinpath("docs", "process").glob("*.md")]
+    files += [ROOT / n for n in ["README.md", "AGENTS.md", "CONTEXT.md", "RADAR.md", "radar.yaml"]]
+    files.append(ROOT / "docs" / "egress.md")
+    # Weekly READMEs quote past triage reasons from data/*.jsonl, a record that only commands change;
+    # their own wording comes from ax_radar/ and the cards, which are checked here.
+    files = [f for f in files if not (f.name == "README.md" and f.parent.parent.name == "issues")]
+    found = [str(f.relative_to(ROOT)) for f in files
+             if f.is_file() and f.suffix in {".py", ".md", ".yaml"} and word in f.read_text(encoding="utf-8")]
+    assert not found, found

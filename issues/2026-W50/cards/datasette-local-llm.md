@@ -28,7 +28,7 @@ trial:
 
 Datasette 제작자가 쓴 글이다. datasette-llama-server 플러그인이 llama.cpp의 llama-server를 띄워 Hugging Face의 GGUF 모델(글의 예는 Qwen)을 로컬에서 돌린다. 그 모델에 Datasette Agent로 SQLite 데이터를 묻고, Datasette Apps로 대시보드를 만든다. 글에 따르면 모델을 받은 뒤에는 오프라인으로 돈다.
 
-## 우리 일의 어디에
+## 업무 적용 분야
 
 설비 로그나 검사 결과를 SQLite나 CSV로 옮겨 질문하는 용도를 생각할 수 있다. 다만 글과 문서에 제조 데이터로 해 본 사례는 없다.
 
@@ -41,11 +41,11 @@ Datasette 제작자가 쓴 글이다. datasette-llama-server 플러그인이 lla
 여섯 질문의 답이다. 판정은 이 답에서 규칙으로 나온다.
 
 - 지금 쓸 수 있는 물건인가: 예. 글이 가리키는 datasette-llama-server 플러그인을 macOS·Linux에서 지금 쓸 수 있다. https://github.com/datasette/datasette-llama-server
-- 우리 업무에 쓸 곳이 있는가: 예. 설비 로그나 검사 결과를 SQLite로 옮겨 질문하는 SW·데이터 분석 업무에 댈 수 있다. https://simonwillison.net/2026/Dec/9/running-local-llms
+- 업무에 쓸 곳이 있는가: 예. 설비 로그나 검사 결과를 SQLite로 옮겨 질문하는 SW·데이터 분석 업무에 댈 수 있다. https://simonwillison.net/2026/Dec/9/running-local-llms
 - 사내 자료를 밖으로 보내지 않고 쓸 수 있는가: 예. 글이 모델을 받은 뒤에는 완전히 오프라인으로 돈다고 하고 llama-server는 127.0.0.1에서만 받는다. https://simonwillison.net/2026/Dec/9/running-local-llms
 - 출처와 이용 조건이 확인되는가: 모름. 세 플러그인(datasette-llama-server, datasette-agent, datasette-apps)은 Apache-2.0이나 글에 나온 Qwen 모델의 라이선스는 출처에서 확인하지 못했다. https://github.com/datasette/datasette-agent
 - 알려진 결격 사유가 없는가: 모름. 플러그인인데 보안 검사를 아직 하지 않았다.
-- 우리 조직에서 써 보고 효과를 확인했는가: 모름. 아직 써 보지 않았다.
+- 사내에서 써 보고 효과를 확인했는가: 모름. 아직 써 보지 않았다.
 
 ## 주의
 

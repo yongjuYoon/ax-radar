@@ -23,7 +23,7 @@ EMPTY_NOTE = '<p class="empty" hidden>고른 조건에 맞는 것이 없다. 직
 LIST_EMPTY_NOTE = ('<p class="empty" id="no-match" hidden>고른 조건에 맞는 것이 없다. '
                    "직군이나 판정을 전체로 바꾸거나 찾는 낱말을 지워 본다.</p>")
 FILTER_TAGS = tuple(tag for tag in TAGS if tag != "공통")
-STATEMENT = ("우리 일에 쓸 만한 AI 도구를 매주 고르고,", "써도 되는지를 알려 준다.")
+STATEMENT = ("업무에 쓸 만한 AI 도구를 매주 고르고,", "써도 되는지를 알려 준다.")
 TRY_VERDICTS = ("채택", "시범", "연구")
 MONTH_GROUPS = (("써 볼 만한 것", ("채택", "시범")), ("확인 중인 것", ("연구",)), ("그 밖", ("참고", "보류")))
 NO_NEWS_YET = "이 주는 소식을 모으기 전이다."
@@ -961,7 +961,7 @@ def _help_dialog() -> list[str]:
                 f'<span class="rule-then">{_badge(verdict)}<span>{_e(sentence)}</span></span></li>'
                 for number, verdict, sentence in RULES), "</ol>",
               "<h3>낱말 풀이</h3>", '<dl class="words">',
-              "<dt>관련도</dt><dd>눈여겨볼 소식이 우리 업무와 가까운 정도다. 0에서 5까지 적는다.</dd>",
+              "<dt>관련도</dt><dd>눈여겨볼 소식이 업무와 가까운 정도다. 0에서 5까지 적는다.</dd>",
               "<dt>설치 필요, 설치 없이 사용</dt><dd>내 PC나 서버에 설치해야 쓰는지, 접속만 하면 쓰는지를 적는다.</dd>",
               "<dt>공통</dt><dd>직군을 가리지 않고 쓸 만한 것이다. 어느 직군을 골라도 보인다.</dd>",
               "<dt>AI 판정, 사람 판정</dt><dd>AI 판정은 AI가 답한 여섯 질문에서 규칙이 낸 판정이다. "
@@ -1092,7 +1092,7 @@ def _trial_details(card: dict, verdict: str) -> list[str]:
         lines += [f"<p>확인한 날: {_e(trial['verified'])}</p>", f"<p>환경: {_e(trial['verified_on'])}</p>",
                   f'<p class="trial-result">{_e(trial["verified_result"])}</p>']
     else:
-        lines.append("<p>우리는 아직 설치해 보지 않았다.</p>")
+        lines.append("<p>아직 설치해 검증하지 않았다.</p>")
     lines.append("</section>")
     lines += _copy_step("내 PC에 설치하고 점검하기", agent_prompt(card, verdict, questions))
     lines += _copy_step("써 보기 예시", trial["prompt"])
@@ -1132,8 +1132,8 @@ def _card(card: dict, overrides: dict[str, dict], week: str) -> list[str]:
     card_id = _card_id(week, card)
     tryable = _tryable(card, overrides)
     facts = [_e(INSTALL_TEXT.get(card["install"], "")), f"처음 써 보는 데 약 {_e(card['time'])}" if card["time"] else ""]
-    where = _first_paragraph(card_sections(card["body"]).get("우리 일의 어디에", ""))
-    excerpts = [("판정 이유", card["reason"]), ("우리 일의 어디에", where)]
+    where = _first_paragraph(card_sections(card["body"]).get("업무 적용 분야", ""))
+    excerpts = [("판정 이유", card["reason"]), ("업무 적용 분야", where)]
     lines = [f'<details class="item card v-{_e(verdict)}" id="{_e(card_id)}" {_item_attrs("card", card["tags"], verdict)}>',
              "<summary>",
              f'<span class="card-verdict">{_badge(verdict)}'
@@ -1179,7 +1179,7 @@ def _news(c: dict) -> list[str]:
             f'<span class="meter"><span class="meter-bar" aria-hidden="true">{bar}</span>'
             f'관련도 {_e(c["relevance"])}/5</span></div>',
             f'<dl class="news-lines"><dt>요약</dt><dd>{_e(c["summary_ko"])}</dd>'
-            f'<dt>우리와의 관련</dt><dd>{_e(c["reason"])}</dd></dl>', "</div>"]
+            f'<dt>업무 연관성</dt><dd>{_e(c["reason"])}</dd></dl>', "</div>"]
 
 
 def _card_grid(cards: list[dict], overrides: dict[str, dict], week: str) -> list[str]:

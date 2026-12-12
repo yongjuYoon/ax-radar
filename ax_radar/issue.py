@@ -245,7 +245,7 @@ def read_cards(cards_dir: Path) -> list[dict]:
 def _candidate_block(number: int, c: dict) -> list[str]:
     facts = ", ".join([str(c["relevance"]), c["kind"], *c["tags"], "설치 필요" if c["installable"] else "설치 없이 사용"])
     return [f"### {number}. {md_link(c['title'], c['url'])}", "", f"- 관련도 {facts}",
-            f"- 요약: {md_cell(c['summary_ko'])}", f"- 우리와의 관련: {md_cell(c['reason'])}", f"- id: `{c['id']}`"]
+            f"- 요약: {md_cell(c['summary_ko'])}", f"- 업무 연관성: {md_cell(c['reason'])}", f"- id: `{c['id']}`"]
 
 
 def render_issue(week: str, candidates: list[dict], cards: list[dict]) -> str:

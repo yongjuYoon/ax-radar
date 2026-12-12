@@ -343,7 +343,7 @@ def test_page_order():
 def test_hero_says_what_the_page_is():
     hero = between(render([entry("가"), entry("나", "보류")], [week("2026-W50", [card()])]), '<header class="hero"',
                    "</header>")
-    for text in ["AX 레이더", "2026년 50주차", "12.7 ~ 12.13", "우리 일에 쓸 만한 AI 도구를 매주 고르고,",
+    for text in ["AX 레이더", "2026년 50주차", "12.7 ~ 12.13", "업무에 쓸 만한 AI 도구를 매주 고르고,",
                  "써도 되는지를 알려 준다.", "처음이라면", "내 직군을 고른다", "소개 카드를 읽는다",
                  "써도 되는지 판정을 본다", "화면 갱신 2026-12-11",
                  "점 하나가 판정 목록의 도구 하나다. 안쪽 고리일수록 바로 쓸 수 있다."]:
@@ -431,7 +431,7 @@ def test_every_empty_note_sits_beside_its_items():
 
 
 def test_cards_show_the_latest_week_first():
-    body = ("## 무엇인가\n\n설명\n\n## 우리 일의 어디에\n\n공정 `기록`을 [정리](https://x.example/a)한다.\n\n둘째 문단\n\n"
+    body = ("## 무엇인가\n\n설명\n\n## 업무 적용 분야\n\n공정 `기록`을 [정리](https://x.example/a)한다.\n\n둘째 문단\n\n"
             "## 써 보려면\n\n- 하나")
     page = render([], [week("2026-W50", [card("가", body=body, install="필요", time="10분", reason="카드 근거",
                                               scan="통과")])])
@@ -442,7 +442,7 @@ def test_cards_show_the_latest_week_first():
     assert shown.startswith('<details class="item card') and " open" not in shown.split(">")[0]
     summary = between(shown, "<summary", "</summary>")
     for text in ["badge v-시범", "작게 써 본다", "설치 필요", "처음 써 보는 데 약 10분", "AI 판정", ">가<", "한 줄",
-                 "판정 이유", "카드 근거", "우리 일의 어디에", "공정 기록을 정리한다.", "자세히 보기", "접기"]:
+                 "판정 이유", "카드 근거", "업무 적용 분야", "공정 기록을 정리한다.", "자세히 보기", "접기"]:
         assert text in summary
     assert "둘째 문단" not in summary and "x.example/a" not in summary
     rest = shown[shown.index("</summary>"):]
@@ -505,7 +505,7 @@ def test_groups_follow_verdict_order_and_say_when_empty():
 def test_news_items_are_labelled():
     page = render([], [week("2026-W50", [], [candidate("소식 하나", relevance=4)])])
     news = first_item(between(page, 'id="cards"', 'id="radar"'), "news")
-    for text in ["소식 하나", "도구", "공정", "설비", "설치 없이 사용", "관련도 4/5", "요약", "요약 글", "우리와의 관련",
+    for text in ["소식 하나", "도구", "공정", "설비", "설치 없이 사용", "관련도 4/5", "요약", "요약 글", "업무 연관성",
                  "관련 글"]:
         assert text in news
     assert news.count('class="on"') == 4 and "data-verdict" not in news and "<table" not in page
@@ -646,7 +646,7 @@ def test_hostile_text_is_escaped_everywhere():
     bad = "<script>alert(1)</script>\"'>"
     hostile_tags = 'x" onload="y'
     page = render([entry(bad, tags=(hostile_tags, "SW"), what=bad, reason=bad)],
-                  [week("2026-W50", [card(bad, one_liner=bad, time=bad, reason=bad, body=f"## 우리 일의 어디에\n{bad}")],
+                  [week("2026-W50", [card(bad, one_liner=bad, time=bad, reason=bad, body=f"## 업무 적용 분야\n{bad}")],
                         [candidate(bad, summary_ko=bad, reason=bad)])], contact=bad)
     assert "<script>alert" not in page and page.count("<script>") == 1
     assert "onload=" not in page.replace(esc(hostile_tags), "") and "\"'>" not in page.split("<script>")[0]
@@ -862,7 +862,7 @@ def test_person_verdict_decides_whether_the_card_has_a_try_button():
 def test_folded_trial_has_three_steps_and_reads_without_script():
     page = render([], [week("2026-W50", [trial_card("도구")])])
     (fold,) = folded(page)
-    for text in ["미리 해 본 결과", "내 PC에 설치하고 점검하기", "써 보기 예시", "우리는 아직 설치해 보지 않았다"]:
+    for text in ["미리 해 본 결과", "내 PC에 설치하고 점검하기", "써 보기 예시", "아직 설치해 검증하지 않았다"]:
         assert text in fold
     assert fold.index("미리 해 본 결과") < fold.index("내 PC에 설치하고 점검하기") < fold.index("써 보기 예시")
     assert fold.count("data-copy") == 2
@@ -871,7 +871,7 @@ def test_folded_trial_has_three_steps_and_reads_without_script():
     (fold,) = folded(verified)
     for text in ["2026-12-01", "Windows 11", "x 1.0 설치됨"]:
         assert text in fold
-    assert "우리는 아직 설치해 보지 않았다" not in fold
+    assert "아직 설치해 검증하지 않았다" not in fold
 
 
 def test_try_instruction_is_the_agent_prompt_escaped():

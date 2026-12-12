@@ -193,7 +193,7 @@ def test_render_issue_with_cards_and_candidates():
         "",
         "- 관련도 4, 도구, 공통, 설치 필요",
         "- 요약: 요약 \\| 하나",
-        "- 우리와의 관련: 근거",
+        "- 업무 연관성: 근거",
         "- id: `bbbbbbbbbbbb`",
     ]) + "\n"
     assert render_issue("2026-W50", [candidate()], cards) == expected
@@ -206,7 +206,7 @@ def test_issue_readme_new_shape():
     assert "| 카드 | 한 줄 | 직군 | 판정 |" in text and "| 시범 |" in text and "잠정" not in text
     assert "### 1. [" in text and "### 2. [둘](" in text
     assert "- 관련도 4, 도구, 공통, 설치 필요" in text and "설치 없이 사용" in text
-    assert "- 요약: " in text and "- 우리와의 관련: " in text and "- id: `" in text
+    assert "- 요약: " in text and "- 업무 연관성: " in text and "- id: `" in text
     assert "| 관련도 |" not in text
 
 
@@ -379,9 +379,9 @@ def test_digest_command_shows_the_persons_verdict_from_radar_yaml(tmp_path, caps
 
 
 def test_card_sections():
-    body = "머리 글\n\n## 무엇인가\n가\n\n나\n\n## 우리 일의 어디에\n- 다\n### 작은 제목\n라\n\n## 빈 절\n"
-    assert card_sections(body) == {"무엇인가": "가\n\n나", "우리 일의 어디에": "- 다\n### 작은 제목\n라", "빈 절": ""}
-    assert list(card_sections(body)) == ["무엇인가", "우리 일의 어디에", "빈 절"]
+    body = "머리 글\n\n## 무엇인가\n가\n\n나\n\n## 업무 적용 분야\n- 다\n### 작은 제목\n라\n\n## 빈 절\n"
+    assert card_sections(body) == {"무엇인가": "가\n\n나", "업무 적용 분야": "- 다\n### 작은 제목\n라", "빈 절": ""}
+    assert list(card_sections(body)) == ["무엇인가", "업무 적용 분야", "빈 절"]
     assert card_sections("") == {} and card_sections("제목 없는 글") == {}
 
 
