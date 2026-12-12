@@ -655,7 +655,7 @@ SCRIPT = """\
   body.classList.add("js");
   library.hidden = true;
   filters.hidden = false;
-  if (location.hostname === "127.0.0.1" || location.hostname === "localhost") {
+  if (location.hostname === "127.0.0.1") {
     adminLink.hidden = false;
   }
 
@@ -968,6 +968,9 @@ SCRIPT = """\
   document.addEventListener("click", function (event) {
     var link = event.target.closest ? event.target.closest("a") : null;
     if (link && target(link)) {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button) {
+        return;
+      }
       clicked = !opened || opened.id !== target(link);
       if (!drawer.contains(link)) {
         markTrigger(false);
@@ -1122,6 +1125,8 @@ INSTALL_TEXT = {"필요": "설치 필요", "불필요": "설치 없이 사용"}
 
 def _anchor(label: str, url: str) -> str:
     """Build a link from text that is already escaped."""
+    if not url.startswith(("http://", "https://")):
+        return label
     return f'<a href="{url}" rel="noreferrer noopener" target="_blank">{label}</a>'
 
 
@@ -1601,6 +1606,12 @@ def _copy_step(title: str, text: str) -> list[str]:
             '<button type="button" class="control" data-copy hidden>복사</button>', "</section>"]
 
 
+def _commands_section(card: dict, css: str) -> list[str]:
+    trial = card["trial"]
+    commands = "\n".join(["```", *trial["setup"], trial["check"].strip(), "```"])
+    return [f'<section class="{css}">', "<h4>설치와 확인 명령</h4>", render_text(commands), "</section>"]
+
+
 def _trial_details(card: dict, verdict: str) -> list[str]:
     """The try-it text folded into the card (read as is without script; the popup copies it)."""
     trial = card["trial"]
@@ -1618,8 +1629,7 @@ def _trial_details(card: dict, verdict: str) -> list[str]:
     lines.append("</section>")
     lines += _copy_step("내 PC에 설치하고 점검하기", agent_prompt(card, verdict, questions))
     lines += _copy_step("써 보기 예시", trial["prompt"])
-    commands = "\n".join(["```", *trial["setup"], trial["check"].strip(), "```"])
-    lines += ['<section class="trial-step">', "<h4>설치와 확인 명령</h4>", render_text(commands), "</section>"]
+    lines += _commands_section(card, "trial-step")
     return lines + ["</div>", "</details>"]
 
 
@@ -1670,6 +1680,7 @@ def _card_detail(card: dict, overrides: dict[str, dict], week: str, home: str) -
         lines += ['<dl class="facts">', *(f"<div><dt>{name}</dt><dd>{_e(value)}</dd></div>" for name, value in facts if value),
                   "</dl>"]
     if tryable:
+        lines += _commands_section(card, "detail-part")
         lines += _trial_details(card, verdict)
     lines.append("</div>")
     if tryable:

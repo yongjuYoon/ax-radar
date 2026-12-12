@@ -74,6 +74,10 @@ def test_shared_assets_are_self_contained_strings():
         assert "http://" not in asset and "https://" not in asset
 
 
+def test_copy_button_is_always_visible_on_touch_screens():
+    assert "@media (hover: none) { .copy { opacity: 1; } }" in COPY_CSS
+
+
 @pytest.mark.parametrize("text", ["", "\n\n"])
 def test_empty_text(text):
     assert render_text(text) == ""

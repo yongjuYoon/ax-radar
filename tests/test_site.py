@@ -458,7 +458,7 @@ def test_admin_link_is_present_and_hidden():
     assert anchor["href"] == ADMIN and anchor["target"] == "_blank" and "hidden" in anchor
     assert "운영자 화면" in element(page, "admin-link")
     script = collect(page).code["script"]
-    assert "location.hostname" in script and '"127.0.0.1"' in script and '"localhost"' in script
+    assert "location.hostname" in script and '"127.0.0.1"' in script and '"localhost"' not in script
 
 
 def test_only_source_links_leave_the_page():
@@ -1033,6 +1033,30 @@ def test_folded_trial_has_three_steps_and_reads_without_script():
     for text in ["2026-12-01", "Windows 11", "x 1.0 설치됨"]:
         assert text in fold
     assert "아직 설치해 검증하지 않았다" not in fold
+
+
+def test_drawer_shows_setup_and_check_commands_as_visible_code_blocks():
+    page = render([], [week("2026-W50", [trial_card("도구")])])
+    (detail,) = [outer for _, attrs, outer in Elements(page).ordered()
+                 if "detail" in attrs.get("class", "").split() and outer.startswith("<article")]
+    (fold,) = folded(page)
+    outside = detail.replace(fold, "")
+    assert 'class="code"' in outside and "data-copy" not in outside.split("설치와 확인 명령")[1].split("</section>")[0]
+    assert "설치와 확인 명령" in outside
+    assert esc(TRIAL["setup"][0]) in outside and 'class="copy"' in outside
+    assert "설치와 확인 명령" in fold
+
+
+def test_anchor_refuses_a_non_http_url():
+    assert site._anchor("가", "javascript:alert(1)") == "가"
+    assert 'href="https://x.example/"' in site._anchor("가", "https://x.example/")
+
+
+def test_modifier_clicks_do_not_count_toward_drawer_depth():
+    script = collect(full_page()).code["script"]
+    click = script.split('document.addEventListener("click"', 1)[1].split("});", 1)[0]
+    for key in ("ctrlKey", "metaKey", "shiftKey", "altKey"):
+        assert key in click
 
 
 def test_try_instruction_is_the_agent_prompt_escaped():
