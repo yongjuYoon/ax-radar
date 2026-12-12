@@ -43,7 +43,10 @@ class KoreanHelpFormatter(argparse.HelpFormatter):
 
 ERROR_TEXT = (
     (re.compile(r"invalid choice: (.*?) \(choose from (.*)\)"), r"잘못된 선택: \1 (고를 수 있는 것: \2)"),
+    (re.compile(r"invalid int value: (.*)"), r"정수 값이 잘못됨: \1"),
     (re.compile(r"invalid (\w+) value: (.*)"), r"\1 값이 잘못됨: \2"),
+    (re.compile(r"ignored explicit argument (.*)"), r"받지 않는 값: \1"),
+    (re.compile(r"expected at least one argument"), "값이 하나 이상 필요함"),
     (re.compile(r"the following arguments are required: (.*)"), r"다음 인자가 필요함: \1"),
     (re.compile(r"unrecognized arguments: (.*)"), r"알 수 없는 인자: \1"),
     (re.compile(r"expected one argument"), "값이 하나 필요함"),

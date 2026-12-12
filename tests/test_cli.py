@@ -33,7 +33,8 @@ def test_bad_command_error_is_korean(capsys):
 
 def test_missing_and_unknown_arguments_are_korean(capsys):
     for argv, expected in ((["triage-apply"], "다음 인자가 필요함"), (["render", "--zzz"], "알 수 없는 인자"),
-                           (["inbox", "--limit", "x"], "값이 잘못됨")):
+                           (["inbox", "--limit", "x"], "정수 값이 잘못됨"),
+                           (["render", "--help=3"], "받지 않는 값"), (["inbox", "--limit"], "값이 하나 필요함")):
         with pytest.raises(SystemExit):
             main(argv)
         err = capsys.readouterr().err
@@ -44,7 +45,7 @@ def test_missing_and_unknown_arguments_are_korean(capsys):
 def test_every_subcommand_help_has_no_english_sentence(capsys, command):
     out = help_of(capsys, [command, "--help"])
     assert "사용법:" in out and "usage:" not in out and "show this help" not in out
-    body = "\n".join(line for line in out.splitlines() if not line.startswith("사용법:") and not line.startswith("  -")
-                     or not line.strip().startswith("-"))
+    body = "\n".join(line for line in out.splitlines()
+                     if not line.startswith("사용법:") and not (line.startswith("  -") or line.strip().startswith("-")))
     cleaned = re.sub(r"--?[\w-]+|\{[^}]*\}|<[^>]*>|\[[^\]]*\]|\([^)]*\)", " ", body)
     assert not re.search(r"\b[a-z]+ [a-z]+ [a-z]+\b", cleaned), out
