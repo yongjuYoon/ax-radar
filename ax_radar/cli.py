@@ -357,7 +357,8 @@ def main(argv=None, *, now=None, fetch=None) -> int:
     serve_parser.set_defaults(run=_serve)
     admin_parser = commands.add_parser("admin", help="운영자 화면을 연다(이 컴퓨터에서만)")
     admin_parser.add_argument("--port", type=int, default=8001, help="포트 (기본: 8001)")
-    admin_parser.add_argument("--agent", default="claude -p", help='자동 확인에 쓸 에이전트 명령 (기본: "claude -p")')
+    admin_parser.add_argument("--agent", default=None,
+                              help='"에이전트로 확인"에 쓸 명령 (기본: 없음, 자동 확인은 rules/promote.yaml의 규칙으로 한다)')
     admin_parser.set_defaults(run=_admin)
     commands.add_parser("egress-check", help="밖으로 나가는 경로가 막혔는지 확인한다").set_defaults(run=_egress_check)
     args = parser.parse_args(argv)

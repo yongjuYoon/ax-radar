@@ -22,6 +22,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 from ax_radar.issue import read_cards
 from ax_radar.render import load_radar
 from ax_radar.rubric import CHECK_TODO, CRITERIA, next_steps
+from ax_radar.rules import RulesError, evaluate, load_rules, read_evidence, write_evidence, write_operator_evidence
 from ax_radar.serve import make_app_server
 from ax_radar.textfmt import COPY_CSS, COPY_SCRIPT, render_text
 
@@ -44,6 +45,21 @@ HTML = "text/html; charset=utf-8"
 COOKIE = "axradar_admin"
 NO_AGENT = "에이전트 명령을 찾지 못함"
 STAGES = ("준비", "에이전트 실행", "바뀐 파일 점검", "다시 판정", "결과")
+RULE_STAGES = ("준비", "근거 수집", "규칙 판정", "다시 판정", "결과")
+RULES_FILE = "rules/promote.yaml"
+CLONE_TIMEOUT = 180
+SCAN_TIMEOUT = 900
+GITHUB_REPO = re.compile(r"https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?")
+SKILL_WORDS = re.compile(r"MCP|스킬|skill|플러그인|plugin", re.IGNORECASE)
+LICENSE_FILES = ("LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING", "COPYING.md")
+# Checked in order against the first line of the license file, upper-cased.
+LICENSE_KINDS = (("AFFERO", "AGPL"), ("LESSER GENERAL PUBLIC", "LGPL"), ("GENERAL PUBLIC LICENSE", "GPL"),
+                 ("MOZILLA PUBLIC LICENSE", "MPL-2.0"), ("APACHE LICENSE", "Apache-2.0"), ("BSD 3-CLAUSE", "BSD-3-Clause"),
+                 ("BSD 2-CLAUSE", "BSD-2-Clause"), ("ISC LICENSE", "ISC"), ("MIT LICENSE", "MIT"), ("MIT", "MIT"))
+OPERATOR_CHOICES = {"archived": ("아니오", "예"), "advisories": ("없음", "있음"), "data_out": ("없음", "있음")}
+OPERATOR_LABELS = {"archived": "보관(archived) 여부", "advisories": "고쳐지지 않은 보안 공지", "data_out": "사내 자료 반출",
+                   "source_link": "확인한 출처 주소"}
+NO_SKILLSPECTOR = "SkillSpector가 설치돼 있지 않아 건너뛴다. 설치해 PATH에 skillspector 명령을 두면 검사한다."
 STATE_TEXT = {"wait": "대기", "run": "확인 중", "ok": "완료", "fail": "실패", "skip": "건너뜀"}
 STATE_MARK = {"wait": "○", "run": "◐", "ok": "✓", "fail": "✕", "skip": "–"}
 LOG_LINES = 40
@@ -297,20 +313,43 @@ def _kill_tree(proc: subprocess.Popen) -> None:
         pass
 
 
-def _run_agent(exe: str, args: list[str], prompt: str, root: Path, log_path: Path, timeout: int) -> int | None:
-    """Run the agent in its own process group, output to a file; None on timeout. The whole tree is ended after."""
+def _spawn(argv: list[str], cwd: Path, log_path: Path, timeout: int, stdin: bytes | None = None,
+           env: dict | None = None, append: bool = False, stdout_path: Path | None = None) -> int | None:
+    """Run one program in its own process group, output to a file; None on timeout. The whole tree is ended after.
+
+    With `stdout_path`, standard output goes there and only standard error to the log.
+    """
     group = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if sys.platform == "win32"
              else {"start_new_session": True})
-    with log_path.open("wb") as log:
-        proc = subprocess.Popen([exe, *args], stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT, cwd=root, **group)
+    with log_path.open("ab" if append else "wb") as log, \
+            (stdout_path.open("wb") if stdout_path is not None else log) as out:
+        proc = subprocess.Popen(argv, stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL, stdout=out,
+                                stderr=log if stdout_path is not None else subprocess.STDOUT, cwd=cwd, env=env, **group)
         try:
-            proc.communicate(prompt.encode("utf-8"), timeout=timeout)
+            proc.communicate(stdin, timeout=timeout)
             code = proc.returncode
         except subprocess.TimeoutExpired:
             code = None
         finally:
             _kill_tree(proc)
     return code
+
+
+def _run_agent(exe: str, args: list[str], prompt: str, root: Path, log_path: Path, timeout: int) -> int | None:
+    """Run the agent with the prompt on stdin; None on timeout."""
+    return _spawn([exe, *args], root, log_path, timeout, stdin=prompt.encode("utf-8"))
+
+
+def _find_exe(root: Path, name: str) -> str | None:
+    """The program `name` found on PATH, never one inside the repository; None when there is none."""
+    found = shutil.which(name, path=os.environ.get("PATH", ""))
+    if found is None:
+        return None
+    # Popen runs a relative path from the repository folder, so judge that same path.
+    resolved = (Path(found) if Path(found).is_absolute() else root / found).resolve()
+    if resolved.is_relative_to(root):  # an executable inside the repository is never the operator's tool
+        return None
+    return str(Path(root, found).absolute())  # run the path found; a venv's python is a symlink
 
 
 def run_promote(root: Path, card_path: Path, agent_argv: list[str], zone: str, run_dir: Path,
@@ -326,13 +365,7 @@ def run_promote(root: Path, card_path: Path, agent_argv: list[str], zone: str, r
     week, name = _card_ref(root, card_path)
     card = _read_card(card_path)
     before = _entry_verdict(root, card["title"]) or card["verdict"]
-    found = shutil.which(agent_argv[0], path=os.environ.get("PATH", "")) if agent_argv else None
-    exe = None
-    if found is not None:
-        # Popen runs a relative path from the repository folder, so judge that same path.
-        resolved = (Path(found) if Path(found).is_absolute() else root / found).resolve()
-        if not resolved.is_relative_to(root):  # an executable inside the repository is never the operator's agent
-            exe = str(Path(root, found).absolute())  # run the path found; a venv's python is a symlink
+    exe = _find_exe(root, agent_argv[0]) if agent_argv else None
     if exe is None:
         progress(0, "fail")
         return _fail(before, [], NO_AGENT)
@@ -401,6 +434,232 @@ def run_promote(root: Path, card_path: Path, agent_argv: list[str], zone: str, r
             "restored": [], "answers": _changed_answers(card["criteria"], changed["criteria"])}
 
 
+# ---- the rule job: collect evidence, apply rules/promote.yaml ----
+
+def evidence_path(root: Path, card_path: Path) -> Path:
+    """issues/<week>/evidence/<card name>.yaml for a card file."""
+    week, name = _card_ref(root, card_path)
+    return root / "issues" / week / "evidence" / (Path(name).stem + ".yaml")
+
+
+def _log_line(log_path: Path, text: str) -> None:
+    with log_path.open("ab") as log:
+        log.write((text + "\n").encode("utf-8"))
+
+
+def read_scan(path: Path) -> dict:
+    """Counts from a SkillSpector JSON report (a leading BOM is allowed). Raises ValueError when it is not one."""
+    data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    if not isinstance(data, dict) or not isinstance(data.get("issues", []), list):
+        raise ValueError("SkillSpector 결과 형식이 아님")
+    counts = {"code_critical": 0, "code_high": 0, "dependency_critical": 0, "docs_high": 0}
+    for issue in data.get("issues") or []:
+        if not isinstance(issue, dict):
+            continue
+        severity = str(issue.get("severity", "")).upper()
+        surface = str(issue.get("surface", "")).lower()
+        category = str(issue.get("category", "")).casefold()
+        if surface in ("code", "instructions") and severity in ("CRITICAL", "HIGH"):
+            counts["code_critical" if severity == "CRITICAL" else "code_high"] += 1
+        elif surface == "config" and category == "supply chain" and severity == "CRITICAL":
+            counts["dependency_critical"] += 1
+        elif surface in ("docs", "comments") and severity in ("CRITICAL", "HIGH"):
+            counts["docs_high"] += 1
+    risk = data.get("risk_assessment") if isinstance(data.get("risk_assessment"), dict) else {}
+    meta = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
+    done = data.get("analysis_completeness") if isinstance(data.get("analysis_completeness"), dict) else {}
+    out = {"tool": f"SkillSpector {meta.get('skillspector_version') or ''}".strip(),
+           "recommendation": str(risk.get("recommendation") or ""), **counts}
+    if isinstance(done.get("coverage_percent"), (int, float)):
+        out["coverage"] = done["coverage_percent"]
+    return out
+
+
+def _license(src: Path) -> tuple[str | None, str]:
+    """(license id, first line) from the repository's license file; (None, "") when there is none."""
+    for name in LICENSE_FILES:
+        path = src / name
+        if path.is_file() and not path.is_symlink():
+            text = path.read_bytes()[:4096].decode("utf-8", errors="replace")
+            first = next((line.strip().lstrip("#").strip() for line in text.splitlines() if line.strip()), "")
+            upper = first.upper()
+            return next((kind for word, kind in LICENSE_KINDS if re.search(rf"\b{word}\b", upper)), "기타"), first
+    return None, ""
+
+
+def _last_commit(git: str, src: Path, run_dir: Path) -> date | None:
+    out = run_dir / "git-log.txt"
+    if _spawn([git, "-C", str(src), "log", "-1", "--format=%cI"], run_dir, out, 30) != 0:
+        return None
+    try:
+        return datetime.fromisoformat(out.read_text(encoding="utf-8", errors="replace").strip()).date()
+    except ValueError:
+        return None
+
+
+def _is_skill(card: dict) -> bool:
+    return SKILL_WORDS.search(" ".join([card["title"], card["one_liner"], *map(str, card["tags"])])) is not None
+
+
+def _collect(root: Path, card: dict, run_dir: Path, today: date, steps: list[dict]) -> dict:
+    """Clone the card's GitHub repository, read its license and last commit, scan it if it is a skill. No LLM."""
+    log = run_dir / "run.log"
+    repo: dict = {}
+    scan: dict = {"applies": "예" if _is_skill(card) else "아니오"}
+    src = None
+    git = None
+    match = GITHUB_REPO.fullmatch(card["url"].strip())
+    if match is None or {match.group(1), match.group(2)} & {".", ".."}:
+        steps.append({"step": "저장소 받기", "result": "건너뜀",
+                      "note": "카드 주소가 GitHub 저장소(https://github.com/<소유자>/<저장소>)가 아니다"})
+    elif (git := _find_exe(root, "git")) is None:
+        steps.append({"step": "저장소 받기", "result": "실패", "note": "git 명령을 찾지 못했다"})
+    else:
+        url = f"https://github.com/{match.group(1)}/{match.group(2)}"
+        _log_line(log, f"$ git clone --depth 1 {url}")
+        code = _spawn([git, "clone", "--depth", "1", "--quiet", url, str(run_dir / "src")], run_dir, log, CLONE_TIMEOUT,
+                      env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}, append=True)
+        if code == 0 and (run_dir / "src").is_dir():
+            src = run_dir / "src"
+            steps.append({"step": "저장소 받기", "result": "통과", "note": url})
+        else:
+            why = f"시간 제한({CLONE_TIMEOUT}초)을 넘김" if code is None else f"git이 오류로 끝남(종료 코드 {code})"
+            steps.append({"step": "저장소 받기", "result": "실패", "note": f"{url}: {why}"})
+    if src is not None:
+        repo["collected"] = today
+        kind, first = _license(src)
+        if kind is None:
+            steps.append({"step": "라이선스", "result": "확인 못함", "note": "LICENSE, COPYING 파일이 없다"})
+        else:
+            repo["license"] = kind
+            steps.append({"step": "라이선스", "result": "통과", "note": f"{kind} ({first[:80]})"})
+        last = _last_commit(git, src, run_dir)
+        if last is None:
+            steps.append({"step": "마지막 커밋", "result": "확인 못함", "note": "git log를 읽지 못했다"})
+        else:
+            repo["last_commit"] = last
+            steps.append({"step": "마지막 커밋", "result": "통과", "note": last.isoformat()})
+    name = "보안 검사(SkillSpector)"
+    if scan["applies"] == "아니오":
+        steps.append({"step": name, "result": "건너뜀", "note": "스킬, 플러그인, MCP 서버가 아니라 검사하지 않는다"})
+    elif src is None:
+        steps.append({"step": name, "result": "건너뜀", "note": "저장소를 받지 못해 검사하지 못했다"})
+    elif (exe := _find_exe(root, "skillspector")) is None:
+        steps.append({"step": name, "result": "건너뜀", "note": NO_SKILLSPECTOR})
+    else:
+        report = run_dir / "scan.json"
+        # The report is read from standard output: SkillSpector refuses --output on some platforms (Windows).
+        _log_line(log, "$ skillspector scan src --no-llm --format json > scan.json")
+        code = _spawn([exe, "scan", str(src), "--no-llm", "--format", "json"], run_dir, log, SCAN_TIMEOUT, append=True,
+                      env={**os.environ, "PYTHONIOENCODING": "utf-8", "NO_COLOR": "1"}, stdout_path=report)
+        if code is None:
+            steps.append({"step": name, "result": "실패", "note": f"시간 제한({SCAN_TIMEOUT}초)을 넘김"})
+        else:
+            try:
+                scan.update(read_scan(report), date=today)
+                steps.append({"step": name, "result": "통과",
+                              "note": f"권고 {scan['recommendation']}, 실행 코드 CRITICAL {scan['code_critical']}, "
+                                      f"HIGH {scan['code_high']}"})
+            except (OSError, ValueError):
+                steps.append({"step": name, "result": "실패", "note": f"결과 파일을 읽지 못했다(종료 코드 {code})"})
+    return {"repo": repo, "scan": scan} if repo else {"scan": scan}
+
+
+def _set_answers(card_path: Path, answers: dict[str, str]) -> None:
+    """Write answers into the card's criteria (only `모름` lines change); the card must still validate."""
+    if not answers:
+        return
+    original = card_path.read_bytes()
+    lines = original.decode("utf-8").splitlines()
+    end = lines.index("---", 1)
+    for index in range(1, end):
+        match = re.fullmatch(r"(\s+)(\w+):\s*모름\s*", lines[index])
+        if match and match.group(2) in answers:
+            lines[index] = f"{match.group(1)}{match.group(2)}: {answers[match.group(2)]}"
+    card_path.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
+    try:
+        _read_card(card_path)
+    except Exception:
+        card_path.write_bytes(original)
+        raise ValueError("규칙이 정한 답을 넣은 카드가 검증을 통과하지 못함") from None
+
+
+def _warnings(evidence: dict) -> list[str]:
+    scan = evidence.get("scan") if isinstance(evidence.get("scan"), dict) else {}
+    out = []
+    if isinstance(scan.get("dependency_critical"), int) and scan["dependency_critical"] > 0:
+        out.append(f"의존성에 CRITICAL 지적 {scan['dependency_critical']}건이 있다. 개발용 lockfile에서 자주 나오니 "
+                   "scan.json에서 실제로 설치되는 의존성인지 본다. 처음 규칙은 결격으로 보지 않는다.")
+    if isinstance(scan.get("docs_high"), int) and scan["docs_high"] > 0:
+        out.append(f"문서나 주석에 HIGH 이상 지적 {scan['docs_high']}건이 있다. 실행되지 않는 글이라 처음 규칙은 "
+                   "결격으로 보지 않는다. 설치 안내에 위험한 명령이 있는지 본다.")
+    return out
+
+
+def run_rules(root: Path, card_path: Path, rules: dict, run_dir: Path, now: datetime | None = None,
+              progress=_no_progress) -> dict:
+    """Collect evidence for one card, answer its open questions by the rules, write the card and judge its week.
+
+    issues/, radar.yaml and RADAR.md (the evidence file too) are restored on failure. `progress` follows RULE_STAGES.
+    """
+    progress(0, "run")
+    root = root.resolve()
+    card_path = card_path.resolve()
+    week, _ = _card_ref(root, card_path)
+    card = _read_card(card_path)
+    before = _entry_verdict(root, card["title"]) or card["verdict"]
+    today = (now or datetime.now().astimezone()).date()
+    run_dir = run_dir.resolve()  # the tools run inside it, so a relative path would point elsewhere
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "run.log").write_bytes(b"")
+    saved = _guarded(root)
+    target = evidence_path(root, card_path)
+    steps: list[dict] = []
+    progress(0, "ok")
+    stage = 1
+    progress(1, "run")
+    try:
+        write_evidence(target, _collect(root, card, run_dir, today, steps))
+        evidence = read_evidence(target)
+        progress(1, "ok")
+        stage = 2
+        progress(2, "run")
+        outcome = evaluate(rules, evidence, card, today)
+        _set_answers(card_path, {question: answer for question, (answer, _, _) in outcome["answers"].items()})
+        changed = _read_card(card_path)
+        progress(2, "ok")
+        stage = 3
+        if outcome["answers"]:
+            progress(3, "run")
+            _apply_week(root, week, now)
+            progress(3, "ok")
+        else:
+            progress(3, "skip")
+    except Exception as error:
+        progress(stage, "fail")
+        restored = _restore(root, saved)
+        lines = str(error).splitlines()
+        text = lines[0] if lines and isinstance(error, ValueError) else f"예상하지 못한 오류: {type(error).__name__}"
+        return _fail(before, steps, text, [], restored)
+    answer_of = {rule["id"]: rule["answer"] for rule in rules["rules"]}
+    after = _entry_verdict(root, card["title"]) or changed["verdict"]
+    answers = _changed_answers(card["criteria"], changed["criteria"])
+    if after != before:
+        message = f"판정이 {before}에서 {after}(으)로 바뀌었다"
+    elif answers:
+        message = "규칙이 답을 정했지만 판정은 그대로다"
+    else:
+        message = "규칙이 정한 답이 없다. 부족한 근거를 채운 뒤 다시 확인한다"
+    return {"ok": True, "steps": steps, "before": before, "after": after, "message": message, "outside": [],
+            "restored": [], "answers": answers,
+            "rules": {"label": f"{RULES_FILE} v{rules['version']}",
+                      "checked": [{**item, "answer": answer_of.get(item["id"], "")} for item in outcome["checked"]],
+                      "missing": outcome["missing"],
+                      "fired": [{"question": q, "answer": a, "id": rid, "reason": why}
+                                for q, (a, rid, why) in outcome["answers"].items()]},
+            "warnings": _warnings(evidence), "evidence": evidence}
+
+
 class Jobs:
     """One job at a time; each runs in its own thread."""
 
@@ -427,9 +686,10 @@ class Jobs:
                 fields = prepare()
             except ValueError as error:
                 return None, str(error).splitlines()[0] if str(error) else "잘못된 요청"
+            names = fields.pop("stage_names", STAGES)
             job = {**fields, "id": f"{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}", "status": "running",
                    "result": None, "started": time.time(),
-                   "stages": [{"name": name, "status": "wait", "since": None, "seconds": None} for name in STAGES]}
+                   "stages": [{"name": name, "status": "wait", "since": None, "seconds": None} for name in names]}
             self.items.append(job)
 
         def progress(index: int, status: str) -> None:
@@ -456,9 +716,9 @@ class Jobs:
                     progress(index, "ok" if result["ok"] else "fail")
                 elif stage["status"] == "wait":
                     progress(index, "skip")
-            progress(len(STAGES) - 1, "run")
+            progress(len(job["stages"]) - 1, "run")
             job["result"] = result
-            progress(len(STAGES) - 1, "ok")
+            progress(len(job["stages"]) - 1, "ok")
             job["status"] = "done"
 
         threading.Thread(target=target, daemon=True).start()
@@ -683,6 +943,21 @@ th { color: var(--muted); font-size: 0.8125rem; font-weight: 800; border-top: 0;
 .lists ul { padding-left: 1.125rem; font-size: 0.9375rem; }
 .jobs td a { font-weight: 700; }
 
+/* evidence for the rule check */
+.evidence-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem 2rem; }
+.evidence-table td:first-child { color: var(--muted); font-weight: 700; white-space: nowrap; width: 10rem; }
+.evidence-table .from { color: var(--muted); font-size: 0.75rem; font-weight: 700; }
+.evidence-form { display: grid; gap: 0.5rem; }
+.evidence-form label { display: grid; gap: 0.125rem; font-size: 0.875rem; font-weight: 700; color: var(--sub); }
+.evidence-form select, .evidence-form input[type=url] { min-height: 2.375rem; padding: 0.25rem 0.625rem; border-radius: 10px;
+  border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); font: inherit; }
+.rule-table .hit { color: var(--ok-ink); font-weight: 800; }
+.rule-table .miss { color: var(--muted); }
+.rule-table code, .evidence-table code { font-size: 0.8125rem; }
+.error-box { padding: 0.75rem 1rem; border-radius: 12px; border-left: 3px solid var(--fail-mark); background: var(--fail-bg); color: var(--ink); }
+.error-box h4 { color: var(--fail-ink); }
+@media (max-width: 62rem) { .evidence-grid { grid-template-columns: minmax(0, 1fr); } }
+
 @media (max-width: 62rem) {
   .wizard, .item-body, .lists { grid-template-columns: minmax(0, 1fr); }
 }
@@ -800,6 +1075,31 @@ STAGE_GUIDE = (
     "- 판정 파일(issues/, radar.yaml, RADAR.md)은 되돌렸다.",
     "- 아래 결과 요약을 복사해 기록에 남긴다.",
 )
+RULE_STAGE_DOES = (
+    "카드와 판정 파일과 규칙 파일을 읽고, 되돌릴 수 있게 지금 파일을 담아 둔다.",
+    "GitHub 저장소를 받아 라이선스와 마지막 커밋을 읽고, 스킬류면 SkillSpector로 검사해 근거 파일에 쓴다. LLM은 쓰지 않는다.",
+    f"{RULES_FILE}의 규칙을 위에서부터 보고, 지금 모름인 답만 처음 맞는 규칙의 답으로 정한다.",
+    "그 주의 판정을 다시 계산하고 radar.yaml, RADAR.md, 주간 브리핑을 다시 만든다.",
+    "맞은 규칙, 바뀐 답, 판정 변화, 질문마다 부족한 근거를 정리한다.",
+)
+RULE_STAGE_GUIDE = (
+    f"- 카드가 issues/<주차>/cards/ 아래에 있는지, {RULES_FILE}에 오류가 없는지 본다.",
+    "- 아래 실행 기록에서 멈춘 곳을 본다.\n"
+    "- 판정 파일(issues/, radar.yaml, RADAR.md)과 근거 파일은 되돌렸다.",
+    f"- 카드 양식(`skills/radar-card/SKILL.md`)과 {RULES_FILE}를 본다.\n"
+    "- 판정 파일(issues/, radar.yaml, RADAR.md)과 근거 파일은 되돌렸다.",
+    "- 터미널에서 `ax-radar judge --week <주차>`를 돌려 오류를 본다.\n"
+    "- 판정 파일(issues/, radar.yaml, RADAR.md)과 근거 파일은 되돌렸다.",
+    "- 아래 결과 요약을 복사해 기록에 남긴다.",
+)
+EVIDENCE_ROWS = (("repo", "license", "라이선스"), ("repo", "last_commit", "마지막 커밋"), ("repo", "collected", "수집한 날"),
+                 ("scan", "applies", "보안 검사 대상"), ("scan", "tool", "검사 도구"), ("scan", "date", "검사한 날"),
+                 ("scan", "recommendation", "검사 권고"), ("scan", "code_critical", "실행 코드 CRITICAL"),
+                 ("scan", "code_high", "실행 코드 HIGH"), ("scan", "dependency_critical", "의존성 CRITICAL"),
+                 ("scan", "docs_high", "문서 HIGH 이상"), ("scan", "coverage", "검사 범위(%)"),
+                 ("operator", "archived", "보관 여부"), ("operator", "advisories", "보안 공지"),
+                 ("operator", "data_out", "자료 반출"), ("operator", "source_link", "출처"),
+                 ("operator", "date", "운영자가 적은 날"))
 PROMPTS = (
     ("작은 시범 과제 설계", "이 도구로 한 시간 안에 끝낼 수 있는 업무 과제 하나와 성공 기준을 정해 달라."),
     ("전후 비교", "같은 과제를 기존 방식과 이 도구로 해 걸린 시간과 결과 품질을 표로 비교해 달라."),
@@ -875,7 +1175,63 @@ def _proof_form(key: str, card: dict) -> list[str]:
             '<span class="note">서버가 같은 규칙으로 다시 계산해 카드에 적는다.</span></div></form>']
 
 
-def _row(entry: dict, card: dict | None, key: str, busy: bool) -> list[str]:
+def _evidence_value(value: object) -> str:
+    text = value.isoformat() if isinstance(value, date) else str(value)
+    if text.startswith(("http://", "https://")):
+        return f'<a href="{_e(text)}" target="_blank" rel="noopener noreferrer">{_e(text)}</a>'
+    return _e(text)
+
+
+def _evidence_table(evidence: dict) -> str:
+    rows = []
+    for part, field, label in EVIDENCE_ROWS:
+        section = evidence.get(part) if isinstance(evidence.get(part), dict) else {}
+        if section.get(field) is not None:
+            source = "운영자" if part == "operator" else "자동"
+            rows.append(f'<tr><td>{_e(label)} <span class="from">{source}</span></td>'
+                        f"<td>{_evidence_value(section[field])}</td></tr>")
+    if not rows:
+        return '<p class="note">아직 근거가 없다. 자동 확인(규칙)이 모으고, 운영자가 오른쪽 폼에 적는다.</p>'
+    return '<table class="evidence-table">' + "".join(rows) + "</table>"
+
+
+def _evidence_form(key: str, card: dict, evidence: dict, rules_ok: bool) -> list[str]:
+    operator = evidence.get("operator") if isinstance(evidence.get("operator"), dict) else {}
+    out = [f'<form class="evidence-form" method="post" action="/evidence">{_hidden(key, card["week"], card["file"])}']
+    for field, choices in OPERATOR_CHOICES.items():
+        current = str(operator.get(field) or "")
+        options = ['<option value="">적지 않음</option>'] + [
+            f'<option value="{_e(c)}"{" selected" if c == current else ""}>{_e(c)}</option>' for c in choices]
+        out.append(f'<label>{_e(OPERATOR_LABELS[field])}<select name="{field}">{"".join(options)}</select></label>')
+    link = str(operator.get("source_link") or "")
+    out.append(f'<label>{_e(OPERATOR_LABELS["source_link"])}<input type="url" name="source_link" maxlength="500" '
+               f'value="{_e(link)}" placeholder="https://"></label>')
+    out.append('<div class="actions"><button type="submit" class="secondary">근거 저장</button>')
+    if rules_ok:
+        out.append('<button type="submit" class="primary" name="then" value="rules">저장하고 규칙으로 확인</button>')
+    return out + ["</div></form>"]
+
+
+def _rule_actions(key: str, card: dict, agent: bool, rules_state: dict | None) -> list[str]:
+    out = ['<div class="actions">']
+    if rules_state and rules_state.get("error"):
+        out.append('<button type="button" class="primary" disabled>자동 확인(규칙)</button>'
+                   '<span class="note">규칙 파일 오류로 쓸 수 없다.</span>')
+    else:
+        out.append(f'<form method="post" action="/promote">{_hidden(key, card["week"], card["file"])}'
+                   '<input type="hidden" name="mode" value="rules">'
+                   '<button type="submit" class="primary">자동 확인(규칙)</button></form>')
+    if agent:
+        out.append(f'<form method="post" action="/promote">{_hidden(key, card["week"], card["file"])}'
+                   '<input type="hidden" name="mode" value="agent">'
+                   '<button type="submit" class="secondary">에이전트로 확인</button></form>')
+    note = (f"규칙은 근거를 모으고 {RULES_FILE}로 남은 질문을 정한다. 저장소 받기와 보안 검사에 몇 분 걸릴 수 있다."
+            + (" 에이전트는 20분까지 걸릴 수 있다." if agent else ""))
+    return out + [f'<span class="note">{_e(note)}</span></div>']
+
+
+def _row(entry: dict, card: dict | None, key: str, busy: bool, agent: bool = False, rules_state: dict | None = None,
+         evidence: dict | None = None) -> list[str]:
     verdict = entry["verdict"]
     line = (card or {}).get("one_liner") or entry.get("what", "")
     week = entry.get("week") or "초기 목록"
@@ -920,11 +1276,15 @@ def _row(entry: dict, card: dict | None, key: str, busy: bool) -> list[str]:
             elif busy:
                 out.append('<p class="note">다른 작업이 도는 동안은 누를 수 없다.</p>')
             else:
-                out.append(f'<form class="actions" method="post" action="/promote">'
-                           f'{_hidden(key, card["week"], card["file"])}'
-                           '<button type="submit" class="primary">자동 확인</button>'
-                           '<span class="note">에이전트가 남은 질문을 확인한다. 20분까지 걸릴 수 있다.</span></form>')
+                out += _rule_actions(key, card, agent, rules_state)
     out.append("</div>")
+    if not human and plan["now"] == "연구" and card is not None:
+        rules_ok = not (rules_state or {}).get("error")
+        out += ['<div class="wide evidence-grid">', f"<div><h4>근거 ({_e(card['week'])}/evidence/"
+                f"{_e(Path(card['file']).stem)}.yaml)</h4>{_evidence_table(evidence or {})}</div>", "<div><h4>운영자가 적는 근거</h4>"]
+        out += (['<p class="note">다른 작업이 도는 동안은 적을 수 없다.</p>'] if busy
+                else _evidence_form(key, card, evidence or {}, rules_ok))
+        out += ["</div>", "</div>"]
     if verdict == "시범":
         out += _prompts(entry["name"], url, _section_text((card or {}).get("body", ""), FIELD_HEADING))
     return out + ["</div>", "</details>"]
@@ -941,14 +1301,20 @@ def _job_link(job: dict, key: str) -> str:
     return f'<a href="/job/{_e(job["id"])}?k={quote(key)}">{_e(job["title"])}</a>'
 
 
-def render_admin(entries: list[dict], cards: list[dict], key: str, jobs: list[dict], agent: str = "") -> str:
-    """The first page: one section per next step, each entry a row that opens to its card summary and actions."""
+def render_admin(entries: list[dict], cards: list[dict], key: str, jobs: list[dict], agent: str = "",
+                 rules_state: dict | None = None, evidence: dict | None = None) -> str:
+    """The first page: one section per next step, each entry a row that opens to its card summary and actions.
+
+    `rules_state`: {"label": ...} or {"error": ...} for the rules file. `evidence`: (week, file) → evidence dict.
+    """
+    evidence = evidence or {}
     by_title = {(c["week"], c["title"].casefold()): c for c in cards}
     running = next((j for j in jobs if j["status"] == "running"), None)
     groups = {"promote": [e for e in entries if e["verdict"] == "연구"],
               "proof": [e for e in entries if e["verdict"] == "시범"],
               "other": [e for e in entries if e["verdict"] not in ("연구", "시범")]}
-    leads = {"promote": "AI가 판정한 연구 항목은 자동 확인으로 남은 질문을 에이전트에게 확인시킨다. 판정은 서버가 다시 계산한다.",
+    leads = {"promote": f"AI가 판정한 연구 항목은 자동 확인(규칙)으로 근거를 모으고 {RULES_FILE}의 규칙으로 남은 질문을 정한다. "
+                        "판정은 서버가 다시 계산한다.",
              "proof": "업무에 써 본 뒤 체크리스트를 고른다. 고른 항목으로 효과 있음과 효과 없음이 정해지고 카드에 남는다.",
              "other": "채택, 참고, 보류 항목이다. 자동으로 올릴 단계가 없거나 막힌 이유가 있다."}
     main = []
@@ -957,6 +1323,9 @@ def render_admin(entries: list[dict], cards: list[dict], key: str, jobs: list[di
     for section, label in NAV[:3]:
         group = groups[section]
         main += [f'<section id="{section}" data-route>', f"<h2>{_e(label)}</h2>", f'<p class="lead">{_e(leads[section])}</p>']
+        if section == "promote" and rules_state and rules_state.get("error"):
+            main.append(f'<div class="error-box"><h4>규칙 파일 오류 ({_e(RULES_FILE)})</h4><p>{_e(rules_state["error"])}</p>'
+                        '<p class="note">파일을 고칠 때까지 자동 확인(규칙)을 쓸 수 없다. 고친 뒤 이 화면을 새로 고친다.</p></div>')
         if not group:
             main.append('<p class="empty">해당하는 항목이 없다.</p>')
         verdicts = ("채택", "참고", "보류") if section == "other" else (group[0]["verdict"],) if group else ()
@@ -968,7 +1337,9 @@ def render_admin(entries: list[dict], cards: list[dict], key: str, jobs: list[di
                 main.append(f'<h3 class="group-head">{_badge(verdict)}<span class="group-count">{len(members)}건</span></h3>')
             main.append('<div class="rows">')
             for entry in members:
-                main += _row(entry, by_title.get((entry["week"], entry["name"].casefold())), key, running is not None)
+                card = by_title.get((entry["week"], entry["name"].casefold()))
+                main += _row(entry, card, key, running is not None, bool(agent), rules_state,
+                             evidence.get((card["week"], card["file"])) if card else None)
             main.append("</div>")
         main.append("</section>")
     main += ['<section id="jobs" data-route>', "<h2>작업 기록</h2>",
@@ -987,8 +1358,12 @@ def render_admin(entries: list[dict], cards: list[dict], key: str, jobs: list[di
         main.append('<p class="empty">아직 작업이 없다.</p>')
     main.append("</section>")
     counts = {key_: len(group) for key_, group in groups.items()} | {"jobs": len(jobs)}
-    foot = (f'<p>자동 확인 에이전트: <code title="{_e(agent)}">{_e(_short_command(agent))}</code></p>'
-            if agent else "")
+    foot = ""
+    if rules_state:
+        foot += (f"<p>자동 확인 규칙: <code>{_e(rules_state['label'])}</code></p>" if rules_state.get("label")
+                 else "<p>자동 확인 규칙: 파일 오류</p>")
+    foot += (f'<p>에이전트로 확인: <code title="{_e(agent)}">{_e(_short_command(agent))}</code></p>'
+             if agent else "")
     return _page("AX 레이더 운영자 화면", "", main, counts, foot=foot)
 
 
@@ -1006,11 +1381,11 @@ def _stage_time(stage: dict) -> str:
     return _seconds(stage.get("seconds"))
 
 
-def _log_tail(run_dir: str | None) -> list[str]:
+def _log_tail(run_dir: str | None, name: str = "agent.log") -> list[str]:
     if not run_dir:
         return []
     try:
-        data = (Path(run_dir) / "agent.log").read_bytes()
+        data = (Path(run_dir) / name).read_bytes()
     except OSError:
         return []
     return data.decode("utf-8", errors="replace").splitlines()[-LOG_LINES:]
@@ -1027,9 +1402,46 @@ def _result_text(job: dict, stages: list[dict], steps: list[dict]) -> str:
                           ("목록에만 적은 파일", result.get("outside"))):
         lines.append(f"{title}: " + (", ".join(values) if values else "없음"))
     if steps:
-        lines.append("에이전트 확인 항목:")
+        lines.append("근거 수집 항목:" if job.get("mode") == "rules" else "에이전트 확인 항목:")
         lines += [f"- {s['step']}: {s['result']}" + (f" ({s['note']})" if s["note"] else "") for s in steps]
+    rules = result.get("rules")
+    if rules:
+        lines.append(f"규칙 파일: {rules['label']}")
+        lines += [f"- 정한 답: {f['question']} {f['answer']} ({f['id']}: {f['reason']})" for f in rules["fired"]]
+        lines.append("맞은 규칙: " + (", ".join(c["id"] for c in rules["checked"] if c["matched"]) or "없음"))
+        for question, hints in rules["missing"].items():
+            lines.append(f"- 부족한 근거({question}): " + "; ".join(hints))
+    for warning in result.get("warnings") or []:
+        lines.append(f"경고: {warning}")
     return "\n".join(lines)
+
+
+def _rule_report(result: dict) -> list[str]:
+    """The rule part of a rule job's result: rules checked, answers set, missing evidence, warnings, evidence."""
+    rules = result["rules"]
+    out = [f'<div><h4>규칙 판정 · <code>{_e(rules["label"])}</code></h4>'
+           '<table class="rule-table"><tr><th>규칙</th><th>질문</th><th>답</th><th>결과</th><th>안 맞은 조건</th></tr>']
+    for item in rules["checked"]:
+        state = '<span class="hit">맞음</span>' if item["matched"] else '<span class="miss">안 맞음</span>'
+        failed = ", ".join(item["failed"])
+        out.append(f'<tr><td><code>{_e(item["id"])}</code></td><td>{_e(item["question"])}</td><td>{_e(item["answer"])}</td>'
+                   f"<td>{state}</td><td>{_e(failed)}</td></tr>")
+    if not rules["checked"]:
+        out.append('<tr><td colspan="5" class="note">모름인 질문이 없어 본 규칙이 없다.</td></tr>')
+    out.append("</table></div>")
+    if rules["fired"]:
+        out.append("<div><h4>규칙이 정한 답</h4><ul class=\"todo\">" + "".join(
+            f"<li>{_e(f['question'])}: {_e(f['answer'])} <code>{_e(f['id'])}</code> · {_e(f['reason'])}</li>"
+            for f in rules["fired"]) + "</ul></div>")
+    if rules["missing"]:
+        out.append('<div class="guide"><h4>부족한 근거와 얻는 방법</h4><ul>' + "".join(
+            f"<li>{_e(question)}: {_e('; '.join(hints))}</li>" for question, hints in rules["missing"].items())
+            + '</ul><p class="note">운영자 근거는 처음 화면의 항목을 펼쳐 적는다.</p></div>')
+    if result.get("warnings"):
+        out.append('<div class="guide"><h4>경고(판정에는 쓰지 않음)</h4><ul>'
+                   + "".join(f"<li>{_e(w)}</li>" for w in result["warnings"]) + "</ul></div>")
+    out.append(f"<div><h4>근거</h4>{_evidence_table(result.get('evidence') or {})}</div>")
+    return out
 
 
 def render_job(job: dict, key: str, recheck: bool | None = None) -> str:
@@ -1040,7 +1452,10 @@ def render_job(job: dict, key: str, recheck: bool | None = None) -> str:
     """
     result = job["result"]
     running = job["status"] == "running" or result is None
-    stages = job.get("stages") or [{"name": n, "status": "wait", "since": None, "seconds": None} for n in STAGES]
+    by_rules = job.get("mode") == "rules"
+    does, guide = (RULE_STAGE_DOES, RULE_STAGE_GUIDE) if by_rules else (STAGE_DOES, STAGE_GUIDE)
+    stages = job.get("stages") or [{"name": n, "status": "wait", "since": None, "seconds": None}
+                                   for n in (RULE_STAGES if by_rules else STAGES)]
     finished = sum(s["status"] in ("ok", "fail", "skip") for s in stages)
     statuses = [s["status"] for s in stages]
     if running:
@@ -1049,7 +1464,8 @@ def render_job(job: dict, key: str, recheck: bool | None = None) -> str:
         now = statuses.index("fail") if "fail" in statuses else len(stages) - 1
     steps = result["steps"] if result else _read_steps(Path(job["run_dir"]) / "steps.json") if job.get("run_dir") else []
     before = job.get("before") or (result or {}).get("before", "")
-    main = ['<header class="job-head"><p class="eyebrow">자동 확인</p>', f"<h2>{_e(job['title'])}</h2>",
+    main = [f'<header class="job-head"><p class="eyebrow">{"자동 확인(규칙)" if by_rules else "에이전트로 확인"}</p>',
+            f"<h2>{_e(job['title'])}</h2>",
             f'<p class="goal">지금 {_badge(before) if before else ""} <span class="arrow">→</span> 목표 '
             f'{_badge(job.get("target") or "시범")}</p></header>', '<div class="wizard">',
             '<aside class="rail-box" aria-label="단계">',
@@ -1066,16 +1482,18 @@ def render_job(job: dict, key: str, recheck: bool | None = None) -> str:
     main += ["</ol>", "</aside>", '<div class="panel">']
     stage = stages[now]
     main += [f'<div><p class="eyebrow">{now + 1}단계 / {len(stages)} · {STATE_TEXT[stage["status"]]}</p>',
-             f'<h3>{_e(stage["name"])}</h3><p class="note">{_e(STAGE_DOES[now])}</p></div>']
+             f'<h3>{_e(stage["name"])}</h3><p class="note">{_e(does[now])}</p></div>']
     if running:
         main.append('<div class="busy" role="progressbar" aria-label="진행 중"><i></i></div>')
-        main.append('<p class="note">2초마다 새로 고친다. 20분까지 걸릴 수 있다.</p>')
+        main.append('<p class="note">2초마다 새로 고친다. '
+                    + (f"저장소 받기는 {CLONE_TIMEOUT // 60}분, 보안 검사는 {SCAN_TIMEOUT // 60}분까지 걸릴 수 있다.</p>"
+                       if by_rules else "20분까지 걸릴 수 있다.</p>"))
     else:
         ok = result["ok"]
         main.append(f'<p class="outcome {"yes" if ok else "no"}">작업 끝 · {"성공" if ok else "실패"}: {_e(result["message"])}'
                     f' <span>판정 {_e(result["before"] or before)} → {_e(result["after"] or "바뀌지 않음")}</span></p>')
         if stage["status"] == "fail":
-            main.append(f'<div class="guide"><h4>무엇을 하면 되나</h4>{render_text(STAGE_GUIDE[now])}</div>')
+            main.append(f'<div class="guide"><h4>무엇을 하면 되나</h4>{render_text(guide[now])}</div>')
     if job.get("command"):
         main += ["<div><h4>실행한 명령</h4>", _code(job["command"]), "</div>"]
     if not running:
@@ -1092,13 +1510,16 @@ def render_job(job: dict, key: str, recheck: bool | None = None) -> str:
         main.append("</div>")
         if result.get("outside"):
             main.append('<p class="guide">카드 밖에서 바뀐 파일이다. 되돌리지 않았으니 git으로 확인하고 되돌린다.</p>')
+        if result.get("rules"):
+            main += _rule_report(result)
     if steps:
-        main.append("<div><h4>에이전트 확인 항목</h4><table><tr><th>단계</th><th>결과</th><th>메모</th></tr>")
+        main.append(f"<div><h4>{'근거 수집 항목' if by_rules else '에이전트 확인 항목'}</h4>"
+                    "<table><tr><th>단계</th><th>결과</th><th>메모</th></tr>")
         main += [f'<tr><td>{_e(s["step"])}</td><td>{_e(s["result"])}</td><td>{_e(s["note"])}</td></tr>' for s in steps]
         main.append("</table></div>")
     elif not running:
         main.append('<p class="note">단계 기록이 없다.</p>')
-    log = _log_tail(job.get("run_dir"))
+    log = _log_tail(job.get("run_dir"), "run.log" if by_rules else "agent.log")
     main += [f"<div><h4>실행 기록(마지막 {LOG_LINES}줄)</h4>",
              f'<pre class="log" role="log">{_e(chr(10).join(log)) if log else "아직 실행 기록 없음"}</pre></div>']
     if not running:
@@ -1109,6 +1530,7 @@ def render_job(job: dict, key: str, recheck: bool | None = None) -> str:
             recheck = not result["ok"]
         if recheck and job.get("week") and job.get("file"):
             main.append(f'<form method="post" action="/promote">{_hidden(key, job["week"], job["file"])}'
+                        f'<input type="hidden" name="mode" value="{"rules" if by_rules else "agent"}">'
                         '<button type="submit" class="primary">같은 항목 다시 확인</button></form>')
         else:
             main.append('<button type="button" class="secondary" disabled>같은 항목 다시 확인</button>'
@@ -1148,23 +1570,38 @@ def make_admin_server(root: Path, key: str, agent_argv: list[str], zone: str, no
         path = root / "issues" / week / "cards" / name
         return (path, "") if path.is_file() else (None, "카드를 찾지 못함")
 
-    def promote(form) -> tuple[int, str, str, tuple]:
+    def promote(form, query: Mapping[str, list[str]] | None = None) -> tuple[int, str, str, tuple]:
+        mode = (form.get("mode") or (query or {}).get("mode") or [""])[0] or ("agent" if agent_argv else "rules")
+        if mode not in ("rules", "agent"):
+            return 400, TEXT, "확인 방식이 잘못됨\n", ()
+        if mode == "agent" and not agent_argv:
+            return 400, TEXT, "에이전트를 주지 않고 켠 화면이다. ax-radar admin --agent \"<명령>\"으로 켜야 쓸 수 있음\n", ()
         path, problem = card_from(form)
         if path is None:
             return 400, TEXT, problem + "\n", ()
+        loaded: dict = {}
 
         def prepare() -> str:
             card = _read_card(path)
             entry = _entry(root, card["title"])
             if entry is None or entry["verdict"] != "연구" or entry["judged_by"] != "AI":
                 raise ValueError("AI가 판정한 연구 항목만 자동 확인할 수 있음")
-            return {"title": card["title"], "before": entry["verdict"],
-                    "target": next_steps(entry["criteria"])["next"] or "시범", "command": shlex.join(agent_argv),
-                    "week": path.parent.parent.name, "file": path.name, "run_dir": None}
+            fields = {"title": card["title"], "before": entry["verdict"],
+                      "target": next_steps(entry["criteria"])["next"] or "시범", "mode": mode,
+                      "week": path.parent.parent.name, "file": path.name, "run_dir": None}
+            if mode == "agent":
+                return {**fields, "command": shlex.join(agent_argv)}
+            try:
+                loaded["rules"] = load_rules(root / RULES_FILE)
+            except RulesError as error:
+                raise ValueError(f"규칙 파일 오류({RULES_FILE}): {error}") from None
+            return {**fields, "command": None, "stage_names": RULE_STAGES}
 
         def work(job_id: str, progress) -> dict:
             run_dir = root / "admin-runs" / job_id
             jobs.get(job_id)["run_dir"] = str(run_dir)
+            if mode == "rules":
+                return run_rules(root, path, loaded["rules"], run_dir, now=now, progress=progress)
             return run_promote(root, path, agent_argv, zone, run_dir, now=now, progress=progress)
 
         job, problem = jobs.start(prepare, work)
@@ -1199,6 +1636,53 @@ def make_admin_server(root: Path, key: str, agent_argv: list[str], zone: str, no
                 shown = lines[0] if lines and isinstance(error, ValueError) else "예상하지 못한 오류"
                 return 400, TEXT, f"오류: {shown}\n", ()
         return 303, TEXT, "", (("Location", f"/?k={quote(key)}#proof"),)
+
+    def evidence(form) -> tuple[int, str, str, tuple]:
+        path, problem = card_from(form)
+        if path is None:
+            return 400, TEXT, problem + "\n", ()
+        values: dict = {}
+        for field, choices in OPERATOR_CHOICES.items():
+            value = form.get(field, [""])[0].strip()
+            if value:
+                if value not in choices:
+                    return 400, TEXT, f"{OPERATOR_LABELS[field]} 값이 잘못됨: {' 또는 '.join(choices)}\n", ()
+                values[field] = value
+        link = form.get("source_link", [""])[0].strip()
+        if link:
+            if not re.fullmatch(r"https?://[^\s<>\"']{1,500}", link):
+                return 400, TEXT, "출처 주소는 http:// 또는 https://로 시작해야 함\n", ()
+            values["source_link"] = link
+        if not values:
+            return 400, TEXT, "적은 값이 없음\n", ()
+        values["date"] = (now or datetime.now().astimezone()).date()
+        with jobs.lock:
+            if jobs.running() is not None:
+                return 409, TEXT, "다른 작업이 돌고 있음\n", ()
+            try:
+                write_operator_evidence(evidence_path(root.resolve(), path.resolve()), values)
+            except Exception as error:
+                lines = str(error).splitlines()
+                return 400, TEXT, f"오류: {lines[0] if lines and isinstance(error, ValueError) else '근거 파일을 쓰지 못함'}\n", ()
+        if form.get("then", [""])[0] == "rules":
+            return promote({**form, "mode": ["rules"]})
+        return 303, TEXT, "", (("Location", f"/?k={quote(key)}#promote"),)
+
+    def rules_state() -> dict:
+        try:
+            return {"label": f"{RULES_FILE} v{load_rules(root / RULES_FILE)['version']}"}
+        except RulesError as error:
+            return {"error": str(error)}
+
+    def all_evidence(cards: list[dict]) -> dict:
+        out = {}
+        for card in cards:
+            try:
+                out[(card["week"], card["file"])] = read_evidence(root / "issues" / card["week"] / "evidence"
+                                                                  / (Path(card["file"]).stem + ".yaml"))
+            except Exception:  # a broken evidence file must not break the page
+                out[(card["week"], card["file"])] = {}
+        return out
 
     def cookie_key(headers: Mapping[str, str]) -> str:
         for part in (headers.get("Cookie") or "").split(";"):
@@ -1235,8 +1719,10 @@ def make_admin_server(root: Path, key: str, agent_argv: list[str], zone: str, no
             if not from_cookie:
                 extra = (("Set-Cookie", f"{COOKIE}={key}; HttpOnly; SameSite=Strict; Path=/"),)
             if path == "/":
-                return 200, HTML, render_admin(load_radar(root / "radar.yaml"), _all_cards(root), key, jobs.items,
-                                             shlex.join(agent_argv)), extra
+                cards = _all_cards(root)
+                return 200, HTML, render_admin(load_radar(root / "radar.yaml"), cards, key, jobs.items,
+                                             shlex.join(agent_argv) if agent_argv else "", rules_state(),
+                                             all_evidence(cards)), extra
             if path.startswith("/job/") and JOB_ID.fullmatch(path[5:]) and jobs.get(path[5:]):
                 job = jobs.get(path[5:])
                 entry = _entry(root, job["title"]) if (root / "radar.yaml").is_file() else None
@@ -1247,17 +1733,19 @@ def make_admin_server(root: Path, key: str, agent_argv: list[str], zone: str, no
         if origin != f"http://127.0.0.1:{port}" and (origin is not None or from_cookie):
             return foreign
         if path == "/promote":
-            return promote(form)
+            return promote(form, parse_qs(split.query))
         if path == "/proof":
             return proof(form)
+        if path == "/evidence":
+            return evidence(form)
         return 404, TEXT, "찾을 수 없음\n", ()
 
     return make_app_server("127.0.0.1", port, app, HEADERS)
 
 
-def run_admin(ctx, port: int, agent: str) -> int:
-    """Open the operator page on 127.0.0.1 until Ctrl+C."""
-    argv = shlex.split(agent, posix=sys.platform != "win32")
+def run_admin(ctx, port: int, agent: str | None) -> int:
+    """Open the operator page on 127.0.0.1 until Ctrl+C. Without `agent` only the rule check is offered."""
+    argv = shlex.split(agent, posix=sys.platform != "win32") if agent else []
     argv = [part[1:-1] if len(part) > 1 and part[0] == part[-1] and part[0] in "\"'" else part for part in argv]
     key = secrets.token_urlsafe(24)
     try:
@@ -1266,7 +1754,11 @@ def run_admin(ctx, port: int, agent: str) -> int:
         lines = str(error).strip().splitlines()
         raise ValueError(f"서버를 열 수 없음: 127.0.0.1:{port} ({lines[0] if lines else type(error).__name__})") from None
     print(f"운영자 화면: http://127.0.0.1:{server.server_address[1]}/?k={key} (멈추려면 Ctrl+C)", flush=True)
-    print(f"자동 확인에 쓸 에이전트: {agent}", flush=True)
+    try:
+        print(f"자동 확인: 규칙({RULES_FILE} v{load_rules(ctx.root / RULES_FILE)['version']})", flush=True)
+    except RulesError as error:
+        print(f"자동 확인: 규칙 파일 오류({RULES_FILE}): {error}", flush=True)
+    print(f"에이전트로 확인: {agent}" if argv else '에이전트로 확인: 쓰지 않음(--agent "<명령>"으로 켠다)', flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
