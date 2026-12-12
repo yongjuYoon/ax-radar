@@ -77,3 +77,24 @@ def test_shared_assets_are_self_contained_strings():
 @pytest.mark.parametrize("text", ["", "\n\n"])
 def test_empty_text(text):
     assert render_text(text) == ""
+
+
+def test_url_stops_before_korean_particle_and_fullwidth_punctuation():
+    out = render_text("https://github.com/a/b에서 본다.")
+    assert f'<a href="https://github.com/a/b" {A}>https://github.com/a/b</a>에서 본다.' in out
+    out = render_text("https://x.com/a。")
+    assert f'<a href="https://x.com/a" {A}>https://x.com/a</a>。' in out
+
+
+def test_sentences_split_only_at_endings():
+    assert render_text("e.g. 보자").count("<li>") == 1
+    assert render_text("1. 항목 2. 항목").count("<li>") == 1
+    assert render_text("v0.1.10은 된다. 다음이다.").count("<li>") == 2
+    assert render_text("되나? 된다! 좋다.").count("<li>") == 3
+
+
+def test_xss_strings_stay_inert():
+    assert " onmouseover=" not in render_text('https://x.com/"onmouseover=alert(1)')
+    assert "<script>" not in render_text("`</code><script>`")
+    assert "&lt;script&gt;" in render_text("`</code><script>`")
+    assert 'href="javascript:' not in render_text("[a](javascript:alert(1))")

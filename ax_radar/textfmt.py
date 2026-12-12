@@ -11,8 +11,8 @@ _INLINE = re.compile(
     r"`([^`]+)`"
     r"|(!\[[^\]]*\]\(https?://[^)\s]*\))"
     r"|\[([^\]]*)\]\((https?://[^)\s]*)\)"
-    r"|(https?://(?:" + _ENTITY_STOP + r"[^\s<>\"'`])+)")
-_SENTENCE_END = re.compile(r"(?<=\.)\s+")
+    r"|(https?://(?:" + _ENTITY_STOP + r"(?![<>\"'`])[\x21-\x7e])+)")
+_SENTENCE_END = re.compile(r"(?<=[다요음함]\.)\s+|(?<=[?!])\s+")
 _TRAILING = ".,:!?)]};"
 COPY_LABEL = "복사"
 
