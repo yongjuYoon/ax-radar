@@ -281,6 +281,8 @@ def run_promote(root: Path, card_path: Path, agent_argv: list[str], zone: str, r
     card = _read_card(card_path)
     before = _entry_verdict(root, card["title"]) or card["verdict"]
     exe = shutil.which(agent_argv[0], path=os.environ.get("PATH", "")) if agent_argv else None
+    if exe is not None and Path(exe).resolve().is_relative_to(root):
+        exe = None  # an executable inside the repository is never the operator's agent
     if exe is None:
         return _fail(before, [], NO_AGENT)
     run_dir.mkdir(parents=True, exist_ok=True)
