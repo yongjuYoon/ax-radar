@@ -1105,6 +1105,11 @@ def _net_scan(root: Path, src: Path, run_dir: Path, steps: list[dict]) -> dict:
     return net
 
 
+GITHUB_LIMIT = threading.Event()  # set by the first 403/429 of a run; no more GitHub calls until the next run starts
+LIMIT_TEXT = ("GitHub의 읽기 한도(로그인 없이 시간당 60번)에 걸려 이번 실행에서는 더 읽지 않는다. 한 시간쯤 뒤 다시 하거나 "
+              "저장소 페이지에서 보관(Archived) 표시와 Security 탭의 보안 공지를 직접 보고 근거 폼에 적는다")
+META_ON_NOTICE = ("자동 확인이 GitHub에서 보관 여부와 보안 공지를 읽는다. 로그인 없이는 시간당 60번까지라 카드가 30장쯤 넘으면 "
+                  "나머지는 읽지 못하고, 한도에 걸리면 이번 실행에서는 더 읽지 않는다")
 META_OFF_NOTICE = (f"{NETWORK_ENV}=1이 아니라 자동 확인이 GitHub의 보관 여부와 보안 공지를 읽지 못한다. "
                    "근거 폼에 손으로 적는다")
 
@@ -1113,7 +1118,7 @@ def _meta_reason(error: Exception) -> str:
     code = getattr(error, "code", None)  # urllib's HTTPError; its module is not imported here
     if isinstance(code, int):
         if code in (403, 429):
-            return f"GitHub의 읽기 한도에 걸렸다(HTTP {code}). 잠시 뒤 다시 한다"
+            return LIMIT_TEXT
         if code == 404:
             return "GitHub에서 저장소를 찾지 못했다(HTTP 404). 비공개이거나 이름이 바뀌었을 수 있다"
         return f"GitHub가 오류로 답했다(HTTP {code})"
@@ -1129,12 +1134,16 @@ def read_github_meta(url: str, fetch: Callable[[str, dict], bytes], today: date 
 
     Only the owner and name of a public repository are sent; no token is read. Never raises: a failure gives
     `{"meta_error": <plain reason>}` and no other key, so an old value cannot survive a new collection.
+    After the first 403/429 (`GITHUB_LIMIT`) it makes no more calls until a run clears the flag. Advisories are
+    read from the first 100 only; unfixed ones past the first page are not seen.
     """
     repo_url = github_repo(url)
     if repo_url is None:
         return {"meta_error": "카드 주소가 GitHub 저장소가 아니라 읽지 않았다"}
     if not network_allowed():
         return {"meta_error": f"외부 접속이 꺼져 있어 읽지 않았다({NETWORK_ENV}=1로 켠다)"}
+    if GITHUB_LIMIT.is_set():
+        return {"meta_error": LIMIT_TEXT}
     owner, name = repo_url.rsplit("/", 2)[-2:]
     api = f"https://api.github.com/repos/{owner}/{name}"
     headers = {"Accept": "application/vnd.github+json"}
@@ -1147,6 +1156,8 @@ def read_github_meta(url: str, fetch: Callable[[str, dict], bytes], today: date 
             isinstance(item, dict) and not str(item.get("patched_versions") or "").strip()
             for item in notice.get("vulnerabilities") or []))
     except Exception as error:  # a failed read must never fail the collection
+        if getattr(error, "code", None) in (403, 429):
+            GITHUB_LIMIT.set()
         return {"meta_error": _meta_reason(error)}
     return {"archived": "예" if info["archived"] else "아니오", "advisories": "있음" if unfixed else "없음",
             "advisories_open": unfixed, "meta_source": "GitHub API", "meta_date": today or date.today()}
@@ -1509,6 +1520,7 @@ def run_rules(root: Path, card_path: Path, rules: dict, run_dir: Path, now: date
     `progress` follows RULE_STAGES.
     """
     progress(0, "run")
+    GITHUB_LIMIT.clear()  # a new run: a limit hit earlier may be over
     root = root.resolve()
     card_path = card_path.resolve()
     _card_ref(root, card_path)
@@ -1753,8 +1765,8 @@ def _check_all(root: Path, jobs: int, now: datetime | None, out, only: list[str]
     folder = _run_folder(root, now)
     for item in targets:
         item["run_dir"] = folder / f"{item['week']}-{item['slug']}"
-    if not network_allowed():
-        out(META_OFF_NOTICE)
+    GITHUB_LIMIT.clear()
+    out(META_ON_NOTICE if network_allowed() else META_OFF_NOTICE)
     out(f"전수 검사: GitHub 카드 {len(targets)}장(규칙 {sum(t['mode'] == 'rules' for t in targets)}, "
         f"근거만 {sum(t['mode'] == 'evidence' for t in targets)}), 동시 수집 {jobs}개")
     saved = _guarded(root)
@@ -3051,8 +3063,7 @@ def run_admin(ctx, port: int, agent: str | None) -> int:
         print(f"자동 확인: 규칙({RULES_FILE} v{load_rules(ctx.root / RULES_FILE)['version']})", flush=True)
     except RulesError as error:
         print(f"자동 확인: 규칙 파일 오류({RULES_FILE}): {error}", flush=True)
-    if not network_allowed():
-        print(META_OFF_NOTICE, flush=True)
+    print(META_ON_NOTICE if network_allowed() else META_OFF_NOTICE, flush=True)
     print(f"에이전트로 확인: {agent}" if argv else '에이전트로 확인: 쓰지 않음(--agent "<명령>"으로 켠다)', flush=True)
     try:
         server.serve_forever()

@@ -751,7 +751,7 @@ def make_bin(folder, names):
 @pytest.fixture
 def tools(tmp_path, monkeypatch):
     """Put fake git/skillspector (only those named) alone on PATH; returns a reader of the calls they got."""
-    def setup(names=("git", "skillspector"), scan=None, osv=None, appinspector=None, **env):
+    def setup(names=("git", "skillspector", "osv-scanner"), scan=None, osv=None, appinspector=None, **env):
         folder = make_bin(tmp_path.with_name(tmp_path.name + "-tools"), names)
         log = folder / "calls.log"
         report = folder / "scan.json"
@@ -1761,7 +1761,7 @@ def test_osv_without_lockfiles_says_it_does_not_apply(repo, skill, tools, tmp_pa
 
 
 def test_missing_or_broken_osv_never_fails_the_job(repo, skill, tools, tmp_path):
-    tools()
+    tools(names=("git", "skillspector"))
     result = check_rules(repo, skill, tmp_path)
     assert result["ok"] is True and step_of(result, "의존성")["result"] == "건너뜀"
     assert read_evidence(evidence_path(repo, "skill"))["deps"] == {"applies": "확인 못함"}
@@ -1771,8 +1771,8 @@ def test_missing_or_broken_osv_never_fails_the_job(repo, skill, tools, tmp_path)
     assert read_evidence(evidence_path(repo, "skill"))["deps"] == {"applies": "확인 못함"}
 
 
-def test_dependencies_stand_in_for_the_operator_advisories(repo, skill, tools, tmp_path):
-    write_operator_evidence(evidence_path(repo, "skill"), {"archived": "아니오"})
+def test_safe_dependencies_and_known_advisories_decide_clean(repo, skill, tools, tmp_path):
+    write_operator_evidence(evidence_path(repo, "skill"), {"archived": "아니오", "advisories": "없음"})
     tools(names=ALL_TOOLS, osv=osv_one("5.0"))
     result = check_rules(repo, skill, tmp_path)
     assert clean_answer(result).endswith("모름 → 예")
@@ -2430,6 +2430,9 @@ def test_guarded_snapshot_skips_write_temp_files(repo):
 @pytest.fixture(autouse=True)
 def _network_off(monkeypatch):
     monkeypatch.delenv("AX_RADAR_ALLOW_NETWORK", raising=False)
+    admin.GITHUB_LIMIT.clear()
+    yield
+    admin.GITHUB_LIMIT.clear()
 
 
 class FakeGitHub:
@@ -2560,3 +2563,32 @@ def test_check_all_and_admin_tell_when_the_network_is_off(fleet, tools, capsys):
     tools()
     _, lines = check_all(fleet, only=["trial"])
     assert any("AX_RADAR_ALLOW_NETWORK" in line for line in lines)
+
+
+def test_after_the_first_rate_limit_no_more_calls_are_made_in_that_run(network_on):
+    first = FakeGitHub(error=http_error(403))
+    got = admin.read_github_meta("https://github.com/o/r", first)
+    assert "60" in got["meta_error"] and "시간" in got["meta_error"] and len(first.calls) == 1
+    later = FakeGitHub()
+    again = admin.read_github_meta("https://github.com/o/other", later)
+    assert later.calls == [] and "60" in again["meta_error"]
+    admin.GITHUB_LIMIT.clear()  # a new run starts
+    assert admin.read_github_meta("https://github.com/o/other", later)["archived"] == "아니오"
+
+
+def test_a_429_also_stops_further_calls(network_on):
+    admin.read_github_meta("https://github.com/o/r", FakeGitHub(error=http_error(429)))
+    later = FakeGitHub()
+    admin.read_github_meta("https://github.com/o/s", later)
+    assert later.calls == []
+
+
+def test_check_all_stops_calling_github_after_a_limit_and_names_the_limit(fleet, tools, monkeypatch):
+    tools()
+    monkeypatch.setenv("AX_RADAR_ALLOW_NETWORK", "1")
+    fake = FakeGitHub(error=http_error(403))
+    monkeypatch.setattr(admin, "fetch_url", fake)
+    _, lines = check_all(fleet, jobs=1)
+    assert len(fake.calls) == 1  # three GitHub cards, one call: the first answer was the limit
+    assert any("60" in line and "시간" in line for line in lines[:2])
+    assert "한도" in read_evidence(evidence_path(fleet, "trial"))["repo"]["meta_error"]
