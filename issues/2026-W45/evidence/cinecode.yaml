@@ -1,0 +1,89 @@
+repo:
+  collected: 2026-12-13
+  license: MIT
+  last_commit: 2026-12-08
+  kind: skills
+  skills: 1
+scan:
+  applies: 예
+  tool: SkillSpector 2.13.8
+  recommendation: DO_NOT_INSTALL
+  code_critical: 1
+  code_high: 16
+  dependency_critical: 0
+  docs_high: 0
+  score: 100
+  coverage: 17.0
+  complete: 아니오
+  files: 159
+  top:
+  - 'CRITICAL Data Flow cinecode/scripts/guard.py:138 — Tainted flow: ''path'' from
+    sys.stdin.read (line 770, user input) → subprocess.run (code execution)'
+  - HIGH analysis-evasion cinecode/SKILL.md:133 — Incomplete referenced artifact analysis
+  - HIGH analysis-evasion cinecode/SKILL.md:166 — Incomplete referenced artifact analysis
+  - HIGH System Prompt Leakage cinecode/scripts/guard.py:1794 — Direct Prompt Extraction
+  - 'HIGH Data Flow cinecode/scripts/asset_search.py:178 — Tainted flow: ''req'' from
+    open (line 166, file read) → urllib.request.urlopen (network output)'
+  - 'HIGH Data Flow cinecode/scripts/asset_search.py:850 — Tainted flow: ''req'' from
+    open (line 849, file read) → urllib.request.urlopen (network output)'
+  - 'HIGH Data Flow cinecode/scripts/asset_search.py:925 — Tainted flow: ''req'' from
+    open (line 924, file read) → urllib.request.urlopen (network output)'
+  - HIGH Privilege Escalation cinecode/scripts/capture.mjs:381 — Credential Access
+  date: 2026-12-13
+deps:
+  applies: 아니오
+  tool: OSV-Scanner
+  lockfiles: 0
+  vulns: 0
+  high: 0
+  critical: 0
+  runtime_critical: 0
+  unscored: 0
+  top: []
+net:
+  checked: 예
+  files: 148
+  telemetry:
+  - Rollbar
+  model_hosts:
+  - generativelanguage.googleapis.com
+  model_sdks: []
+  hosts:
+  - api.are.na
+  - api.artic.edu
+  - api.elevenlabs.io
+  - api.fontsource.org
+  - api.openverse.org
+  - api.polyhaven.com
+  - archive.org
+  - cdn.jsdelivr.net
+  - collectionapi.metmuseum.org
+  - fonts.google.com
+  - fontsource.org
+  - gitlab.com
+  - images-api.nasa.gov
+  - images.nasa.gov
+  - kampanjat.hs.fi
+  - kenney.nl
+  - openaccess-api.clevelandart.org
+  - openfontlicense.org
+  - pixabay.com
+  - velvetyne.fr
+  opt_out: []
+  doc_mentions: []
+  signals: 22
+  truncated: 아니오
+  tags:
+  - CloudServices.Code.CI.Microsoft.Azure
+  - CloudServices.Code.CI.TravisCI
+  - CloudServices.Code.Repo.GitHub
+  - CloudServices.Code.Repo.NPM
+  - CloudServices.Finance.eCommerce
+  - CloudServices.SocialMedia.Instagram
+  - CloudServices.SocialMedia.Misc
+  - CloudServices.SocialMedia.YouTube
+  - OS.Network.Connection.General
+  - OS.Network.Connection.Http
+  - OS.Network.Connection.Http.Ajax
+  - OS.Network.Connection.Inbound.Http
+  - OS.Network.Connection.Socket

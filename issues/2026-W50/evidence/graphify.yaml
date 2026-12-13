@@ -1,0 +1,90 @@
+repo:
+  collected: 2026-12-13
+  license: Apache-2.0
+  last_commit: 2026-12-12
+  kind: marketplace
+  skills: 1
+scan:
+  applies: 예
+  tool: SkillSpector 2.13.8
+  recommendation: DO_NOT_INSTALL
+  code_critical: 0
+  code_high: 5
+  dependency_critical: 0
+  docs_high: 2
+  score: 100
+  coverage: 0.0
+  complete: 아니오
+  files: 1
+  top:
+  - HIGH analysis-evasion graphify/SKILL.md:642 — Incomplete referenced artifact analysis
+  - HIGH Tool Misuse graphify/SKILL.md:431 — Tool Parameter Abuse
+  - HIGH Tool Misuse graphify/SKILL.md:717 — Tool Parameter Abuse
+  - HIGH Tool Misuse graphify/SKILL.md:719 — Tool Parameter Abuse
+  - HIGH Anti-Refusal graphify/SKILL.md:836 — Anti-Refusal Statement
+  date: 2026-12-13
+deps:
+  applies: 예
+  tool: OSV-Scanner
+  lockfiles: 1
+  vulns: 30
+  high: 0
+  critical: 0
+  runtime_critical: 0
+  unscored: 0
+  top:
+  - filelock@4.2.4 (4.7)
+net:
+  checked: 예
+  files: 200
+  telemetry: []
+  model_hosts:
+  - api.anthropic.com
+  - api.deepseek.com
+  - api.openai.com
+  - generativelanguage.googleapis.com
+  - my-resource.openai.azure.com
+  model_sdks:
+  - anthropic
+  - azure-openai
+  - bedrock
+  - openai
+  hosts:
+  - api.moonshot.ai
+  - app.graphify.com
+  - cdn.jsdelivr.net
+  - d3js.org
+  - discord.gg
+  - export.arxiv.org
+  - graphify.com
+  - publish.twitter.com
+  - schemas.openxmlformats.org
+  - unpkg.com
+  opt_out: []
+  doc_mentions: []
+  signals: 19
+  truncated: 예
+  tags:
+  - AI.Library.GenerativeAI
+  - AI.Library.Statistics
+  - CloudServices.Code.CI.Microsoft.Azure
+  - CloudServices.Code.CI.TravisCI
+  - CloudServices.Code.Repo.GitHub
+  - CloudServices.Code.Repo.GitLab
+  - CloudServices.Code.Repo.Microsoft.NuGet
+  - CloudServices.Code.Repo.NPM
+  - CloudServices.Code.Repo.PyPI
+  - CloudServices.DataStorage.Amazon.S3
+  - CloudServices.DataStorage.HashiCorp.Vault
+  - CloudServices.DataStorage.Microsoft.OneDrive
+  - CloudServices.Finance.eCommerce
+  - CloudServices.Hosting.Microsoft.Azure
+  - CloudServices.SocialMedia.Twitter
+  - CloudServices.SocialMedia.YouTube
+  - OS.Network.Connection.General
+  - OS.Network.Connection.Http
+  - OS.Network.Connection.Inbound.Http
+  - OS.Network.Connection.Inbound.Socket
+  - OS.Network.Connection.Miscellaneous
+  - OS.Network.Connection.RPC
+  - OS.Network.Connection.Socket

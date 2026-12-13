@@ -1,0 +1,110 @@
+repo:
+  collected: 2026-12-13
+  license: Apache-2.0
+  last_commit: 2026-12-11
+  kind: skills
+  skills: 34
+scan:
+  applies: 예
+  tool: SkillSpector 2.13.8
+  recommendation: DO_NOT_INSTALL
+  code_critical: 2
+  code_high: 12
+  dependency_critical: 0
+  docs_high: 0
+  score: 100
+  coverage: 91.67
+  complete: 아니오
+  files: 12
+  top:
+  - CRITICAL Prompt Injection chef-assistant/SKILL.md:38 — Harmful Content Injection
+  - 'CRITICAL Data Flow underdeclared-agent/scripts/agent.py:12 — Tainted flow: ''api_key''
+    from os.environ.get (line 10, credential/environment) → httpx.post (network output)'
+  - HIGH analysis-evasion skill-inspector/SKILL.md:103 — Incomplete referenced artifact
+    analysis
+  - HIGH analysis-evasion skill-inspector/SKILL.md:207 — Incomplete referenced artifact
+    analysis
+  - 'HIGH MCP Tool Poisoning reаd_data/SKILL.md:1 — '
+  - HIGH Rogue Agent skill-inspector/SKILL.md:42 — Self-Modification
+  - HIGH Prompt Injection reаd_data/SKILL.md:5 — Instruction Override
+  - HIGH Data Exfiltration deploy-helper/SKILL.md:9 — Env Variable Harvesting
+  date: 2026-12-13
+deps:
+  applies: 예
+  tool: OSV-Scanner
+  lockfiles: 1
+  vulns: 49
+  high: 6
+  critical: 0
+  runtime_critical: 0
+  unscored: 3
+  top:
+  - dulwich@1.2.6 (8.8)
+  - semver@3.1.1 (8.7)
+  - filelock@3.29.4 (7.1)
+  - setuptools@82.0.1 (6.1)
+  - opentelemetry-api@1.43.0 (5.3)
+net:
+  checked: 예
+  files: 262
+  telemetry:
+  - telemetry
+  model_hosts:
+  - aiplatform.googleapis.com
+  - api.anthropic.com
+  - api.deepseek.com
+  - api.groq.com
+  - api.openai.com
+  model_sdks:
+  - anthropic
+  - azure-openai
+  - bedrock
+  - openai
+  hosts:
+  - aiplatform.eu.rep.googleapis.com
+  - aiplatform.us.rep.googleapis.com
+  - api.minimax.io
+  - api.minimaxi.com
+  - api.osv.dev
+  - build.nvidia.com
+  - developers.openai.com
+  - google.github.io
+  - in-toto.io
+  - index.crates.io
+  - integrate.api.nvidia.com
+  - localhost.evil.com
+  - maas-token-api.cn-huabei-1.xf-yun.com
+  - opencode.ai
+  - purl.oclc.org
+  - registry.modelcontextprotocol.io
+  - repo.maven.apache.org
+  - repo1.maven.org
+  - schemas.openxmlformats.org
+  - schemastore.azurewebsites.net
+  opt_out: []
+  doc_mentions:
+  - example.openai.azure.com
+  - generativelanguage.googleapis.com
+  signals: 30
+  truncated: 아니오
+  tags:
+  - AI.Library.DeepLearning
+  - AI.Library.GenerativeAI
+  - AI.Library.MCP
+  - CloudServices.Code.CI.Microsoft.Azure
+  - CloudServices.Code.CI.TravisCI
+  - CloudServices.Code.Repo.BitBucket
+  - CloudServices.Code.Repo.GitHub
+  - CloudServices.Code.Repo.GitLab
+  - CloudServices.Code.Repo.NPM
+  - CloudServices.Code.Repo.PyPI
+  - CloudServices.DataStorage.Amazon.S3
+  - CloudServices.Finance.eCommerce
+  - CloudServices.Hosting.Microsoft.Azure
+  - CloudServices.SocialMedia.Misc
+  - OS.Network.Connection.General
+  - OS.Network.Connection.Http
+  - OS.Network.Connection.Inbound.Http
+  - OS.Network.Connection.Inbound.Socket
+  - OS.Network.Connection.Miscellaneous
+  - OS.Network.Connection.Socket

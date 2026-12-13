@@ -1,0 +1,59 @@
+repo:
+  collected: 2026-12-13
+  license: MIT
+  last_commit: 2026-12-02
+  kind: none
+  skills: 0
+scan:
+  applies: 예
+deps:
+  applies: 아니오
+  tool: OSV-Scanner
+  lockfiles: 0
+  vulns: 0
+  high: 0
+  critical: 0
+  runtime_critical: 0
+  unscored: 0
+  top: []
+net:
+  checked: 예
+  files: 81
+  telemetry: []
+  model_hosts: []
+  model_sdks:
+  - openai
+  hosts:
+  - aka.ms
+  - containers.dev
+  - schemas.openxmlformats.org
+  opt_out: []
+  doc_mentions:
+  - azure-openai
+  - your-resource.openai.azure.com
+  signals: 4
+  truncated: 아니오
+  tags:
+  - AI.Library.GenerativeAI
+  - AI.Library.MCP
+  - CloudServices.Application.Microsoft.O365
+  - CloudServices.Code.CI.Microsoft.Azure
+  - CloudServices.Code.CI.TravisCI
+  - CloudServices.Code.Repo.GitHub
+  - CloudServices.Code.Repo.NPM
+  - CloudServices.Code.Repo.PyPI
+  - CloudServices.DataStorage.Microsoft.OneDrive
+  - CloudServices.Finance.eCommerce
+  - CloudServices.Hosting.Apple.iCloud
+  - CloudServices.Hosting.Microsoft.Azure
+  - CloudServices.SocialMedia.Facebook
+  - CloudServices.SocialMedia.Instagram
+  - CloudServices.SocialMedia.Misc
+  - CloudServices.SocialMedia.Twitter
+  - CloudServices.SocialMedia.YouTube
+  - OS.Network.Connection.General
+  - OS.Network.Connection.Http
+  - OS.Network.Connection.Http.Ajax
+  - OS.Network.Connection.Miscellaneous
+  - OS.Network.Connection.RPC
+  - OS.Network.Connection.Socket

@@ -14,7 +14,7 @@ criteria:
   proof: 모름
 reason: NVIDIA가 Apache-2.0으로 공개했고 정적 분석만 돌리면 검사 대상이 내 PC를 벗어나지 않는다. 의존성 이름은 OSV.dev에 조회한다.
 scan: 미검사
-checked: 2026-12-12
+checked: 2026-12-13
 trial:
   needs: [Python 3.12 또는 3.13, 가상환경(venv)]
   setup:
@@ -45,11 +45,12 @@ NVIDIA가 공개한 스킬과 MCP 서버 보안 스캐너다. 프롬프트 주�
 - 업무에 쓸 곳이 있는가: 예. 외부 스킬을 들이기 전 검사에 댈 수 있다(CONTEXT.md의 개발 도구 관심사). https://github.com/NVIDIA/SkillSpector
 - 사내 자료를 밖으로 보내지 않고 쓸 수 있는가: 예. `--no-llm`은 내 PC에서 정적 분석만 한다. 다만 의존성 이름은 OSV.dev에 조회한다. https://github.com/NVIDIA/SkillSpector#readme
 - 출처와 이용 조건이 확인되는가: 예. NVIDIA 저장소이고 LICENSE가 Apache-2.0이다. https://github.com/NVIDIA/SkillSpector/blob/main/LICENSE
-- 알려진 결격 사유가 없는가: 예. 2026-12-11까지 갱신되고 보관 처리되지 않았으며 공개된 보안 권고가 없다. 도구 자체의 검사는 하지 않았다. https://github.com/NVIDIA/SkillSpector/security
+- 알려진 결격 사유가 없는가: 예. 2026-12-11까지 갱신되고 보관 처리되지 않았으며 공개된 보안 권고가 없다. 이 도구 자체를 SkillSpector 2.13.8로 돌린 결과는 DO_NOT_INSTALL(100점)이고 치명 2건, 높음 12건이다(검사 범위 완료 아님). 발견은 chef-assistant, reаd_data, deploy-helper, underdeclared-agent 같은 저장소 안 시험용 예제 스킬에서 나온 것이라 사람이 읽고 가려야 하고, 자동 결격은 적용하지 않는다. 의존성 조회(OSV)는 잠금 파일 1개에서 취약점 49건(높음 6건, 치명 0건)이다. https://github.com/NVIDIA/SkillSpector/security
 - 사내에서 써 보고 효과를 확인했는가: 모름. 아직 써 보지 않았다.
 
 ## 주의
 
+- 저장소 자체가 여러 모델 SDK와 호스트(OpenAI, Anthropic 등)를 코드에 갖고 있다. `--no-llm`이 아닌 의미 분석은 모델로 내용을 보내므로 쓰지 않는다. 사용 통계 관련 문구도 코드에 있어 끄는 방법은 확인 필요.
 - 의존성 취약점 조회가 OSV.dev로 나가므로 외부 접속이 막힌 곳에서는 오프라인 DB 설정이 필요하다.
 - 큰 저장소를 검사하면 오래 걸린다. 이 조사에서 저장소 하나는 11분이 넘어도 끝나지 않았다.
 - 점수는 정적 규칙의 결과라서 설명 문서의 문구도 위험으로 잡는다. 사람이 발견을 읽고 가려야 한다.

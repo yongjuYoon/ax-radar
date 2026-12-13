@@ -12,9 +12,9 @@ criteria:
   source: 예
   clean: 모름
   proof: 모름
-reason: 스킬만 쓰면 내용이 밖으로 나가지 않는다. 전체 설치(CLI)는 사용 통계가 기본으로 켜져 있어 꺼야 한다. 절감 수치는 만든 쪽의 보고이고 보안 검사는 아직 하지 않았다.
-scan: 미검사
-checked: 2026-12-12
+reason: 스킬만 쓰면 내용이 밖으로 나가지 않는다. 전체 설치(CLI)는 사용 통계가 기본으로 켜져 있어 꺼야 한다. 절감 수치는 만든 쪽의 보고이고, 보안 검사는 DO_NOT_INSTALL(100점)이 나와 사람이 발견을 읽어야 한다.
+scan: DO_NOT_INSTALL (100점)
+checked: 2026-12-13
 trial:
   needs: [git]
   setup:
@@ -37,7 +37,7 @@ SW 직군이 긴 로그와 테스트 출력을 다루는 에이전트 세션의 
 
 ## 써 보려면
 
-설치 없이는 쓸 수 없다. 스킬만 받으려면 저장소를 받아 skills/caveman 폴더를 에이전트의 스킬 위치에 등록하거나, 공식 명령 `npx skills add JuliusBrussee/caveman -g`를 쓴다. 전체 설치(`npx @caveman-ai/cli@latest`)는 Node.js 22.13 이상이 필요하고 프록시까지 들이므로, 처음에는 스킬만 쓴다.
+설치 없이는 쓸 수 없다. 스킬만 받으려면 저장소를 받아 skills/caveman 폴더를 에이전트의 스킬 위치에 등록하거나, 공식 명령 `npx skills add JuliusBrussee/caveman -g`를 쓴다. 이 저장소는 마켓플레이스라 Claude Code 플러그인으로도 바로 쓸 수 있다(`claude plugin marketplace add JuliusBrussee/caveman`, 이어서 `claude plugin install caveman@caveman`). 전체 설치(`npx @caveman-ai/cli@latest`)는 Node.js 22.13 이상이 필요하고 프록시까지 들이므로, 처음에는 스킬만 쓴다.
 
 ## 판정과 근거
 
@@ -45,13 +45,14 @@ SW 직군이 긴 로그와 테스트 출력을 다루는 에이전트 세션의 
 - 업무에 쓸 곳이 있는가: 예. SW 직군의 로그와 테스트 출력 요약, 공통의 답변 줄이기에 댈 수 있다. (CONTEXT.md)
 - 사내 자료를 밖으로 보내지 않고 쓸 수 있는가: 예. 스킬과 기본 출력 훅은 Caveman 서비스를 부르지 않는다고 적는다. 전체 설치의 CLI는 명령 사용, 토큰 수, 설치 ID, OS, IP를 기본으로 보내므로 끈다. Auto는 로그인한 뒤에만 최근 요청을 보낸다. https://github.com/JuliusBrussee/caveman/blob/main/SECURITY.md
 - 출처와 이용 조건이 확인되는가: 예. 3.0.0 이후 저장소 전체가 Apache-2.0이다. 호스팅 서비스 Caveman Cloud는 별도 상용이다. https://github.com/JuliusBrussee/caveman/blob/main/LICENSING.md
-- 알려진 결격 사유가 없는가: 모름. 최근 갱신되고 보안 권고는 0건이다. 그러나 스킬인데 보안 검사를 아직 하지 않았다.
+- 알려진 결격 사유가 없는가: 모름. 최근 갱신(마지막 커밋 2026-12-08)되고 보안 권고는 0건이다. 스킬 보안 검사(SkillSpector 2.13.8, 정적)는 DO_NOT_INSTALL(100점)이고 치명 1건, 높음 6건이다. 치명 1건은 caveman-compress 스크립트가 환경 변수의 값을 읽어 네트워크로 보내는 흐름이고, 높음은 자격 증명 접근과 환경 변수 수집 계열이다. 발견은 사람이 읽고 가려야 하며 자동 결격은 적용하지 않는다. 그래서 검사 결과를 읽고 판단하기 전까지 모름으로 둔다. 의존성 조회(OSV)는 잠금 파일 4개에서 취약점 81건(치명 2건, 그중 실행 시 쓰이는 것 1건)을 찾았다.
 - 사내에서 써 보고 효과를 확인했는가: 모름. 아직 써 보지 않았다.
 
 ## 주의
 
 - 통계는 `caveman telemetry off` 또는 `DO_NOT_TRACK=1`로 끈다. 사내 구역에서는 스킬만 쓴다.
 - "42.9% 저렴", "397에서 76 토큰" 같은 수치는 만든 쪽이 자기 과제 32건과 한 건의 예로 잰 것이고 재지 않았다. `/caveman`은 "간결하게 답해"라고 시키는 것보다 중앙값으로 3%만 더 줄인다고 같은 README가 적는다(3.1.0 규칙 기준, 다시 재지 않았다고 한다).
+- 코드에 anthropic, openai 등 모델 SDK와 api.anthropic.com 호출이 있고, README도 `/caveman-compress`는 압축할 파일을 쓰는 모델 제공자에게 보낸다고 적는다. 사내 자료에는 쓰지 않는다. 자동 점검은 파일이 많아 일부만 보았다.
 - 프록시는 요청 내용을 줄여 보내므로 모델이 읽는 내용이 달라질 수 있다. 원본은 로컬에 저장된다고 한다.
 - 새로 낸 Caveman Code 앱과 Caveman Cloud는 이 카드의 대상이 아니다.
 

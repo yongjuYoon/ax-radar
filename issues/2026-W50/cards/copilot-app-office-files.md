@@ -13,7 +13,7 @@ criteria:
   proof: 모름
 reason: "파일을 OneDrive와 Microsoft 365 Copilot으로 보내야 쓸 수 있다. 공개 프리뷰이고 Microsoft 365 Copilot 라이선스가 필요하다."
 scan: 미검사
-checked: 2026-12-11
+checked: 2026-12-13
 ---
 
 ## 무엇인가

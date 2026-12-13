@@ -1,0 +1,63 @@
+repo:
+  collected: 2026-12-13
+  license: Apache-2.0
+  last_commit: 2026-12-06
+  kind: none
+  skills: 0
+scan:
+  applies: 예
+deps:
+  applies: 예
+  tool: OSV-Scanner
+  lockfiles: 3
+  vulns: 26
+  high: 1
+  critical: 0
+  runtime_critical: 0
+  unscored: 5
+  top:
+  - zod@4.4.3 (8.2)
+  - cookie@0.18.2 (6.5)
+  - fast-uri@3.1.7 (6.1)
+  - addressable@2.9.2 (5.9)
+  - chrono@0.4.45 (0)
+net:
+  checked: 예
+  files: 235
+  telemetry:
+  - PostHog
+  - telemetry
+  model_hosts: []
+  model_sdks:
+  - anthropic
+  hosts:
+  - accounts.google.com
+  - app.sessionly.dev
+  - consoledonottrack.com
+  - cursor.com
+  - developers.openai.com
+  - eu.i.posthog.com
+  - nicklaunches.com
+  - oauth2.googleapis.com
+  - openapi.vercel.sh
+  - openidconnect.googleapis.com
+  - sessionly.dev
+  - vercel.com
+  opt_out:
+  - DO_NOT_TRACK
+  doc_mentions: []
+  signals: 15
+  truncated: 아니오
+  tags:
+  - CloudServices.Code.CI.Microsoft.Azure
+  - CloudServices.Code.CI.TravisCI
+  - CloudServices.Code.Repo.GitHub
+  - CloudServices.Code.Repo.GitLab
+  - CloudServices.Finance.eCommerce
+  - CloudServices.Hosting.Microsoft.Azure
+  - CloudServices.SocialMedia.Twitter
+  - OS.Network.Connection.General
+  - OS.Network.Connection.Http
+  - OS.Network.Connection.Inbound.Socket
+  - OS.Network.Connection.Miscellaneous
+  - OS.Network.Connection.Socket

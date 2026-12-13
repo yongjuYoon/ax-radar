@@ -1,0 +1,47 @@
+repo:
+  collected: 2026-12-13
+  license: MIT
+  last_commit: 2026-11-24
+  kind: marketplace
+  skills: 1
+scan:
+  applies: 예
+  tool: SkillSpector 2.13.8
+  recommendation: CAUTION
+  code_critical: 0
+  code_high: 0
+  dependency_critical: 0
+  docs_high: 0
+  score: 30
+  coverage: 97.8
+  complete: 예
+  files: 46
+  date: 2026-12-13
+deps:
+  applies: 아니오
+  tool: OSV-Scanner
+  lockfiles: 0
+  vulns: 0
+  high: 0
+  critical: 0
+  runtime_critical: 0
+  unscored: 0
+  top: []
+net:
+  checked: 예
+  files: 42
+  telemetry: []
+  model_hosts: []
+  model_sdks: []
+  hosts:
+  - json.schemastore.org
+  - news.ycombinator.com
+  - skills.sh
+  - trendshift.io
+  opt_out: []
+  doc_mentions: []
+  signals: 4
+  truncated: 아니오
+  tags:
+  - CloudServices.Code.CI.Microsoft.Azure
+  - OS.Network.Connection.Socket

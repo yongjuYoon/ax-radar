@@ -1,0 +1,48 @@
+repo:
+  collected: 2026-12-13
+  license: MIT
+  last_commit: 2026-09-19
+  kind: skills
+  skills: 1
+scan:
+  applies: 예
+  tool: SkillSpector 2.13.8
+  recommendation: SAFE
+  code_critical: 0
+  code_high: 0
+  dependency_critical: 0
+  docs_high: 0
+  score: 0
+  coverage: 100.0
+  complete: 예
+  files: 1
+  date: 2026-12-13
+deps:
+  applies: 아니오
+  tool: OSV-Scanner
+  lockfiles: 0
+  vulns: 0
+  high: 0
+  critical: 0
+  runtime_critical: 0
+  unscored: 0
+  top: []
+net:
+  checked: 예
+  files: 20
+  telemetry: []
+  model_hosts:
+  - api.anthropic.com
+  - api.openai.com
+  model_sdks: []
+  hosts:
+  - chatgpt.com
+  - code.claude.com
+  - developers.openai.com
+  opt_out: []
+  doc_mentions:
+  - anthropic
+  signals: 5
+  truncated: 아니오
+  tags:
+  - CloudServices.Code.CI.Microsoft.Azure

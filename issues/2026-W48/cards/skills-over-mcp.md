@@ -14,7 +14,7 @@ criteria:
   proof: 모름
 reason: MCP 서버를 쓰는 팀에 쓸모가 있으나 서버가 스킬을 언제든 바꿀 수 있어 서버별 확인이 남았다
 scan: 미검사
-checked: 2026-12-12
+checked: 2026-12-13
 ---
 
 ## 무엇인가
@@ -27,7 +27,7 @@ SW 직군이 사내 MCP 서버(설비 데이터 조회, 문서 검색)를 만들
 
 ## 써 보려면
 
-설치 없이 쓸 수 있는 쪽은 서버를 쓰는 사람이다. Claude Code v2.1.331 이상에서 Pro, Max, Ultra는 기본으로 켜져 있다. Team과 Enterprise는 소유자가 관리자 설정에서 두 스위치(Skills over MCP, 기존 Skills)를 켜야 한다. 서버를 만드는 방법은 Claude changelog와 MCP 문서를 확인한다. 이 조사에서는 서버 제작 문서를 열어 보지 않았다.
+설치 없이 쓸 수 있는 쪽은 서버를 쓰는 사람이다. Claude Code v2.1.331 이상에서 Pro, Max, Ultra는 기본으로 켜져 있다. Team과 Enterprise는 소유자가 관리자 설정에서 두 스위치(Skills over MCP, 기존 Skills)를 켜야 한다. changelog는 Desktop 앱의 커넥터 스킬 미지원과 Enterprise의 웹 미제공도 적는다. 서버를 만드는 방법은 Claude changelog와 MCP 문서를 확인한다. 이 조사에서는 서버 제작 문서를 열어 보지 않았다.
 
 ## 판정과 근거
 

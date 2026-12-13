@@ -1,0 +1,62 @@
+repo:
+  collected: 2026-12-13
+  license: Apache-2.0
+  last_commit: 2026-12-12
+  kind: skills
+  skills: 2
+scan:
+  applies: 예
+  tool: SkillSpector 2.13.8
+  recommendation: DO_NOT_INSTALL
+  code_critical: 0
+  code_high: 0
+  dependency_critical: 0
+  docs_high: 1
+  score: 74
+  coverage: 100.0
+  complete: 예
+  files: 2
+  date: 2026-12-13
+deps:
+  applies: 예
+  tool: OSV-Scanner
+  lockfiles: 4
+  vulns: 123
+  high: 64
+  critical: 11
+  runtime_critical: 11
+  unscored: 1
+  top:
+  - pillow@12.3.0 (9.8)
+  - next@16.3.5 (9.5)
+  - cross-spawn@7.0.6 (9.2)
+  - certifi@2026.7.22 (9.1)
+  - sharp@0.35.4 (8.9)
+net:
+  checked: 예
+  files: 322
+  telemetry: []
+  model_hosts: []
+  model_sdks:
+  - anthropic
+  hosts:
+  - cs.rochester.edu
+  - stanfordnlp.github.io
+  - storage.googleapis.com
+  - ui.shadcn.com
+  - zenodo.org
+  opt_out: []
+  doc_mentions: []
+  signals: 6
+  truncated: 예
+  tags:
+  - AI.Library.DeepLearning
+  - AI.Library.GenerativeAI
+  - AI.Library.MachineLearning
+  - AI.Library.Statistics
+  - CloudServices.Code.CI.Microsoft.Azure
+  - CloudServices.Code.Repo.GitHub
+  - CloudServices.Finance.eCommerce
+  - OS.Network.Connection.Http
+  - OS.Network.Connection.Inbound.Http
+  - OS.Network.Connection.Socket

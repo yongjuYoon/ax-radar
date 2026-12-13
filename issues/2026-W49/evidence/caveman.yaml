@@ -1,0 +1,104 @@
+repo:
+  collected: 2026-12-13
+  license: Apache-2.0
+  last_commit: 2026-12-08
+  kind: marketplace
+  skills: 28
+scan:
+  applies: 예
+  tool: SkillSpector 2.13.8
+  recommendation: DO_NOT_INSTALL
+  code_critical: 1
+  code_high: 6
+  dependency_critical: 0
+  docs_high: 3
+  score: 100
+  coverage: 89.28
+  complete: 예
+  files: 28
+  top:
+  - 'CRITICAL Data Flow caveman-compress/scripts/compress.py:817 — Tainted flow: ''request''
+    from os.environ.get (line 806, credential/environment) → urllib.request.urlopen
+    (network output)'
+  - HIGH Privilege Escalation caveman-compress/SKILL.md:13 — Credential Access
+  - HIGH Privilege Escalation caveman-compress/scripts/compress.py:75 — Credential
+    Access
+  - HIGH Memory Poisoning caveman-learn/SKILL.md:111 — Memory Manipulation
+  - HIGH Data Exfiltration caveman-compress/scripts/compress.py:596 — Env Variable
+    Harvesting
+  - HIGH Privilege Escalation caveman-compress/scripts/detect.py:18 — Credential Access
+  - HIGH Privilege Escalation caveman-compress/scripts/detect.py:46 — Credential Access
+  date: 2026-12-13
+deps:
+  applies: 예
+  tool: OSV-Scanner
+  lockfiles: 4
+  vulns: 81
+  high: 29
+  critical: 2
+  runtime_critical: 1
+  unscored: 2
+  top:
+  - cross-spawn@7.0.6 (9.2)
+  - minimatch@11.0.3 (8.7)
+  - zod@4.4.3 (8.2)
+  - httpcore2@2.9.1 (8.1)
+  - httpx2@2.9.1 (8.1)
+net:
+  checked: 예
+  files: 400
+  telemetry: []
+  model_hosts:
+  - api.anthropic.com
+  model_sdks:
+  - anthropic
+  - google-genai
+  - litellm
+  - openai
+  hosts:
+  - aider.chat
+  - bun.sh
+  - caveman.so
+  - chat.openai.com
+  - chatgpt.com
+  - chromewebstore.google.com
+  - code.claude.com
+  - cursor.com
+  - developers.openai.com
+  - gemini.google.com
+  - getcaveman.dev
+  - hermes-agent.nousresearch.com
+  - kilo.ai
+  - openclaw.ai
+  - opencode.ai
+  - pi.dev
+  - timestamp.digicert.com
+  - ziglang.org
+  opt_out:
+  - DO_NOT_TRACK
+  - telemetry off
+  doc_mentions:
+  - api.openai.com
+  - bedrock
+  - example-resource.openai.azure.com
+  signals: 23
+  truncated: 예
+  tags:
+  - AI.Library.GenerativeAI
+  - CloudServices.Code.CI.Microsoft.Azure
+  - CloudServices.Code.CI.TravisCI
+  - CloudServices.Code.Repo.GitHub
+  - CloudServices.Code.Repo.GitLab
+  - CloudServices.Code.Repo.NPM
+  - CloudServices.Code.Repo.PyPI
+  - CloudServices.DataStorage.Amazon.S3
+  - CloudServices.DataStorage.Microsoft.OneDrive
+  - CloudServices.Finance.eCommerce
+  - CloudServices.Hosting.Amazon.AWS
+  - CloudServices.Hosting.Microsoft.Azure
+  - OS.Network.Connection.General
+  - OS.Network.Connection.Http
+  - OS.Network.Connection.Inbound.Http
+  - OS.Network.Connection.Inbound.Socket
+  - OS.Network.Connection.Miscellaneous
+  - OS.Network.Connection.Socket

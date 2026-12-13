@@ -1,0 +1,63 @@
+repo:
+  collected: 2026-12-13
+  license: MIT
+  last_commit: 2026-12-11
+  kind: marketplace
+  skills: 1
+scan:
+  applies: 예
+  tool: SkillSpector 2.13.8
+  recommendation: DO_NOT_INSTALL
+  code_critical: 0
+  code_high: 11
+  dependency_critical: 0
+  docs_high: 4
+  score: 100
+  coverage: 97.3
+  complete: 예
+  files: 188
+  top:
+  - HIGH Tool Misuse hangeul-gosu/refs/examples/fit.py:32 — Tool Parameter Abuse
+  - HIGH Tool Misuse hangeul-gosu/refs/examples/fit2.py:17 — Tool Parameter Abuse
+  - HIGH Tool Misuse hangeul-gosu/refs/examples/tailfix.py:19 — Tool Parameter Abuse
+  - HIGH Tool Misuse hangeul-gosu/install.sh:19 — Chaining Abuse
+  - HIGH Data Exfiltration hangeul-gosu/tools/autofit.py:138 — Env Variable Harvesting
+  - HIGH Data Exfiltration hangeul-gosu/tools/flowfit.py:30 — Env Variable Harvesting
+  - HIGH Data Exfiltration hangeul-gosu/tools/mcp_server.py:60 — Env Variable Harvesting
+  - HIGH Data Exfiltration hangeul-gosu/tools/selftest.py:15 — Env Variable Harvesting
+  date: 2026-12-13
+deps:
+  applies: 아니오
+  tool: OSV-Scanner
+  lockfiles: 0
+  vulns: 0
+  high: 0
+  critical: 0
+  runtime_critical: 0
+  unscored: 0
+  top: []
+net:
+  checked: 예
+  files: 180
+  telemetry: []
+  model_hosts: []
+  model_sdks: []
+  hosts:
+  - ns.adobe.com
+  - schemas.openxmlformats.org
+  opt_out: []
+  doc_mentions: []
+  signals: 2
+  truncated: 아니오
+  tags:
+  - AI.Library.Statistics
+  - CloudServices.Code.CI.Microsoft.Azure
+  - CloudServices.Code.CI.TravisCI
+  - CloudServices.Code.Repo.GitHub
+  - CloudServices.Code.Repo.NPM
+  - CloudServices.Code.Repo.PyPI
+  - CloudServices.SocialMedia.Instagram
+  - OS.Network.Connection.Http
+  - OS.Network.Connection.Inbound.Http
+  - OS.Network.Connection.RPC
+  - OS.Network.Connection.Socket

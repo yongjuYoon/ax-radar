@@ -1,0 +1,97 @@
+repo:
+  collected: 2026-12-13
+  license: MIT
+  last_commit: 2026-12-12
+  kind: none
+  skills: 0
+scan:
+  applies: 예
+deps:
+  applies: 예
+  tool: OSV-Scanner
+  lockfiles: 5
+  vulns: 83
+  high: 46
+  critical: 9
+  runtime_critical: 9
+  unscored: 14
+  top:
+  - pillow@12.3.0 (9.8)
+  - transformers@4.57.6 (9.6)
+  - zip@4.6.1 (9.4)
+  - torch@2.9.1 (8.8)
+  - requests@2.9.2 (7.5)
+net:
+  checked: 예
+  files: 363
+  telemetry:
+  - Rollbar
+  - telemetry
+  model_hosts:
+  - api.anthropic.com
+  - api.deepseek.com
+  - api.fireworks.ai
+  - api.groq.com
+  - api.mistral.ai
+  - api.openai.com
+  - api.perplexity.ai
+  - api.x.ai
+  - generativelanguage.googleapis.com
+  - openrouter.ai
+  model_sdks:
+  - anthropic
+  - groq
+  - openai
+  hosts:
+  - 100.76.61.73
+  - ai-gateway.vercel.sh
+  - api.cerebras.ai
+  - api.exa.ai
+  - api.minimax.io
+  - api.moonshot.ai
+  - api.together.ai
+  - api.z.ai
+  - apt.repos.intel.com
+  - dashscope-us.aliyuncs.com
+  - developer.apple.com
+  - duckduckgo.com
+  - go.microsoft.com
+  - html.duckduckgo.com
+  - inference.baseten.co
+  - integrate.api.nvidia.com
+  - lite.duckduckgo.com
+  - mydomain.dev
+  - router.huggingface.co
+  - urlpattern.spec.whatwg.org
+  opt_out:
+  - TELEMETRY_DISABLED
+  doc_mentions: []
+  signals: 35
+  truncated: 예
+  tags:
+  - AI.Library.DeepLearning
+  - AI.Library.GenerativeAI
+  - AI.Library.Statistics
+  - CloudServices.Code.CI.Microsoft.Azure
+  - CloudServices.Code.CI.TravisCI
+  - CloudServices.Code.Repo.GitHub
+  - CloudServices.Code.Repo.GitLab
+  - CloudServices.Code.Repo.NPM
+  - CloudServices.Code.Repo.PyPI
+  - CloudServices.Code.Repo.SourceForge
+  - CloudServices.DataStorage.Microsoft.OneDrive
+  - CloudServices.DataStorage.PasteBin
+  - CloudServices.Finance.eCommerce
+  - CloudServices.Hosting.Amazon.AWS
+  - CloudServices.Hosting.Microsoft.Azure
+  - CloudServices.SocialMedia.Facebook
+  - CloudServices.SocialMedia.Misc
+  - CloudServices.SocialMedia.YouTube
+  - OS.Network.Connection.General
+  - OS.Network.Connection.Http
+  - OS.Network.Connection.Http.Ajax
+  - OS.Network.Connection.Inbound.Http
+  - OS.Network.Connection.Inbound.Socket
+  - OS.Network.Connection.Miscellaneous
+  - OS.Network.Connection.RPC
+  - OS.Network.Connection.Socket

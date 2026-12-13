@@ -1,0 +1,42 @@
+repo:
+  collected: 2026-12-13
+  license: Apache-2.0
+  last_commit: 2026-12-13
+  kind: none
+  skills: 0
+scan:
+  applies: 예
+deps:
+  applies: 아니오
+  tool: OSV-Scanner
+  lockfiles: 0
+  vulns: 0
+  high: 0
+  critical: 0
+  runtime_critical: 0
+  unscored: 0
+  top: []
+net:
+  checked: 예
+  files: 76
+  telemetry: []
+  model_hosts: []
+  model_sdks: []
+  hosts:
+  - glama.ai
+  opt_out: []
+  doc_mentions: []
+  signals: 1
+  truncated: 아니오
+  tags:
+  - AI.Library.MCP
+  - CloudServices.Code.CI.Microsoft.Azure
+  - CloudServices.Code.CI.TravisCI
+  - CloudServices.Code.Repo.GitHub
+  - CloudServices.Finance.eCommerce
+  - OS.Network.Connection.General
+  - OS.Network.Connection.Http
+  - OS.Network.Connection.Inbound.Http
+  - OS.Network.Connection.Inbound.Socket
+  - OS.Network.Connection.RPC
+  - OS.Network.Connection.Socket

@@ -13,8 +13,8 @@ criteria:
   clean: 모름
   proof: 모름
 reason: MIT로 공개된 개발 스킬 모음이다. 자료가 어디로 가는지는 쓰는 에이전트에 달렸다. 보안 검사에서 높은 점수의 발견이 나왔고 사람이 가려 읽어야 한다.
-scan: DO_NOT_INSTALL (100점)
-checked: 2026-12-12
+scan: DO_NOT_INSTALL (62점)
+checked: 2026-12-13
 trial:
   needs: [git]
   setup:
@@ -41,11 +41,11 @@ SW 직군이 코딩 에이전트와 일할 때 요구를 정리하고 테스트�
 
 ## 판정과 근거
 
-- 지금 쓸 수 있는 물건인가: 예. 저장소와 플러그인으로 지금 설치한다. 마지막 릴리스는 v1.3.2(2026-10-29)이고 main에는 2026-12-11까지 커밋이 이어진다. https://github.com/mattpocock/skills/releases/tag/v1.3.2
+- 지금 쓸 수 있는 물건인가: 예. 저장소와 플러그인으로 지금 설치한다. 마지막 릴리스는 v1.3.2(2026-10-29)이고 main에는 2026-12-12까지 커밋이 이어진다. https://github.com/mattpocock/skills/releases/tag/v1.3.2
 - 업무에 쓸 곳이 있는가: 예. SW 직군의 요구 정리, 테스트 우선 개발, 버그 진단에 댈 수 있다. https://github.com/mattpocock/skills#readme
 - 사내 자료를 밖으로 보내지 않고 쓸 수 있는가: 모름. 스킬은 글 파일이고 자료가 어디로 가는지는 이를 돌리는 에이전트와 모델에 달렸다. 일부 스킬이 GitHub 이슈를 만드는 등 외부 서비스를 부른다. 확인 필요.
 - 출처와 이용 조건이 확인되는가: 예. 만든 이가 분명하고 GitHub가 MIT로 표시한다. https://github.com/mattpocock/skills
-- 알려진 결격 사유가 없는가: 모름. 갱신 중이고 보관 처리되지 않았으며 공개된 보안 권고는 없다. 그러나 SkillSpector v2.13.8의 정적 검사(`--no-llm`)가 DO_NOT_INSTALL, 100점, 발견 49건을 냈다. CRITICAL 1건은 저장소 개발용 `package-lock.json`의 cross-spawn 취약 버전이고, HIGH의 대부분은 문서 속 문구(`~/.claude/settings.json` 언급, "always answer" 등)에 걸린 것으로 읽힌다. 스킬 자체의 악성 동작은 찾지 못했으나 사람이 판단한 결과가 아니므로 모름으로 둔다.
+- 알려진 결격 사유가 없는가: 모름. 갱신 중이고 보관 처리되지 않았으며 공개된 보안 권고는 없다. 그러나 SkillSpector 2.13.8의 정적 검사(`--no-llm`)가 DO_NOT_INSTALL, 62점을 냈다(스킬 40건 전부 검사, 코드 HIGH 6, 문서 HIGH 3). 상위 발견은 git-guardrails-claude-code의 에이전트 설정 폴더 접근과 훅 스크립트, to-tickets의 연쇄 호출, to-questionnaire의 "Anti-Refusal" 문구다. 의존성 조회(OSV)에서는 저장소 개발용 `package-lock.json`의 cross-spawn 치명 1건 등 취약점 10건이 나왔고 실행 시 치명은 0건이다. 발견은 사람이 읽어야 하며 자동으로 결격 처리하지 않는다. 스킬 자체의 악성 동작은 찾지 못했으나 사람이 판단한 결과가 아니므로 모름으로 둔다.
 - 사내에서 써 보고 효과를 확인했는가: 모름. 아직 써 보지 않았다.
 
 ## 주의

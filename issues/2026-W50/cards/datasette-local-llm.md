@@ -13,7 +13,7 @@ criteria:
   proof: 모름
 reason: "모델을 받은 뒤에는 인터넷 없이 내 PC에서 돈다. Windows는 지원하지 않는다. 함께 쓰는 Agent와 모델의 라이선스, 플러그인의 보안 검사는 확인하지 못했다."
 scan: 미검사
-checked: 2026-12-12
+checked: 2026-12-13
 trial:
   needs: [macOS 또는 Linux, Python 3와 pip, llama-server(macOS는 datasette-llama-server-mac, 그 밖에는 llama.cpp)]
   setup:

@@ -1,0 +1,49 @@
+repo:
+  collected: 2026-12-13
+  license: Apache-2.0
+  last_commit: 2026-12-11
+  kind: none
+  skills: 0
+scan:
+  applies: 예
+deps:
+  applies: 아니오
+  tool: OSV-Scanner
+  lockfiles: 0
+  vulns: 0
+  high: 0
+  critical: 0
+  runtime_critical: 0
+  unscored: 0
+  top: []
+net:
+  checked: 예
+  files: 244
+  telemetry: []
+  model_hosts: []
+  model_sdks: []
+  hosts:
+  - developercertificate.org
+  - git-scm.com
+  - registry.modelcontextprotocol.io
+  - static.modelcontextprotocol.io
+  - unpkg.com
+  opt_out: []
+  doc_mentions:
+  - anthropic
+  signals: 5
+  truncated: 아니오
+  tags:
+  - CloudServices.Code.CI.Microsoft.Azure
+  - CloudServices.Code.CI.TravisCI
+  - CloudServices.Code.Repo.GitHub
+  - CloudServices.Code.Repo.NPM
+  - CloudServices.Code.Repo.PyPI
+  - CloudServices.Finance.eCommerce
+  - OS.Network.Connection.General
+  - OS.Network.Connection.Http
+  - OS.Network.Connection.Inbound.Http
+  - OS.Network.Connection.Inbound.Socket
+  - OS.Network.Connection.Miscellaneous
+  - OS.Network.Connection.RPC
+  - OS.Network.Connection.Socket

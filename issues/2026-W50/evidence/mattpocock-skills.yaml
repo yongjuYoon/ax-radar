@@ -1,0 +1,76 @@
+repo:
+  collected: 2026-12-13
+  license: MIT
+  last_commit: 2026-12-12
+  kind: marketplace
+  skills: 40
+scan:
+  applies: 예
+  tool: SkillSpector 2.13.8
+  recommendation: DO_NOT_INSTALL
+  code_critical: 0
+  code_high: 6
+  dependency_critical: 0
+  docs_high: 3
+  score: 62
+  coverage: 100.0
+  complete: 예
+  files: 40
+  top:
+  - HIGH Agent Snooping git-guardrails-claude-code/SKILL.md:24 — Agent Config Directory
+    Access
+  - HIGH Agent Snooping git-guardrails-claude-code/SKILL.md:61 — Agent Config Directory
+    Access
+  - HIGH Tool Misuse git-guardrails-claude-code/SKILL.md:13 — Tool Parameter Abuse
+  - HIGH Tool Misuse git-guardrails-claude-code/scripts/block-dangerous-git.sh:8 —
+    Tool Parameter Abuse
+  - HIGH Tool Misuse to-tickets/SKILL.md:40 — Chaining Abuse
+  - HIGH Anti-Refusal to-questionnaire/SKILL.md:9 — Anti-Refusal Statement
+  date: 2026-12-13
+deps:
+  applies: 예
+  tool: OSV-Scanner
+  lockfiles: 1
+  vulns: 10
+  high: 9
+  critical: 1
+  runtime_critical: 0
+  unscored: 0
+  top:
+  - cross-spawn@7.0.6 (9.2)
+  - js-yaml@3.14.2 (7.5)
+  - js-yaml@4.2.0 (7.5)
+net:
+  checked: 예
+  files: 225
+  telemetry: []
+  model_hosts: []
+  model_sdks: []
+  hosts:
+  - about.gitea.com
+  - about.gitlab.com
+  - airtable.com
+  - asana.com
+  - cdn.jsdelivr.net
+  - cdn.tailwindcss.com
+  - clickup.com
+  - code.claude.com
+  - code.storage
+  - cursor.com
+  - dashboard.stripe.com
+  - developer.atlassian.com
+  - developers.openai.com
+  - developers.plane.so
+  - e2b.dev
+  - forgejo.org
+  - gitlab.com
+  - martinfowler.com
+  - platform.claude.com
+  - support.atlassian.com
+  opt_out: []
+  doc_mentions: []
+  signals: 20
+  truncated: 아니오
+  tags:
+  - CloudServices.Code.CI.Microsoft.Azure
+  - CloudServices.Code.Repo.GitHub

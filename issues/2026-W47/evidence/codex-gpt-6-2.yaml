@@ -1,0 +1,90 @@
+repo:
+  collected: 2026-12-13
+  license: Apache-2.0
+  last_commit: 2026-12-13
+  kind: skills
+  skills: 7
+scan:
+  applies: 예
+  tool: SkillSpector 2.13.8
+  recommendation: DO_NOT_INSTALL
+  code_critical: 0
+  code_high: 1
+  dependency_critical: 0
+  docs_high: 2
+  score: 66
+  coverage: 85.71
+  complete: 예
+  files: 7
+  top:
+  - HIGH Rogue Agent skill-creator/scripts/init_skill.py:223 — Self-Modification
+  date: 2026-12-13
+deps:
+  applies: 예
+  tool: OSV-Scanner
+  lockfiles: 4
+  vulns: 184
+  high: 38
+  critical: 2
+  runtime_critical: 2
+  unscored: 79
+  top:
+  - cross-spawn@7.0.6 (9.2)
+  - proxy-addr@2.0.7 (9.1)
+  - black@26.3.1 (8.7)
+  - hickory-proto@0.25.2 (8.7)
+  - zod@3.25.76 (8.2)
+net:
+  checked: 예
+  files: 255
+  telemetry:
+  - Statsig
+  model_hosts:
+  - api.openai.com
+  model_sdks:
+  - openai
+  hosts:
+  - appstoreconnect.apple.com
+  - archive.ubuntu.com
+  - auth.api.openai.org
+  - auth.openai.com
+  - cdla.dev
+  - chatgpt-staging.com
+  - chatgpt.com
+  - chromium.googlesource.com
+  - cygwin.com
+  - deb.debian.org
+  - developer.arm.com
+  - embarkstudios.github.io
+  - github.blog
+  - gov.chatgpt.com
+  - mirrors.kernel.org
+  - oauth2.sigstore.dev
+  - releases.openai.com
+  - sekretz.com
+  - spdx.org
+  - us.chatgpt.com
+  opt_out: []
+  doc_mentions: []
+  signals: 23
+  truncated: 예
+  tags:
+  - AI.Library.GenerativeAI
+  - CloudServices.Code.CI.Microsoft.Azure
+  - CloudServices.Code.CI.TravisCI
+  - CloudServices.Code.Repo.GitHub
+  - CloudServices.Code.Repo.GitLab
+  - CloudServices.Code.Repo.NPM
+  - CloudServices.Code.Repo.PyPI
+  - CloudServices.Finance.eCommerce
+  - CloudServices.Hosting.Amazon.AWS
+  - CloudServices.Hosting.Microsoft.AppStore
+  - CloudServices.Hosting.Microsoft.Azure
+  - CloudServices.SocialMedia.Misc
+  - OS.Network.Connection.General
+  - OS.Network.Connection.Http
+  - OS.Network.Connection.Inbound.Http
+  - OS.Network.Connection.Inbound.Socket
+  - OS.Network.Connection.Miscellaneous
+  - OS.Network.Connection.RPC
+  - OS.Network.Connection.Socket
