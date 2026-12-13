@@ -45,5 +45,14 @@ def utc_stamp(now: datetime) -> str:
 
 
 def write_text(path: Path, text: str) -> None:
+    """Write through a temporary file and swap it in, so a reader never sees a half-written file."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8", newline="\n")
+    temp = path.with_name(f".{path.name}.tmp")
+    try:
+        temp.write_text(text, encoding="utf-8", newline="\n")
+        try:
+            temp.replace(path)
+        except PermissionError:  # Windows refuses the swap while another process has the file open
+            path.write_text(text, encoding="utf-8", newline="\n")
+    finally:
+        temp.unlink(missing_ok=True)

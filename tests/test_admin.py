@@ -2398,3 +2398,17 @@ def test_same_skill_under_two_parents_is_counted_once_across_parts(tmp_path):
     merged = admin.merge_skill_scans([admin.read_multi_scan(one), admin.read_multi_scan(two)])
     assert merged["code_high"] == 2 and "findings" not in merged
     assert len(merged["top"]) == 2
+
+
+def test_job_page_survives_an_unreadable_radar_file(repo, skill, tools, running):
+    tools()
+    app = running()
+    origin = {"Origin": f"http://127.0.0.1:{app.port}"}
+    form = {"k": KEY, "week": "2026-W50", "file": "skill.md", "mode": "rules"}
+    status, response, _ = app.request("POST", "/promote", form, origin)
+    assert status == 303
+    location = response.getheader("Location")
+    finish(app, location)
+    (repo / "radar.yaml").write_text("", encoding="utf-8")  # what a reader sees mid-write without atomic replace
+    status, _, body = app.request("GET", location)
+    assert status == 200 and "작업 끝" in body

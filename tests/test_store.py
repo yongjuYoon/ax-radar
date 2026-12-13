@@ -43,3 +43,12 @@ def test_read_jsonl_names_the_broken_line(tmp_path):
     path.write_text('{"id": "1"}\nnot json\n', encoding="utf-8")
     with pytest.raises(ValueError, match="x.jsonl:2"):
         read_jsonl(path)
+
+
+def test_write_text_replaces_whole_file_and_leaves_no_temp(tmp_path):
+    from ax_radar.store import write_text
+    target = tmp_path / "radar.yaml"
+    target.write_text("old\n", encoding="utf-8")
+    write_text(target, "new\n")
+    assert target.read_bytes() == b"new\n"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["radar.yaml"]

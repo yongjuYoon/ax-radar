@@ -2940,7 +2940,10 @@ def make_admin_server(root: Path, key: str, agent_argv: list[str], zone: str, no
                                              all_evidence(cards)), extra
             if path.startswith("/job/") and JOB_ID.fullmatch(path[5:]) and jobs.get(path[5:]):
                 job = jobs.get(path[5:])
-                entry = _entry(root, job["title"]) if (root / "radar.yaml").is_file() else None
+                try:
+                    entry = _entry(root, job["title"])
+                except (OSError, ValueError):  # radar.yaml is being rewritten or was hand-broken
+                    entry = None
                 still_open = entry is not None and entry["verdict"] == "연구" and entry["judged_by"] == "AI"
                 return 200, HTML, render_job(job, key, still_open), extra
             return 404, TEXT, "찾을 수 없음\n", ()
