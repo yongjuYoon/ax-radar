@@ -60,8 +60,17 @@ trial:
 설치가 필요하다(Python 3.12 또는 3.13, 가상환경). 약 10분. 필요한 승인은 확인되지 않았다.
 
 1. 가상환경(venv)을 만든다.
-2. `python -m pip install --upgrade skillspector`로 설치한다(`uv tool install --python 3.13 git+https://github.com/NVIDIA/skillspector.git`도 된다).
-3. `skillspector scan <경로> --no-llm --format json`을 실행한다.
+2. 도구를 설치한다(아래 명령 1). 다른 방법으로 설치해도 된다(아래 명령 2).
+3. 검사를 실행한다(아래 명령 3).
+
+```
+# 1. 설치
+python -m pip install --upgrade skillspector
+# 2. 다른 방법
+uv tool install --python 3.13 git+https://github.com/NVIDIA/skillspector.git
+# 3. 검사 실행
+skillspector scan <경로> --no-llm --format json
+```
 
 ## 자주 묻는 질문
 

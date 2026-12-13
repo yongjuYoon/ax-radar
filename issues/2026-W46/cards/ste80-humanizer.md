@@ -59,9 +59,20 @@ trial:
 
 설치가 필요하다. 약 10분 걸린다. 코딩은 필요 없지만 스크립트를 사람이 읽어 확인한 뒤 등록한다.
 
-1. Claude Code에서는 `/plugin marketplace add Dodaios/ste80-humanizer`와 `/plugin install ste80-humanizer@ste80-humanizer`로 설치한다(저장소가 마켓플레이스를 겸한다).
-2. 다른 방법으로 `npx skills add Dodaios/ste80-humanizer`나 `git clone https://github.com/Dodaios/ste80-humanizer.git` 뒤 에이전트에 등록하는 길이 있다. Claude.ai나 Claude Desktop에서는 저장소를 ZIP으로 받아 설정의 스킬에 올린다.
+1. Claude Code에서는 마켓플레이스를 더하고 플러그인을 설치한다(아래 명령 1, 2). 저장소가 마켓플레이스를 겸한다.
+2. 다른 방법으로 스킬 설치 명령(아래 명령 3)이나 저장소 받기(아래 명령 4) 뒤 에이전트에 등록하는 길이 있다. Claude.ai나 Claude Desktop에서는 저장소를 ZIP으로 받아 설정의 스킬에 올린다.
 3. 글을 붙여 넣고 고치게 한다.
+
+```
+# 1. 마켓플레이스 추가(Claude Code 안에서)
+/plugin marketplace add Dodaios/ste80-humanizer
+# 2. 플러그인 설치(Claude Code 안에서)
+/plugin install ste80-humanizer@ste80-humanizer
+# 3. 다른 방법: 스킬 설치
+npx skills add Dodaios/ste80-humanizer
+# 4. 다른 방법: 저장소 받기(받은 뒤 에이전트에 등록)
+git clone https://github.com/Dodaios/ste80-humanizer.git
+```
 
 ## 자주 묻는 질문
 

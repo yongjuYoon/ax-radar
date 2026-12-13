@@ -65,11 +65,22 @@ trial:
 
 설치가 필요하다. 약 20분. 사내 구역에서는 승인된 모델의 에이전트에서만 쓴다.
 
-1. 코딩 에이전트에 저장소 주소를 주고 "README대로 설치해 줘"라고 한다. Claude Code는 `/plugin marketplace add yoorrard/hangeul-gosu`로 마켓플레이스를 더한다.
-2. 이어서 `/plugin install hangeul-gosu@hangeul-gosu`를 입력한다. 다른 에이전트는 README의 `npx skills add yoorrard/hangeul-gosu` 같은 방법을 쓴다.
+1. 코딩 에이전트에 저장소 주소를 주고 "README대로 설치해 줘"라고 한다. Claude Code는 마켓플레이스를 더한다(아래 명령 1).
+2. 이어서 플러그인을 설치한다(아래 명령 2). 다른 에이전트는 README의 스킬 설치 명령(아래 명령 3) 같은 방법을 쓴다.
 3. 결과 파일을 한글 프로그램에서 열어 직접 확인한다.
 
-직접 받으려면 `git clone`으로 받고 `requirements.txt`의 파이썬 패키지(Pillow, lxml, python-hwpx 등)가 필요하다.
+직접 받으려면 저장소를 받고(아래 명령 4) `requirements.txt`의 파이썬 패키지(Pillow, lxml, python-hwpx 등)가 필요하다.
+
+```
+# 1. Claude Code: 마켓플레이스 추가(Claude Code 안에서)
+/plugin marketplace add yoorrard/hangeul-gosu
+# 2. Claude Code: 플러그인 설치(Claude Code 안에서)
+/plugin install hangeul-gosu@hangeul-gosu
+# 3. 다른 에이전트: 스킬 설치(README가 안내)
+npx skills add yoorrard/hangeul-gosu
+# 4. 직접 받기
+git clone https://github.com/yoorrard/hangeul-gosu.git
+```
 
 ## 자주 묻는 질문
 

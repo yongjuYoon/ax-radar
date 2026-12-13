@@ -64,11 +64,20 @@ trial:
 
 설치가 필요하다. 약 1시간 걸린다. Python 3.12 또는 3.13, uv, git이 필요하다. 첫 실행에서 모델을 내려받는다.
 
-1. `git clone https://github.com/jaredpalmer/kev`로 저장소를 받는다.
-2. `uv sync --directory kev --extra serve`로 설치한다.
-3. `uv run --directory kev --extra serve python -m kev.serve --run jaredpalmer/kev-4b --port 8009`로 서버를 띄운다. 첫 실행은 오래 걸린다.
+1. 저장소를 받는다(아래 명령 1).
+2. 설치한다(아래 명령 2).
+3. 서버를 띄운다(아래 명령 3). 첫 실행은 오래 걸린다.
 
 설치 없이는 Hugging Face의 데모 페이지가 있으나 입력이 외부로 가므로 가상의 글만 넣는다.
+
+```
+# 1. 저장소 받기
+git clone https://github.com/jaredpalmer/kev
+# 2. 설치
+uv sync --directory kev --extra serve
+# 3. 서버 띄우기
+uv run --directory kev --extra serve python -m kev.serve --run jaredpalmer/kev-4b --port 8009
+```
 
 ## 자주 묻는 질문
 

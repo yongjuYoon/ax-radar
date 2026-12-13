@@ -49,9 +49,16 @@ checked: 2026-12-13
 
 설치가 필요하다. 약 20분 걸리고 Rust와 C 컴파일러가 필요하다. 보안 검사가 아직 없으므로 승인 전에 보안 담당의 확인을 받는다.
 
-1. `cargo install firecrawl-local`을 실행한다(공식 README의 명령이며 이 조사에서 미리 설치해 보지는 않았다).
-2. 설정 파일을 먼저 백업한 뒤 `firecrawl-local init`을 실행하면 Claude Code, Codex, Cursor 등을 찾아 MCP 서버로 등록한다. MCP에는 Node.js 22 이상이 필요하다.
+1. 도구를 설치한다(아래 명령 1). 공식 README의 명령이며 이 조사에서 미리 설치해 보지는 않았다.
+2. 설정 파일을 먼저 백업한 뒤 초기화 명령을 실행하면(아래 명령 2) Claude Code, Codex, Cursor 등을 찾아 MCP 서버로 등록한다. MCP에는 Node.js 22 이상이 필요하다.
 3. 에이전트에 공개 웹페이지 주소를 주고 긁어 달라고 요청한다.
+
+```
+# 1. 설치
+cargo install firecrawl-local
+# 2. 에이전트에 MCP 서버로 등록
+firecrawl-local init
+```
 
 ## 자주 묻는 질문
 

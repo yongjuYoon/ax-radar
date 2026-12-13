@@ -60,8 +60,13 @@ trial:
 설치가 필요하다. 약 20분 걸린다. 위 보안 검사 결과를 사람이 읽고 승인한 뒤에만 설치한다.
 
 1. git, Node.js 22 이상, Python 3.9 이상, ffmpeg, 크롬(또는 Chromium)을 준비한다.
-2. 에이전트에 "이 저장소의 cinecode 스킬을 설치해 줘"라고 말한다(README가 권하는 방법). 직접 하려면 `git clone https://github.com/sarpstar/cinecode.git`으로 받아 에이전트의 스킬 폴더(예: `~/.claude/skills/cinecode`)에 둔다.
+2. 에이전트에 "이 저장소의 cinecode 스킬을 설치해 줘"라고 말한다(README가 권하는 방법). 직접 하려면 저장소를 받아(아래 명령 1) 에이전트의 스킬 폴더(예: `~/.claude/skills/cinecode`)에 둔다.
 3. 위 예시 요청을 붙여 넣어 처음 두 장면을 본다.
+
+```
+# 1. 저장소 받기(직접 설치할 때)
+git clone https://github.com/sarpstar/cinecode.git
+```
 
 ## 자주 묻는 질문
 

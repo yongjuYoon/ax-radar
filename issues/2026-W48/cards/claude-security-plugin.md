@@ -59,9 +59,18 @@ SW 직군 밖에서 쓸 곳은 없다.
 
 설치가 필요하다. 약 15분. 유료 요금제 또는 API가 있어야 하고 Python 3.9 이상과 git이 필요하다. 공식 문서는 플러그인 0.13.1 이상을 안내한다.
 
-1. 터미널에서 `claude plugin marketplace add anthropics/claude-plugins-official`과 `claude plugin install claude-security@claude-plugins-official`을 실행한다(Claude Code 안에서는 `/plugin install claude-security@claude-plugins-official`).
+1. 터미널에서 마켓플레이스를 더하고 플러그인을 설치한다(아래 명령 1, 2). Claude Code 안에서는 설치 명령을 바로 입력해도 된다(아래 명령 2-1).
 2. 점검할 저장소에서 `/claude-security`를 실행한다.
 3. 메뉴에서 스캔을 고른다. 처음에는 낮은 강도로 한 영역만 돌린다.
+
+```
+# 1. 마켓플레이스 추가(터미널)
+claude plugin marketplace add anthropics/claude-plugins-official
+# 2. 플러그인 설치(터미널)
+claude plugin install claude-security@claude-plugins-official
+# 2-1. 다른 방법(Claude Code 안에서)
+/plugin install claude-security@claude-plugins-official
+```
 
 ## 자주 묻는 질문
 

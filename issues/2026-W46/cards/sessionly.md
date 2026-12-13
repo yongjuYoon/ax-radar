@@ -55,9 +55,22 @@ trial:
 
 설치가 필요하다. 약 20분 걸리고 Rust 1.89 이상이 필요하다. 에이전트 설정을 바꾸므로 보안 담당의 확인을 받는다.
 
-1. `cargo install sessionly`를 실행한다(Linux와 macOS는 릴리스 바이너리도 있다).
-2. `sessionly status`로 설치를 확인한다.
-3. 훅을 더할 때만 `sessionly install`을 실행하고, `sessionly list`와 `sessionly summary`로 본다.
+1. 도구를 설치한다(아래 명령 1). Linux와 macOS는 릴리스 바이너리도 있다.
+2. 설치를 확인한다(아래 명령 2).
+3. 훅을 더할 때만 훅을 설치하고(아래 명령 3), 목록과 요약으로 본다(아래 명령 4, 5).
+
+```
+# 1. 설치
+cargo install sessionly
+# 2. 설치 확인
+sessionly status
+# 3. 훅 설치(훅을 더할 때만)
+sessionly install
+# 4. 목록 보기
+sessionly list
+# 5. 요약 보기
+sessionly summary
+```
 
 ## 자주 묻는 질문
 

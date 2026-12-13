@@ -60,9 +60,16 @@ trial:
 
 설치가 필요하다. 약 15분 걸린다. Python 3.11.5 이상 3.14 이하와 uv(파이썬 도구 설치기)가 필요하다. 필요한 승인은 따로 적혀 있지 않다.
 
-1. `uv tool install graphifyy`로 설치한다.
-2. `graphify install`로 Claude Code에 연결한다.
+1. 도구를 설치한다(아래 명령 1).
+2. Claude Code에 연결한다(아래 명령 2).
 3. 에이전트에서 `/graphify .`를 입력한다.
+
+```
+# 1. 설치
+uv tool install graphifyy
+# 2. Claude Code에 연결
+graphify install
+```
 
 ## 자주 묻는 질문
 

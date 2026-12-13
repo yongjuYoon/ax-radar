@@ -59,9 +59,16 @@ trial:
 
 설치가 필요하다. 걸리는 시간은 재지 않았다. 필요한 승인은 따로 적혀 있지 않다. macOS 또는 Linux가 필요하다.
 
-1. `pip install datasette`로 Datasette를 깐다.
-2. 같은 환경에서 `datasette install datasette-llama-server datasette-agent datasette-apps`를 돌린다.
+1. Datasette를 깐다(아래 명령 1).
+2. 같은 환경에서 플러그인을 설치한다(아래 명령 2).
 3. llama-server를 따로 설치한다. Apple Silicon Mac은 `datasette-llama-server-mac`, 그 밖에는 llama.cpp다. 그 뒤 모델을 받는다.
+
+```
+# 1. Datasette 설치
+pip install datasette
+# 2. 플러그인 설치(같은 환경에서)
+datasette install datasette-llama-server datasette-agent datasette-apps
+```
 
 ## 자주 묻는 질문
 

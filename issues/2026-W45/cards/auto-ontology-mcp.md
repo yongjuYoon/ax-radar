@@ -60,9 +60,14 @@ trial:
 
 설치가 필요하다. 약 15분 걸리고 별도 승인 절차는 없지만 `uv`와 Python 3.12 이상이 필요하다.
 
-1. `uv`가 있으면 `uvx --from git+https://github.com/gogoymh/auto-ontology-mcp auto-ontology-mcp demo`로 데모 자료를 만든다.
+1. `uv`가 있으면 데모 자료를 만든다(아래 명령 1).
 2. 에이전트(Claude Code, Codex, Cursor 등)에 MCP(에이전트에 기능을 붙이는 연결 방식)로 등록한다. 방법은 README의 안내를 따른다.
 3. 데모 문서를 읽고 표로 정리해 달라고 요청해 본다.
+
+```
+# 1. 데모 자료 만들기
+uvx --from git+https://github.com/gogoymh/auto-ontology-mcp auto-ontology-mcp demo
+```
 
 ## 자주 묻는 질문
 

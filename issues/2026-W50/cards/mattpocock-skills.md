@@ -58,9 +58,20 @@ trial:
 
 설치가 필요하다. 약 20분 걸린다. 필요한 승인은 따로 적혀 있지 않다.
 
-1. 에이전트별 명령으로 설치한다. Claude Code는 `claude plugin install mattpocock-skills@claude-plugins-official`이다. Codex는 `codex plugin marketplace add mattpocock/skills` 다음 `codex plugin add mattpocock-skills@mattpocock`이다. 그 밖의 에이전트는 `npx skills@latest add mattpocock/skills`다.
+1. 에이전트별 명령으로 설치한다. Claude Code는 아래 명령 1이다. Codex는 아래 명령 2 다음 명령 3이다. 그 밖의 에이전트는 아래 명령 4다.
 2. 설치 뒤 한 번 `/setup-matt-pocock-skills`를 돌려 이슈 트래커(할 일 관리 도구)와 문서 위치를 정한다.
 3. 스킬을 불러 쓴다.
+
+```
+# 1. Claude Code
+claude plugin install mattpocock-skills@claude-plugins-official
+# 2. Codex: 마켓플레이스 추가
+codex plugin marketplace add mattpocock/skills
+# 3. Codex: 플러그인 설치
+codex plugin add mattpocock-skills@mattpocock
+# 4. 그 밖의 에이전트
+npx skills@latest add mattpocock/skills
+```
 
 ## 자주 묻는 질문
 

@@ -49,9 +49,17 @@ checked: 2026-12-13
 
 설치와 코딩이 필요하다. 약 1시간 걸린다. 서버를 띄울 PC나 서버 권한이 필요하다.
 
-1. `git clone` 후 `docker compose up`으로 서버를 한 대에서 띄운다. Docker(프로그램 실행 상자)가 필요하다. 운영에는 Helm(쿠버네티스)을 권한다.
+1. 저장소를 받은 뒤 서버를 한 대에서 띄운다(아래 명령 1, 2). Docker(프로그램 실행 상자)가 필요하다. 운영에는 Helm(쿠버네티스)을 권한다.
 2. 앱에 SDK를 붙인다.
 3. 화면에서 호출 기록이 쌓이는지 본다.
+
+```
+# 1. 저장소 받기
+git clone https://github.com/langfuse/langfuse.git
+# 2. 받은 폴더에서 서버 띄우기
+cd langfuse
+docker compose up
+```
 
 ## 자주 묻는 질문
 

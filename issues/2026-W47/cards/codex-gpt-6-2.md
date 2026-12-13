@@ -48,9 +48,16 @@ checked: 2026-12-13
 
 설치가 필요하다. 약 20분 걸리고 ChatGPT 계정이나 API 키가 필요하다. 사내에서는 외부 전송 승인을 먼저 받는다.
 
-1. `npm install -g @openai/codex`를 실행한다(README는 Homebrew, 설치 스크립트, 바이너리 내려받기도 안내한다).
-2. `codex`를 실행한다.
+1. 도구를 설치한다(아래 명령 1). README는 Homebrew, 설치 스크립트, 바이너리 내려받기도 안내한다.
+2. 도구를 실행한다(아래 명령 2).
 3. ChatGPT 계정으로 로그인한다.
+
+```
+# 1. 설치
+npm install -g @openai/codex
+# 2. 실행
+codex
+```
 
 ## 자주 묻는 질문
 

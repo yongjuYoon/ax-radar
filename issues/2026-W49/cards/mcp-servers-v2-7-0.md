@@ -60,9 +60,18 @@ trial:
 
 설치가 필요하고 비개발자에게는 어렵다. 약 10분. 파이썬과 git이 있어야 하고 에이전트의 MCP 설정을 바꿀 수 있어야 한다.
 
-1. `pip install mcp-server-git`으로 설치한다(공식 문서는 `uvx mcp-server-git` 방식도 안내한다).
-2. 에이전트의 MCP 설정에 `mcp-server-git --repository <폴더>`를 실행 명령으로 등록한다. 폴더를 한정해 쓴다.
+1. 도구를 설치한다(아래 명령 1). 공식 문서는 다른 방식(아래 명령 2)도 안내한다.
+2. 에이전트의 MCP 설정에 실행 명령(아래 명령 3)을 등록한다. 폴더를 한정해 쓴다.
 3. 승인 설정으로 커밋과 리셋 같은 쓰기 도구를 막는다.
+
+```
+# 1. 설치
+pip install mcp-server-git
+# 2. 다른 방법(공식 문서가 안내)
+uvx mcp-server-git
+# 3. MCP 설정에 등록할 실행 명령
+mcp-server-git --repository <폴더>
+```
 
 ## 자주 묻는 질문
 

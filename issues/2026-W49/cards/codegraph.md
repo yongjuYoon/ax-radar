@@ -62,11 +62,24 @@ trial:
 
 설치가 필요하다(Node.js와 npm). 약 15분. 별도 계정이나 승인은 확인되지 않았고, 사내 구역에서는 통계를 끈 뒤에 쓴다.
 
-1. `npm i -g @colbymchenry/codegraph`로 설치한다.
-2. 새 터미널에서 `codegraph install`로 쓰는 에이전트에 연결한다.
-3. 각 저장소에서 `codegraph init`을 하고 `codegraph telemetry off`로 통계를 끈다.
+1. 도구를 설치한다(아래 명령 1).
+2. 새 터미널에서 쓰는 에이전트에 연결한다(아래 명령 2).
+3. 각 저장소에서 초기화를 하고(아래 명령 3) 통계를 끈다(아래 명령 4).
 
-제거는 `codegraph uninstall`이다.
+제거는 아래 명령 5로 한다.
+
+```
+# 1. 설치
+npm i -g @colbymchenry/codegraph
+# 2. 쓰는 에이전트에 연결
+codegraph install
+# 3. 저장소 초기화(저장소마다)
+codegraph init
+# 4. 통계 끄기
+codegraph telemetry off
+# 5. 제거
+codegraph uninstall
+```
 
 ## 자주 묻는 질문
 

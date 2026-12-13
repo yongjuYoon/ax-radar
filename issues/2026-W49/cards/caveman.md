@@ -63,11 +63,24 @@ trial:
 
 설치가 필요하다. 약 10분. 별도 계정은 필요 없고, 사내에서는 보안 검사 발견을 읽고 판단한 뒤에 쓴다.
 
-1. `git clone https://github.com/JuliusBrussee/caveman`으로 받는다.
-2. `skills/caveman` 폴더를 에이전트의 스킬 위치에 등록한다. 공식 명령은 `npx skills add JuliusBrussee/caveman -g`이고, Claude Code라면 `claude plugin marketplace add JuliusBrussee/caveman` 뒤에 `claude plugin install caveman@caveman`도 된다.
+1. 저장소를 받는다(아래 명령 1).
+2. `skills/caveman` 폴더를 에이전트의 스킬 위치에 등록한다. 공식 명령은 아래 명령 2이고, Claude Code라면 마켓플레이스를 더한 뒤 플러그인을 설치해도 된다(아래 명령 3, 4).
 3. 에이전트에서 `/caveman`을 입력해 켠다.
 
-전체 설치(`npx @caveman-ai/cli@latest`)는 Node.js 22.13 이상이 필요하고 프록시까지 들이므로, 처음에는 스킬만 쓴다.
+전체 설치(아래 명령 5)는 Node.js 22.13 이상이 필요하고 프록시까지 들이므로, 처음에는 스킬만 쓴다.
+
+```
+# 1. 저장소 받기
+git clone https://github.com/JuliusBrussee/caveman
+# 2. 스킬 설치(공식 명령)
+npx skills add JuliusBrussee/caveman -g
+# 3. Claude Code: 마켓플레이스 추가
+claude plugin marketplace add JuliusBrussee/caveman
+# 4. Claude Code: 플러그인 설치
+claude plugin install caveman@caveman
+# 5. 전체 설치(처음에는 쓰지 않는다)
+npx @caveman-ai/cli@latest
+```
 
 ## 자주 묻는 질문
 

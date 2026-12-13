@@ -50,9 +50,18 @@ checked: 2026-12-13
 
 설치가 필요하다. 약 10분 걸린다. TypeSafe에서 API 키를 받아야 한다. 키 발급이 필요한 외부 계정이라 미리 해 보지 않았다.
 
-1. `npm install -g jev-router`로 설치한다.
+1. 도구를 설치한다(아래 명령 1).
 2. 받은 키를 `~/.jev-router.env`에 적는다.
-3. `jev-claude`나 `jev-codex`로 실행한다.
+3. 에이전트에 맞는 명령으로 실행한다(아래 명령 2, 3).
+
+```
+# 1. 설치
+npm install -g jev-router
+# 2. Claude로 실행
+jev-claude
+# 3. Codex로 실행
+jev-codex
+```
 
 ## 자주 묻는 질문
 
