@@ -28,7 +28,7 @@ REQUIRED = {
         "`--agent`는 선택", "clean-ok-operator-scan",
         "ax-radar check-all", "--jobs", "--only", "uv tool install skillspector", "winget install Google.OSVScanner",
         "Application Inspector", ".NET 10", "deps.runtime_critical", "net.model_sdks", "net.truncated", "net.doc_mentions",
-        "repo.kind", "repo.skills", "data-local-auto", "v1.1", "check-all-<시각>/summary.json",
+        "repo.kind", "repo.skills", "data-local-auto", "v1.2", "check-all-<시각>/summary.json",
     ],
     "docs/process/DEVELOPMENT.md": [
         "feature", "fix", "docs/superpowers/specs/", "docs/superpowers/plans/",

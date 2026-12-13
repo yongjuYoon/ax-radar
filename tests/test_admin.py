@@ -1001,7 +1001,7 @@ def test_start_up_lines_name_the_rules_file_and_the_agent(repo, monkeypatch, cap
     monkeypatch.setattr(admin, "_zone", lambda root: "internal")
     assert main(["--root", str(repo), "admin", "--port", "0"], now=NOW) == 0
     out = capsys.readouterr().out
-    assert "자동 확인: 규칙(rules/promote.yaml v1.1)" in out and "에이전트로 확인: 쓰지 않음" in out
+    assert "자동 확인: 규칙(rules/promote.yaml v1.2)" in out and "에이전트로 확인: 쓰지 않음" in out
     assert seen[-1] == []
     assert main(["--root", str(repo), "admin", "--port", "0", "--agent", "my-agent -p"], now=NOW) == 0
     out = capsys.readouterr().out
@@ -1234,7 +1234,7 @@ def test_hints_name_the_fields_that_failed(repo, skill, tools, tmp_path):
     write_operator_evidence(evidence_path(repo, "skill"), {"archived": "아니오"})
     result = check_rules(repo, skill, tmp_path, run="second")
     hints = " ".join(result["rules"]["missing"]["clean"])
-    assert "operator.advisories" in hints  # the field still missing is named
+    assert "check.advisories" in hints  # the field still missing is named
     assert "clean-ok-not-skill" in hints
 
 
@@ -2106,7 +2106,9 @@ def test_check_all_picks_github_cards_rules_for_ai_research_evidence_for_the_res
     assert "  clean: 예" in (fleet / "issues" / "2026-W50" / "cards" / "skill.md").read_text(encoding="utf-8")
     assert card_of(summary, "skill")["after"] == "시범" and card_of(summary, "skill")["before"] == "연구"
     # the trial card only got its evidence file
-    assert (fleet / "issues" / "2026-W50" / "cards" / "trial.md").read_bytes() == trial_before
+    # the trial card's answers and body are unchanged; only its scan line took the skill scan result
+    assert (fleet / "issues" / "2026-W50" / "cards" / "trial.md").read_bytes() == trial_before.replace(
+        "scan: 미검사".encode("utf-8"), "scan: REVIEW (10점)".encode("utf-8"))
     trial = read_evidence(evidence_path(fleet, "trial"))
     assert trial["repo"]["license"] == "MIT" and "kind" in trial["repo"] and "net" in trial
     assert card_of(summary, "trial")["answers"] == [] and card_of(summary, "trial")["after"] == "시범"
@@ -2179,8 +2181,11 @@ def test_a_failing_card_is_restored_alone_and_reported(fleet, tools, monkeypatch
     tools()
     real_apply = admin._apply_week
 
+    failed = []
+
     def apply_but_not_w50(root, week, now):
-        if week == "2026-W50":
+        if week == "2026-W50" and not failed:  # the research card (skill) is applied first; the trial card then works
+            failed.append(week)
             raise OSError("locked")
         return real_apply(root, week, now)
 
@@ -2279,7 +2284,7 @@ def test_runtime_skip_path_matches_whole_parts_only(tmp_path):
     ])
     path = tmp_path / "osv.json"
     path.write_text(json.dumps(report), encoding="utf-8")
-    assert admin.read_osv(path, src=tmp_path)["runtime_critical"] == 3  # testimonials, examples-app, doc
+    assert admin.read_osv(path, src=tmp_path)["runtime_critical"] == 2  # testimonials, examples-app (doc is skipped)
 
 
 def test_check_all_refuses_more_than_sixteen_jobs(fleet, tools, capsys):
@@ -2418,3 +2423,140 @@ def test_guarded_snapshot_skips_write_temp_files(repo):
     (repo / "issues" / "2026-W50" / ".README.md.tmp").write_text("half", encoding="utf-8")
     (repo / ".radar.yaml.ab12cd34.tmp").write_text("half", encoding="utf-8")
     assert not any(rel.endswith(".tmp") for rel in admin._guarded(repo))
+
+
+# --- v0.6.1 Task 1: GitHub meta, runtime path filter, scan line ---
+
+@pytest.fixture(autouse=True)
+def _network_off(monkeypatch):
+    monkeypatch.delenv("AX_RADAR_ALLOW_NETWORK", raising=False)
+
+
+class FakeGitHub:
+    """A fetch callable for read_github_meta: answers by URL suffix; records every call."""
+
+    def __init__(self, repo=None, advisories=None, error=None):
+        self.repo, self.advisories, self.error, self.calls = repo or {"archived": False}, advisories or [], error, []
+
+    def __call__(self, url, headers=None):
+        self.calls.append((url, dict(headers or {})))
+        if self.error is not None:
+            raise self.error
+        return json.dumps(self.advisories if "/security-advisories" in url else self.repo).encode("utf-8")
+
+
+def http_error(code):
+    import urllib.error
+    return urllib.error.HTTPError("https://api.github.com/x", code, "x", {}, None)
+
+
+@pytest.fixture
+def network_on(monkeypatch):
+    monkeypatch.setenv("AX_RADAR_ALLOW_NETWORK", "1")
+
+
+def test_github_meta_archived_repository(network_on):
+    fake = FakeGitHub(repo={"archived": True})
+    got = admin.read_github_meta("https://github.com/o/r", fake, today=date(2026, 12, 13))
+    assert got == {"archived": "예", "advisories": "없음", "advisories_open": 0, "meta_source": "GitHub API",
+                   "meta_date": date(2026, 12, 13)}
+    urls = [url for url, _ in fake.calls]
+    assert urls[0] == "https://api.github.com/repos/o/r" and "/repos/o/r/security-advisories?state=published" in urls[1]
+    assert all(headers.get("Accept") == "application/vnd.github+json" for _, headers in fake.calls)
+    assert not any("Authorization" in headers for _, headers in fake.calls)
+
+
+def test_github_meta_counts_advisories_without_a_patch(network_on):
+    fixed = {"vulnerabilities": [{"package": {"name": "a"}, "patched_versions": "1.2.3"}]}
+    open_one = {"vulnerabilities": [{"package": {"name": "a"}, "patched_versions": "1.0"},
+                                    {"package": {"name": "b"}, "patched_versions": None}]}
+    got = admin.read_github_meta("https://github.com/o/r", FakeGitHub(advisories=[fixed, open_one]))
+    assert got["archived"] == "아니오" and got["advisories"] == "있음" and got["advisories_open"] == 1
+    blank = {"vulnerabilities": [{"patched_versions": ""}]}
+    assert admin.read_github_meta("https://github.com/o/r", FakeGitHub(advisories=[fixed, blank]))["advisories_open"] == 1
+    assert admin.read_github_meta("https://github.com/o/r", FakeGitHub(advisories=[fixed]))["advisories"] == "없음"
+
+
+@pytest.mark.parametrize("error,word", [(http_error(403), "한도"), (http_error(404), "찾지"), (OSError("boom"), "접속")])
+def test_github_meta_failure_is_a_plain_reason(network_on, error, word):
+    got = admin.read_github_meta("https://github.com/o/r", FakeGitHub(error=error))
+    assert list(got) == ["meta_error"] and word in got["meta_error"]
+
+
+def test_github_meta_bad_json_is_an_error(network_on):
+    got = admin.read_github_meta("https://github.com/o/r", lambda url, headers=None: b"not json")
+    assert list(got) == ["meta_error"]
+
+
+@pytest.mark.parametrize("url", ["https://github.com/o/r", "https://github.com/o/r.git",
+                                 "https://github.com/o/r/tree/main/docs", "https://github.com/o/r/releases/tag/v1"])
+def test_github_meta_takes_owner_and_name_from_card_urls(network_on, url):
+    fake = FakeGitHub()
+    admin.read_github_meta(url, fake)
+    assert fake.calls[0][0] == "https://api.github.com/repos/o/r"
+
+
+@pytest.mark.parametrize("url", ["https://example.com/o/r", "https://github.com/o", "https://gitlab.com/o/r"])
+def test_github_meta_does_not_call_for_other_addresses(network_on, url):
+    fake = FakeGitHub()
+    got = admin.read_github_meta(url, fake)
+    assert fake.calls == [] and list(got) == ["meta_error"]
+
+
+def test_github_meta_does_not_call_when_the_network_is_off():
+    fake = FakeGitHub()
+    got = admin.read_github_meta("https://github.com/o/r", fake)
+    assert fake.calls == [] and "AX_RADAR_ALLOW_NETWORK" in got["meta_error"]
+
+
+def test_a_new_collection_does_not_keep_the_old_archived_value(tmp_path):
+    path = tmp_path / "e.yaml"
+    write_evidence(path, {"repo": {"license": "MIT", "archived": "예", "advisories": "있음", "advisories_open": 2}})
+    write_evidence(path, {"repo": {"license": "MIT", "meta_error": "읽지 못함"}})
+    assert read_evidence(path)["repo"] == {"license": "MIT", "meta_error": "읽지 못함"}
+
+
+def test_gather_merges_the_meta_into_repo_and_a_failure_into_meta_error(fleet, tools, monkeypatch):
+    tools()
+    monkeypatch.setenv("AX_RADAR_ALLOW_NETWORK", "1")
+    monkeypatch.setattr(admin, "fetch_url", FakeGitHub(repo={"archived": True}))
+    check_all(fleet, only=["trial"])
+    repo_part = read_evidence(evidence_path(fleet, "trial"))["repo"]
+    assert repo_part["archived"] == "예" and repo_part["meta_source"] == "GitHub API" and "meta_error" not in repo_part
+    monkeypatch.setattr(admin, "fetch_url", FakeGitHub(error=http_error(403)))
+    check_all(fleet, only=["trial"])
+    repo_part = read_evidence(evidence_path(fleet, "trial"))["repo"]
+    assert "archived" not in repo_part and "한도" in repo_part["meta_error"]
+
+
+def test_runtime_skip_path_covers_site_docs_demo_and_test_folders(tmp_path):
+    names = ["site", "website", "www", "doc", "documentation", "demo", "demos", "playground", "sample", "samples",
+             "__tests__", "e2e"]
+    report = osv_report(tmp_path, [(f"{name}/package-lock.json", [("a", "1.0", "9.8", False)]) for name in names])
+    path = tmp_path / "osv.json"
+    path.write_text(json.dumps(report), encoding="utf-8")
+    assert admin.read_osv(path, src=tmp_path)["runtime_critical"] == 0
+    report = osv_report(tmp_path, [("site/package-lock.json", [("a", "1.0", "9.8", False)]),
+                                   ("telemetry-worker/package-lock.json", [("b", "1.0", "9.8", False)])])
+    path.write_text(json.dumps(report), encoding="utf-8")
+    assert admin.read_osv(path, src=tmp_path)["runtime_critical"] == 1
+
+
+def test_check_all_updates_the_scan_line_of_a_non_research_card(fleet, tools):
+    tools()
+    path = fleet / "issues" / "2026-W50" / "cards" / "trial.md"
+    assert "scan: 미검사" in path.read_text(encoding="utf-8")
+    before = read_cards(path.parent)
+    summary, _ = check_all(fleet, only=["trial"])
+    text = path.read_text(encoding="utf-8")
+    assert "scan: 미검사" not in text and re.search(r"^scan: REVIEW \(10점\)$", text, re.M)
+    after = next(card for card in read_cards(path.parent) if card["file"] == "trial.md")
+    old = next(card for card in before if card["file"] == "trial.md")
+    assert after["criteria"] == old["criteria"] and after["verdict"] == old["verdict"]
+    assert card_of(summary, "trial")["mode"] == "evidence" and card_of(summary, "trial")["after"] == "시범"
+
+
+def test_check_all_and_admin_tell_when_the_network_is_off(fleet, tools, capsys):
+    tools()
+    _, lines = check_all(fleet, only=["trial"])
+    assert any("AX_RADAR_ALLOW_NETWORK" in line for line in lines)

@@ -176,8 +176,8 @@ def test_write_evidence_replaces_stale_scan(tmp_path):
     assert data["operator"] == {"archived": "아니오"}
 
 
-CLEAN_OK = [("repo.last_commit", "within_days", 365), ("operator.archived", "eq", "아니오")]
-OPERATOR_ADVISORIES = [("operator.advisories", "eq", "없음")]
+CLEAN_OK = [("repo.last_commit", "within_days", 365), ("check.archived", "eq", "아니오")]
+OPERATOR_ADVISORIES = [("check.advisories", "eq", "없음")]
 AUTO_ADVISORIES = [("deps.applies", "eq", "예"), ("deps.runtime_critical", "eq", 0), ("deps.unscored", "eq", 0)]
 SCANNED = [("scan.applies", "eq", "예"), ("scan.complete", "eq", "예"), ("scan.code_critical", "eq", 0),
            ("scan.code_high", "eq", 0)]
@@ -186,13 +186,15 @@ OPERATOR_SCANNED = [("operator.scan_recommendation", "eq", "SAFE"), ("operator.s
                     ("operator.scan_date", "within_days", 365)]
 NOT_SKILL = [("scan.applies", "eq", "아니오")]
 REVIEWED = [("scan.complete", "eq", "예"), ("operator.scan_reviewed", "eq", "예"), ("repo.last_commit", "within_days", 365),
-            ("operator.archived", "eq", "아니오")]
+            ("check.archived", "eq", "아니오")]
+REVIEWED_NONE = [("repo.kind", "eq", "none"), ("operator.scan_reviewed", "eq", "예"), ("repo.last_commit", "within_days", 365),
+                 ("check.archived", "eq", "아니오")]
 EXPECTED_RULES = [
     ("clean-operator-scan-critical", "clean", "아니오", [("operator.scan_code_critical", "gt", 0)]),
     ("clean-operator-scan-high", "clean", "아니오", [("operator.scan_code_high", "gt", 0)]),
     ("clean-reviewed-bad", "clean", "아니오", [("operator.scan_reviewed", "eq", "아니오")]),
-    ("clean-archived", "clean", "아니오", [("operator.archived", "eq", "예")]),
-    ("clean-advisories", "clean", "아니오", [("operator.advisories", "eq", "있음")]),
+    ("clean-archived", "clean", "아니오", [("check.archived", "eq", "예")]),
+    ("clean-advisories", "clean", "아니오", [("check.advisories", "eq", "있음")]),
     ("clean-stale", "clean", "아니오", [("repo.last_commit", "older_than_days", 365)]),
     ("clean-ok-scanned", "clean", "예", SCANNED + CLEAN_OK + OPERATOR_ADVISORIES),
     ("clean-ok-scanned-auto", "clean", "예", SCANNED + CLEAN_OK + AUTO_ADVISORIES),
@@ -200,6 +202,8 @@ EXPECTED_RULES = [
     ("clean-ok-operator-scan-auto", "clean", "예", OPERATOR_SCANNED + CLEAN_OK + AUTO_ADVISORIES),
     ("clean-ok-reviewed", "clean", "예", REVIEWED + OPERATOR_ADVISORIES),
     ("clean-ok-reviewed-auto", "clean", "예", REVIEWED + AUTO_ADVISORIES),
+    ("clean-ok-reviewed-none", "clean", "예", REVIEWED_NONE + OPERATOR_ADVISORIES),
+    ("clean-ok-reviewed-none-auto", "clean", "예", REVIEWED_NONE + AUTO_ADVISORIES),
     ("clean-ok-not-skill", "clean", "예", NOT_SKILL + CLEAN_OK + OPERATOR_ADVISORIES),
     ("clean-ok-not-skill-auto", "clean", "예", NOT_SKILL + CLEAN_OK + AUTO_ADVISORIES),
     ("source-ok-license", "source", "예", [
@@ -254,7 +258,7 @@ def test_agpl_matches_spdx_ids():
 
 def test_repo_rules_file_has_the_spec_rules():
     data = load_rules(ROOT / "rules" / "promote.yaml")
-    assert data["version"] == 1.1
+    assert data["version"] == 1.2
     assert [r["id"] for r in data["rules"]] == [rid for rid, *_ in EXPECTED_RULES]
     assert all(r["reason"] and r["missing"] for r in data["rules"])
 
@@ -369,3 +373,51 @@ def test_data_is_local_only_without_signals_or_tags():
 @pytest.mark.parametrize("lic", ["0BSD", "Unlicense"])
 def test_0bsd_and_unlicense_are_allowed(lic):
     assert answers_of({"repo": {"license": lic}}, source="모름") == {"source": "예"}
+
+
+# --- v1.2: automatic archived / advisories ---
+
+def clean_of(evidence):
+    got = evaluate(repo_rules(), evidence, {"criteria": {"clean": "모름"}}, today=TODAY)["answers"]
+    return got["clean"][:2] if "clean" in got else None
+
+
+AUTO_META = {"repo": {"last_commit": date(2026, 12, 1), "archived": "아니오", "advisories": "없음"},
+             "scan": {"applies": "예", "complete": "예", "code_critical": 0, "code_high": 0}}
+
+
+def test_automatic_meta_stands_in_when_the_operator_wrote_nothing():
+    assert clean_of(AUTO_META) == ("예", "clean-ok-scanned")
+    archived = {**AUTO_META, "repo": {**AUTO_META["repo"], "archived": "예"}}
+    assert clean_of(archived)[0] == "아니오"
+    advisory = {**AUTO_META, "repo": {**AUTO_META["repo"], "advisories": "있음"}}
+    assert clean_of(advisory)[0] == "아니오"
+
+
+def test_operator_value_beats_the_automatic_one():
+    archived = {**AUTO_META, "repo": {**AUTO_META["repo"], "archived": "아니오"}, "operator": {"archived": "예"}}
+    assert clean_of(archived) == ("아니오", "clean-archived")
+    cleared = {**AUTO_META, "repo": {**AUTO_META["repo"], "archived": "예"}, "operator": {"archived": "아니오"}}
+    assert clean_of(cleared) == ("예", "clean-ok-scanned")
+    advisory = {**AUTO_META, "repo": {**AUTO_META["repo"], "advisories": "있음"}, "operator": {"advisories": "없음"}}
+    assert clean_of(advisory) == ("예", "clean-ok-scanned")
+
+
+def test_read_failure_leaves_meta_unknown():
+    unknown = {**AUTO_META, "repo": {"last_commit": date(2026, 12, 1), "meta_error": "읽지 못함"}}
+    assert clean_of(unknown) is None
+
+
+def test_review_path_for_a_repository_without_skills():
+    base = {"repo": {"last_commit": date(2026, 12, 1), "kind": "none", "archived": "아니오", "advisories": "없음"},
+            "scan": {"applies": "예"}, "operator": {"scan_reviewed": "예"}}
+    assert clean_of(base) == ("예", "clean-ok-reviewed-none")
+    auto = {**base, "repo": {**base["repo"], "advisories": None}, "deps": {"applies": "예", "runtime_critical": 0, "unscored": 0}}
+    assert clean_of(auto) == ("예", "clean-ok-reviewed-none-auto")
+    assert clean_of({**base, "operator": {}}) is None
+
+
+def test_a_skill_repository_with_an_unfinished_scan_gets_no_review_answer():
+    evidence = {"repo": {"last_commit": date(2026, 12, 1), "kind": "skills", "archived": "아니오", "advisories": "없음"},
+                "scan": {"applies": "예", "complete": "아니오"}, "operator": {"scan_reviewed": "예"}}
+    assert clean_of(evidence) is None

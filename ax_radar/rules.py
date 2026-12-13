@@ -137,10 +137,34 @@ def _hint(rule: dict, fields: list) -> str:
     return rule.get("missing") or "부족한 근거: " + ", ".join(fields)
 
 
+def _pick(operator: object, repo: object, name: str, allowed: tuple[str, ...]):
+    for source in (operator, repo):
+        value = source.get(name) if isinstance(source, dict) else None
+        if value in allowed:
+            return value
+    return None
+
+
+def rule_context(evidence: dict, card: dict) -> dict:
+    """What the rules see: the evidence, the card, and `check` (computed fields).
+
+    `check.archived` and `check.advisories` are the operator's value when there is one, else the one read
+    automatically (`repo.archived`, `repo.advisories`); absent when neither exists.
+    """
+    evidence = evidence or {}
+    operator, repo = evidence.get("operator"), evidence.get("repo")
+    check = {}
+    for name, allowed in (("archived", ("예", "아니오")), ("advisories", ("없음", "있음"))):
+        value = _pick(operator, repo, name, allowed)
+        if value is not None:
+            check[name] = value
+    return {**evidence, "card": card, "check": check}
+
+
 def evaluate(rules: dict, evidence: dict, card: dict, today: date | None = None) -> dict:
     """Run the rules. Only questions whose card answer is `모름` (never `proof`) are considered."""
     today = today or date.today()
-    context = {**(evidence or {}), "card": card}
+    context = rule_context(evidence, card)
     criteria = card.get("criteria") or {}
     open_questions = {q for q in CRITERIA_IDS if q != "proof" and criteria.get(q, "모름") == "모름"}
     answers: dict = {}

@@ -16,7 +16,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
@@ -25,7 +25,8 @@ from ax_radar import netcheck
 from ax_radar.issue import read_cards
 from ax_radar.render import load_radar
 from ax_radar.rubric import CHECK_TODO, CRITERIA, next_steps
-from ax_radar.rules import (RulesError, evaluate, load_rules, read_evidence, skill_repo, write_evidence,
+from ax_radar.collect import NETWORK_ENV, fetch_url, network_allowed
+from ax_radar.rules import (RulesError, evaluate, load_rules, read_evidence, rule_context, skill_repo, write_evidence,
                             write_operator_evidence)
 from ax_radar.serve import make_app_server
 from ax_radar.textfmt import COPY_CSS, COPY_SCRIPT, _code_block, render_text
@@ -703,7 +704,9 @@ def _with_top(scan: dict) -> dict:
 
 
 SKIP_SKILL_DIRS = {".git", "node_modules"}
-RUNTIME_SKIP_PATH = re.compile(r"^(?:tests?|bench|benchmarks|examples?|docs|fixtures)$", re.IGNORECASE)
+RUNTIME_SKIP_PATH = re.compile(
+    r"^(?:tests?|bench|benchmarks|examples?|docs?|documentation|fixtures|site|website|www|demos?|playground|samples?"
+    r"|__tests__|e2e)$", re.IGNORECASE)
 
 
 def _skill_dirs(src: Path) -> list[Path]:
@@ -1102,6 +1105,66 @@ def _net_scan(root: Path, src: Path, run_dir: Path, steps: list[dict]) -> dict:
     return net
 
 
+META_OFF_NOTICE = (f"{NETWORK_ENV}=1이 아니라 자동 확인이 GitHub의 보관 여부와 보안 공지를 읽지 못한다. "
+                   "근거 폼에 손으로 적는다")
+
+
+def _meta_reason(error: Exception) -> str:
+    code = getattr(error, "code", None)  # urllib's HTTPError; its module is not imported here
+    if isinstance(code, int):
+        if code in (403, 429):
+            return f"GitHub의 읽기 한도에 걸렸다(HTTP {code}). 잠시 뒤 다시 한다"
+        if code == 404:
+            return "GitHub에서 저장소를 찾지 못했다(HTTP 404). 비공개이거나 이름이 바뀌었을 수 있다"
+        return f"GitHub가 오류로 답했다(HTTP {code})"
+    if isinstance(error, PermissionError):
+        return str(error)
+    if isinstance(error, (OSError, TimeoutError)):  # URLError and socket errors
+        return "GitHub에 접속하지 못했다"
+    return "GitHub의 답을 읽지 못했다(형식이 다르다)"
+
+
+def read_github_meta(url: str, fetch: Callable[[str, dict], bytes], today: date | None = None) -> dict:
+    """Whether the GitHub repository is archived and has security advisories without a fix, from the public API.
+
+    Only the owner and name of a public repository are sent; no token is read. Never raises: a failure gives
+    `{"meta_error": <plain reason>}` and no other key, so an old value cannot survive a new collection.
+    """
+    repo_url = github_repo(url)
+    if repo_url is None:
+        return {"meta_error": "카드 주소가 GitHub 저장소가 아니라 읽지 않았다"}
+    if not network_allowed():
+        return {"meta_error": f"외부 접속이 꺼져 있어 읽지 않았다({NETWORK_ENV}=1로 켠다)"}
+    owner, name = repo_url.rsplit("/", 2)[-2:]
+    api = f"https://api.github.com/repos/{owner}/{name}"
+    headers = {"Accept": "application/vnd.github+json"}
+    try:
+        info = json.loads(fetch(api, headers))
+        notices = json.loads(fetch(f"{api}/security-advisories?state=published&per_page=100", headers))
+        if not isinstance(info, dict) or not isinstance(info.get("archived"), bool) or not isinstance(notices, list):
+            raise ValueError("unexpected shape")
+        unfixed = sum(1 for notice in notices if isinstance(notice, dict) and any(
+            isinstance(item, dict) and not str(item.get("patched_versions") or "").strip()
+            for item in notice.get("vulnerabilities") or []))
+    except Exception as error:  # a failed read must never fail the collection
+        return {"meta_error": _meta_reason(error)}
+    return {"archived": "예" if info["archived"] else "아니오", "advisories": "있음" if unfixed else "없음",
+            "advisories_open": unfixed, "meta_source": "GitHub API", "meta_date": today or date.today()}
+
+
+def _read_meta(url: str | None, today: date, steps: list[dict]) -> dict:
+    """`read_github_meta` for the card's repository, recorded as a step; {} when the card is not on GitHub."""
+    if url is None:
+        return {}
+    meta = read_github_meta(url, fetch_url, today)
+    if "meta_error" in meta:
+        steps.append({"step": "GitHub 보관·보안 공지", "result": "확인 못함", "note": meta["meta_error"]})
+    else:
+        steps.append({"step": "GitHub 보관·보안 공지", "result": "통과",
+                      "note": f"보관 {meta['archived']}, 고쳐지지 않은 보안 공지 {meta['advisories_open']}건"})
+    return meta
+
+
 def _collect(root: Path, card: dict, run_dir: Path, today: date, steps: list[dict]) -> dict:
     """Clone the card's GitHub repository and gather evidence: license, last commit, repository kind, a scan of its
     skill folders, its dependencies and signs of data leaving the machine. No LLM; a failed tool never fails the job.
@@ -1137,6 +1200,7 @@ def _gather(root: Path, card: dict, run_dir: Path, today: date, steps: list[dict
             why = f"시간 제한({CLONE_TIMEOUT}초)을 넘김" if code is None else f"git이 오류로 끝남(종료 코드 {code})"
             steps.append({"step": "저장소 받기", "result": "실패", "note": f"{url}: {why}", "commands": [record]})
     repo["collected"] = today
+    repo.update(_read_meta(url, today, steps))
     if src is None:
         # Replace what an earlier run collected, with values no rule matches, so old evidence is not reused.
         for name in ("보안 검사(SkillSpector)", "의존성 검사(OSV-Scanner)", "외부 전송 확인(내장 점검)"):
@@ -1302,7 +1366,7 @@ def _hints(rules: dict, outcome: dict, evidence: dict, card: dict) -> dict[str, 
     A rule is listed when it would answer 예 or when one of its fields is missing; a partial scan is said so with
     its coverage.
     """
-    context = {**evidence, "card": card}
+    context = rule_context(evidence, card)
     rule_of = {rule["id"]: rule for rule in rules["rules"]}
     scan = evidence.get("scan") if isinstance(evidence.get("scan"), dict) else {}
     # No clone: the repo and scan values are LICENSE_UNKNOWN placeholders, not evidence that did not match.
@@ -1595,8 +1659,16 @@ def _apply_one(root: Path, item: dict, collected: dict, rules: dict | None, toda
                       "mode": "rules"}
         else:
             write_evidence(evidence_path(root, item["path"]), collected["auto"])
+            message = "근거 파일만 썼다. 답과 판정은 그대로다"
+            scan_text = _scan_text(collected["auto"].get("scan") if isinstance(collected["auto"].get("scan"), dict) else {})
+            if scan_text is not None and scan_text != card["scan"]:
+                if _set_scan_line(item["path"], scan_text):
+                    _apply_week(root, _card_ref(root, item["path"])[0], now)
+                    message = f"근거 파일을 쓰고 카드의 scan 줄을 고쳤다({scan_text}). 답과 판정은 그대로다"
+                else:
+                    notes.append(f"카드 머리말의 scan 줄이 한 줄 값이 아니라 고치지 않았다. 검사 결과({scan_text})를 직접 적는다.")
             result = {"ok": True, "mode": "evidence", "steps": steps, "before": before, "after": before,
-                      "message": "근거 파일만 썼다. 답과 판정은 그대로다", "outside": [], "restored": [],
+                      "message": message, "outside": [], "restored": [],
                       "answers": [], "warnings": notes}
         if tree is not None:
             after_tree = _tree_state(root)
@@ -1681,6 +1753,8 @@ def _check_all(root: Path, jobs: int, now: datetime | None, out, only: list[str]
     folder = _run_folder(root, now)
     for item in targets:
         item["run_dir"] = folder / f"{item['week']}-{item['slug']}"
+    if not network_allowed():
+        out(META_OFF_NOTICE)
     out(f"전수 검사: GitHub 카드 {len(targets)}장(규칙 {sum(t['mode'] == 'rules' for t in targets)}, "
         f"근거만 {sum(t['mode'] == 'evidence' for t in targets)}), 동시 수집 {jobs}개")
     saved = _guarded(root)
@@ -2977,6 +3051,8 @@ def run_admin(ctx, port: int, agent: str | None) -> int:
         print(f"자동 확인: 규칙({RULES_FILE} v{load_rules(ctx.root / RULES_FILE)['version']})", flush=True)
     except RulesError as error:
         print(f"자동 확인: 규칙 파일 오류({RULES_FILE}): {error}", flush=True)
+    if not network_allowed():
+        print(META_OFF_NOTICE, flush=True)
     print(f"에이전트로 확인: {agent}" if argv else '에이전트로 확인: 쓰지 않음(--agent "<명령>"으로 켠다)', flush=True)
     try:
         server.serve_forever()
