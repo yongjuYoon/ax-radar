@@ -109,7 +109,7 @@ def test_human_review_turns_findings_and_runtime_dependencies_ok():
     assert row(summarize(mcp, GITHUB, today=TODAY), "스킬 검사")["state"] == "ok"
     partial = clean(scan__recommendation="CAUTION", scan__code_high=3, scan__complete="아니오")
     partial["operator"] = {"scan_reviewed": "예"}  # the person read the findings, but the scan saw only a part
-    assert row(summarize(partial, GITHUB, today=TODAY), "스킬 검사")["state"] == "unknown"
+    assert row(summarize(partial, GITHUB, today=TODAY), "스킬 검사")["state"] == "ok"  # v0.6.2: the review covers it
     missing = clean(deps__applies="확인 못함")
     missing["operator"] = {"scan_reviewed": "예"}  # a review does not stand in for a check that never ran
     assert row(summarize(missing, GITHUB, today=TODAY), "의존성")["state"] == "unknown"
@@ -305,7 +305,8 @@ def test_summary_never_says_more_than_the_rules(base, operator):
     result = summarize(evidence, GITHUB, today=TODAY)
     if answer and answer[0] == "아니오":
         assert result["level"] != "ok", (answer, result)
-    if answer and answer[1] in ("clean-ok-reviewed", "clean-ok-reviewed-none"):
+    if answer and answer[1] in ("clean-ok-reviewed", "clean-ok-reviewed-none",
+                                      "clean-ok-reviewed-partial"):
         assert row(result, "스킬 검사")["state"] == "ok", (answer, result)
 
 
@@ -349,3 +350,26 @@ def test_the_dependency_numbers_say_not_yet_rated_instead_of_no_score():
     result = summarize(clean(deps__vulns=5, deps__runtime_critical=0, deps__unscored=5), GITHUB, today=TODAY)
     assert "위험도가 아직 매겨지지 않은 취약점 5건" in row(result, "의존성")["numbers"]
     assert "점수 없는" not in row(result, "의존성")["numbers"]
+
+
+# --- v0.6.2 Task 2: a partial scan a person reviewed ---
+
+def test_a_partial_scan_with_a_human_review_shows_like_other_reviewed_scans():
+    evidence = clean(scan__complete="아니오", scan__coverage=77.78, scan__recommendation="CAUTION", scan__code_high=1,
+                     scan__partial_files=["SKILL.md"])
+    evidence["operator"] = {"scan_reviewed": "예"}
+    result = summarize(evidence, GITHUB, today=TODAY)
+    scan = row(result, "스킬 검사")
+    assert scan["state"] == "ok" and "사람이 검토했다" in scan["text"] and "일부만" in scan["text"]
+    assert result["level"] == "ok"
+    evidence["operator"] = {}
+    assert row(summarize(evidence, GITHUB, today=TODAY), "스킬 검사")["state"] == "read"  # findings still need a reader
+    quiet = clean(scan__complete="아니오", scan__coverage=77.78)
+    assert row(summarize(quiet, GITHUB, today=TODAY), "스킬 검사")["state"] == "unknown"
+    assert safety.review_causes(quiet) == []
+
+
+def test_a_review_that_found_a_real_problem_still_reads_for_a_partial_scan():
+    evidence = clean(scan__complete="아니오", scan__coverage=40.0)
+    evidence["operator"] = {"scan_reviewed": "아니오"}
+    assert row(summarize(evidence, GITHUB, today=TODAY), "스킬 검사")["state"] == "read"

@@ -180,7 +180,7 @@ def test_promote_through_the_page(running, repo):
             break
         assert 'http-equiv="refresh" content="2"' in body
         time.sleep(0.05)
-    assert "작업 끝" in body and "통과" in body and "연구" in body and "시범" in body
+    assert "작업 끝" in body and "실행함" in body and "연구" in body and "시범" in body
     assert "5/5" in body and "결과 복사" in body
     assert 'http-equiv="refresh"' not in body
     assert verdict_of(repo, "Tiny Tool") == "시범"
@@ -197,7 +197,7 @@ def test_run_promote_ok(repo, tmp_path):
     result = promote(repo, "ok", tmp_path)
     assert result["ok"] is True, result
     assert (result["before"], result["after"]) == ("연구", "시범")
-    assert result["steps"][0]["result"] == "통과"
+    assert result["steps"][0]["result"] == "통과"  # the agent flow stores what the agent wrote
     assert verdict_of(repo, "Tiny Tool") == "시범"
     radar = (repo / "radar.yaml").read_text(encoding="utf-8")
     assert "verdict: 시범" in radar and "verdict: 연구" in radar  # Tiny Tool raised, Second Tool untouched
@@ -891,7 +891,7 @@ def test_relative_root_and_run_folder_still_clone_into_the_run_folder(repo, skil
     run_dir = Path(repo.name) / "admin-runs" / "20261212-000000-abcd"
     result = admin.run_rules(Path(repo.name), Path(repo.name) / "issues" / "2026-W50" / "cards" / "skill.md",
                              load_rules(repo / "rules" / "promote.yaml"), run_dir, now=NOW)
-    assert step_of(result, "저장소")["result"] == "통과", result
+    assert step_of(result, "저장소")["result"] == "실행함", result
     clone = next(c for c in calls() if c[0] == "git" and "clone" in c)
     assert Path(clone[-1]) == (repo / "admin-runs" / "20261212-000000-abcd" / "src").resolve()
 
@@ -1001,7 +1001,7 @@ def test_start_up_lines_name_the_rules_file_and_the_agent(repo, monkeypatch, cap
     monkeypatch.setattr(admin, "_zone", lambda root: "internal")
     assert main(["--root", str(repo), "admin", "--port", "0"], now=NOW) == 0
     out = capsys.readouterr().out
-    assert "자동 확인: 규칙(rules/promote.yaml v1.2)" in out and "에이전트로 확인: 쓰지 않음" in out
+    assert "자동 확인: 규칙(rules/promote.yaml v1.3)" in out and "에이전트로 확인: 쓰지 않음" in out
     assert seen[-1] == []
     assert main(["--root", str(repo), "admin", "--port", "0", "--agent", "my-agent -p"], now=NOW) == 0
     out = capsys.readouterr().out
@@ -1025,7 +1025,7 @@ def test_skillspector_runs_for_skill_repositories(repo, skill, tools, tmp_path, 
     result = check_rules(repo, skill, tmp_path)
     assert any(c[0] == "skillspector" for c in calls())
     assert read_evidence(evidence_path(repo, "skill"))["scan"]["applies"] == "예"
-    assert step_of(result, "SkillSpector")["result"] == "통과"
+    assert step_of(result, "SkillSpector")["result"] == "실행함"
 
 
 def test_skillspector_is_not_run_for_other_repositories(repo, tools, tmp_path):
@@ -1064,7 +1064,7 @@ def test_high_coverage_counts_as_complete(repo, skill, tools, tmp_path):
 def test_nonzero_scan_exit_with_a_report_is_still_counted(repo, skill, tools, tmp_path):
     tools(scan=scan_report([finding("HIGH", "code")]), FAKE_SCAN_EXIT="1")
     result = check_rules(repo, skill, tmp_path)
-    assert step_of(result, "SkillSpector")["result"] == "통과"
+    assert step_of(result, "SkillSpector")["result"] == "실행함"
     assert read_evidence(evidence_path(repo, "skill"))["scan"]["code_high"] == 1
     assert clean_answer(result) is None
 
@@ -1701,7 +1701,7 @@ def test_skillspector_scans_each_skill_parent_never_the_root(repo, skill, tools,
     scan = read_evidence(evidence_path(repo, "skill"))["scan"]
     assert scan["code_high"] == 1 and scan["applies"] == "예"  # the two parts are merged; the same finding counts once
     step = step_of(result, "SkillSpector")
-    assert step["result"] == "통과" and len(step["commands"]) == 2
+    assert step["result"] == "실행함" and len(step["commands"]) == 2
 
 
 def test_a_root_skill_is_scanned_once_as_one_skill(repo, skill, tools, tmp_path):
@@ -1749,7 +1749,7 @@ def test_osv_exit_one_with_a_report_is_evidence(repo, skill, tools, tmp_path):
     deps = read_evidence(evidence_path(repo, "skill"))["deps"]
     assert deps["applies"] == "예" and deps["runtime_critical"] == 1 and deps["top"] == ["left-pad@1.0.0 (9.8)"]
     step = step_of(result, "의존성")
-    assert step["result"] == "통과" and step["commands"][0]["code"] == 1
+    assert step["result"] == "실행함" and step["commands"][0]["code"] == 1
 
 
 def test_osv_without_lockfiles_says_it_does_not_apply(repo, skill, tools, tmp_path):
@@ -1757,7 +1757,7 @@ def test_osv_without_lockfiles_says_it_does_not_apply(repo, skill, tools, tmp_pa
     result = check_rules(repo, skill, tmp_path)
     deps = read_evidence(evidence_path(repo, "skill"))["deps"]
     assert deps["applies"] == "아니오" and deps["lockfiles"] == 0
-    assert step_of(result, "의존성")["result"] == "통과"
+    assert step_of(result, "의존성")["result"] == "실행함"
 
 
 def test_missing_or_broken_osv_never_fails_the_job(repo, skill, tools, tmp_path):
@@ -1803,7 +1803,7 @@ def test_netcheck_runs_always_and_a_quiet_repo_is_local(repo, skill, tools, tmp_
     assert net["checked"] == "예" and net["signals"] == 0 and net["tags"] == [] and net["files"] >= 2
     assert data_answer(result).endswith("모름 → 예")
     assert any(f["id"] == "data-local-auto" for f in result["rules"]["fired"])
-    assert step_of(result, "외부 전송")["result"] == "통과"
+    assert step_of(result, "외부 전송")["result"] == "실행함"
     assert step_of(result, "Application Inspector")["result"] == "건너뜀"
 
 
@@ -1845,7 +1845,7 @@ def test_application_inspector_tags_are_filtered(repo, skill, tools, tmp_path, n
     assert call[call.index("-g") + 1] == "**/.git/**,**/node_modules/**"
     net = read_evidence(evidence_path(repo, "skill"))["net"]
     assert net["tags"] == ["AI.Library.OpenAI", "CloudServices.Hosting.Azure", "OS.Network.Connection.Http"]
-    assert step_of(result, "Application Inspector")["result"] == "통과"
+    assert step_of(result, "Application Inspector")["result"] == "실행함"
     assert data_answer(result) is None
     assert "OS.Network.Connection.Http" in " ".join(result["rules"]["missing"]["data"])
 
@@ -2897,3 +2897,135 @@ def test_open_clean_reason_reads_as_whole_sentences():
     evidence = {"repo": {"meta_error": "GitHub에 접속하지 못했다", "kind": "none"}, "scan": {"applies": "예"}}
     reason = admin._open_reason("clean", evidence, [])
     assert ".." not in reason and reason.endswith(".")
+
+
+# --- v0.6.2 Task 2: the extent of a partial scan, human review of it, step words ---
+
+def skill_part(name="s", total=9, scanned=7, percent=77.8, status="partial", exceptions=(), **extra):
+    done = {"total_components": total, "coverage_percent": percent, "status": status,
+            "ledger_exceptions": [{"outcome": outcome, "path": path} for outcome, path in exceptions]}
+    if scanned is not None:
+        done["scanned_components"] = scanned
+    return {"name": name, "issues": [], "metadata": {"skillspector_version": "2.13.8"},
+            "analysis_completeness": {**done, **extra}}
+
+
+def real_report(skills, top_percent=0.0, top_status="partial", multi=True):
+    return {"multi_skill": multi, "skill_count": len(skills), "max_risk_score": 10, "risk_recommendation": "SAFE",
+            "risk_assessment": {"score": 10, "recommendation": "SAFE"}, "issues": [],
+            "metadata": {"skillspector_version": "2.13.8"},
+            "analysis_completeness": {"status": top_status, "coverage_percent": top_percent, "total_files": 1,
+                                      "partially_inspected_files": 1},
+            "skills": skills}
+
+
+def read_report(tmp_path, report, multi=True):
+    path = tmp_path / "r.json"
+    path.write_text(json.dumps(report), encoding="utf-8")
+    return admin.read_multi_scan(path) if multi else admin.read_scan(path)
+
+
+@pytest.mark.parametrize("multi", [True, False])
+def test_scan_coverage_is_read_per_skill_not_from_the_top_value(tmp_path, multi):
+    skill_ = skill_part(exceptions=[("partial", "SKILL.md"), ("partial", "SKILL.md"), ("uninspected", "docs/a.md"),
+                                    ("complete", "ok.md")])
+    got = read_report(tmp_path, real_report([skill_], multi=multi), multi)
+    assert got["coverage"] == 77.78 and got["complete"] == "아니오"  # 7 of 9 components, not the top 0.0
+    assert got["partial_files"] == ["SKILL.md", "docs/a.md"]
+
+
+def test_scan_coverage_of_several_skills_is_weighted_by_components(tmp_path):
+    first = skill_part("a", total=10, scanned=None, percent=100.0, status="complete")
+    second = skill_part("b", total=30, scanned=None, percent=50.0)
+    got = read_report(tmp_path, real_report([first, second]))
+    assert got["coverage"] == 62.5 and got["complete"] == "아니오"
+
+
+def test_scan_coverage_falls_back_to_the_top_value(tmp_path):
+    bare = {"name": "s", "issues": [], "metadata": {}}  # no per-skill value
+    got = read_report(tmp_path, real_report([bare], top_percent=45.0))
+    assert got["coverage"] == 45.0 and got["complete"] == "아니오" and "partial_files" not in got
+    empty = skill_part(total=0, scanned=0, percent=0.0)  # no components: the value says nothing
+    assert read_report(tmp_path, real_report([empty], top_percent=91.0))["coverage"] == 91.0
+
+
+def test_scan_status_is_read_from_the_level_the_coverage_comes_from(tmp_path):
+    done = skill_part(total=4, scanned=4, percent=100.0, status="complete")
+    got = read_report(tmp_path, real_report([done], top_percent=0.0, top_status="partial"))
+    assert got["coverage"] == 100.0 and got["complete"] == "예" and "partial_files" not in got
+    status_only = skill_part(total=4, scanned=3, percent=75.0, status="complete")  # status complete beats 75%
+    assert read_report(tmp_path, real_report([status_only]))["complete"] == "예"
+    partial = skill_part(total=4, scanned=1, percent=25.0, status="partial")
+    assert read_report(tmp_path, real_report([done, partial], top_status="complete", top_percent=99.0))["complete"] == "아니오"
+
+
+def test_partial_files_are_unique_ordered_capped_and_merged(tmp_path):
+    names = [f"f{n}.md" for n in range(14)]
+    many = skill_part(exceptions=[("partial", n) for n in names[:8]] + [("skipped", "s.md"), ("failed", "x.md"),
+                                                                        ("partial", "f0.md"), ("partial", "f9.md"),
+                                                                        ("partial", "f10.md")])
+    got = read_report(tmp_path, real_report([many]))
+    assert got["partial_files"] == names[:8] + ["s.md", "x.md"] and len(got["partial_files"]) == 10
+    one = {**part(coverage=50.0, files=10, complete="아니오"), "partial_files": names[:6]}
+    two = {**part(coverage=50.0, files=10, complete="아니오"), "partial_files": names[4:12]}
+    merged = admin.merge_skill_scans([one, two])
+    assert merged["partial_files"] == names[:10]
+    assert admin.merge_skill_scans([one])["partial_files"] == names[:6]
+    assert "partial_files" not in admin.merge_skill_scans([part(), part()])
+
+
+def test_partial_scan_run_says_so_in_the_step_and_a_complete_one_says_ran(repo, skill, tools, tmp_path):
+    tools(scan=scan_report([], coverage=40.5, status="partial"))
+    result = check_rules(repo, skill, tmp_path)
+    assert step_of(result, "SkillSpector")["result"] == "일부만 검사함"
+    other = tmp_path / "again"
+    other.mkdir()
+    tools(scan=scan_report([], coverage=99.1, status="complete"))
+    result = check_rules(repo, skill, other)
+    assert step_of(result, "SkillSpector")["result"] == "실행함"
+
+
+def test_step_words_on_the_job_page_never_say_passed():
+    steps = [{"step": "저장소 받기", "result": "통과", "note": "n"},  # an old run
+             {"step": "SkillSpector", "result": "실행함", "note": "n"},
+             {"step": "보안 검사", "result": "일부만 검사함", "note": "n"},
+             {"step": "의존성", "result": "건너뜀", "note": "n"}]
+    page = admin.render_job(job_with(steps), KEY)
+    assert "통과" not in page.replace("카드가 검증을 통과", "")
+    assert "저장소 받기: 실행함" in page and "보안 검사: 일부만 검사함" in page and "의존성: 건너뜀" in page
+    assert "<td>일부만 검사함</td>" in page or 'step-partial">일부만 검사함' in page
+    copy = re.search(r'<pre id="result-text" hidden>(.*?)</pre>', page, re.S).group(1)
+    assert "통과" not in copy and "저장소 받기: 실행함" in copy
+
+
+PARTIAL_EVIDENCE = {
+    "repo": {"license": "MIT", "last_commit": date.today(), "kind": "skills", "archived": "아니오", "advisories": "없음"},
+    "scan": {"applies": "예", "tool": "SkillSpector 2.13.8", "recommendation": "CAUTION", "code_critical": 0,
+             "code_high": 1, "coverage": 77.78, "complete": "아니오", "partial_files": ["SKILL.md", "docs/guide.md"],
+             "top": ["HIGH Code Execution s/a.py:1 \u2014 p"]},
+    "deps": {"applies": "아니오"}, "net": {"checked": "예", "signals": 0, "truncated": "아니오", "tags": []},
+}
+
+
+def test_partial_scan_todo_first_says_to_read_the_files_the_checker_did_not_see():
+    todos = admin._question_todos("clean", PARTIAL_EVIDENCE, GH, "/?k=x#promote")
+    first = todos[0]
+    assert "검사기가 다 보지 못한 파일" in first and "SKILL.md" in first and "docs/guide.md" in first
+    assert "보안 검토(사람)" in first and "예" in first
+    assert first.index("보안 검토(사람)") < first.index("다른 곳에서 한 보안 검사")  # the other route comes second
+    assert sum("검사기가 다 보지 못한 파일" in t for t in todos) == 1
+
+
+def test_partial_scan_gap_names_the_files():
+    gaps = dict(admin._clean_gaps(PARTIAL_EVIDENCE))
+    assert "SKILL.md" in gaps["scan"] and "검사기가 다 보지 못한 파일" in gaps["scan"]
+    complete = {**PARTIAL_EVIDENCE, "scan": {**PARTIAL_EVIDENCE["scan"], "complete": "예", "code_high": 0}}
+    assert "scan" not in dict(admin._clean_gaps(complete))
+
+
+def test_review_field_guide_leads_with_the_unseen_files_when_the_scan_is_partial():
+    guide = admin._field_guide("scan_reviewed", GH, PARTIAL_EVIDENCE)
+    assert "검사기가 다 보지 못한 파일" in guide and "docs/guide.md" in guide
+    assert guide.index("검사기가 다 보지 못한 파일") < guide.index("어디서 보나")
+    complete = {**PARTIAL_EVIDENCE, "scan": {**PARTIAL_EVIDENCE["scan"], "complete": "예"}}
+    assert "검사기가 다 보지 못한 파일" not in admin._field_guide("scan_reviewed", GH, complete)

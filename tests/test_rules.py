@@ -189,6 +189,8 @@ OPERATOR_SCANNED = [("operator.scan_recommendation", "eq", "SAFE"), ("operator.s
 NOT_SKILL = [("scan.applies", "eq", "아니오")]
 REVIEWED = [("scan.complete", "eq", "예"), ("operator.scan_reviewed", "eq", "예"), ("repo.last_commit", "within_days", 365),
             ("check.archived", "eq", "아니오")]
+REVIEWED_PARTIAL = [("scan.complete", "eq", "아니오"), ("operator.scan_reviewed", "eq", "예"),
+                    ("repo.last_commit", "within_days", 365), ("check.archived", "eq", "아니오")]
 REVIEWED_NONE = [("repo.kind", "eq", "none"), ("operator.scan_reviewed", "eq", "예"), ("repo.last_commit", "within_days", 365),
                  ("check.archived", "eq", "아니오")]
 EXPECTED_RULES = [
@@ -203,6 +205,7 @@ EXPECTED_RULES = [
     ("clean-ok-operator-scan", "clean", "예", OPERATOR_SCANNED + CLEAN_OK + NO_DEPS),
     ("clean-ok-operator-scan-auto", "clean", "예", OPERATOR_SCANNED + CLEAN_OK + AUTO_ADVISORIES),
     ("clean-ok-reviewed", "clean", "예", REVIEWED + OPERATOR_ADVISORIES),
+    ("clean-ok-reviewed-partial", "clean", "예", REVIEWED_PARTIAL + OPERATOR_ADVISORIES),
     ("clean-ok-reviewed-none", "clean", "예", REVIEWED_NONE + OPERATOR_ADVISORIES),
     ("clean-ok-not-skill", "clean", "예", NOT_SKILL + CLEAN_OK + NO_DEPS),
     ("clean-ok-not-skill-auto", "clean", "예", NOT_SKILL + CLEAN_OK + AUTO_ADVISORIES),
@@ -238,7 +241,7 @@ def test_human_review_of_scan_findings_decides_clean():
     assert clean(base)[0] == "예" and clean(base)[1] == "clean-ok-reviewed"
     with_deps = {**base, "deps": {"applies": "예", "runtime_critical": 11, "unscored": 0}}
     assert clean(with_deps)[1] == "clean-ok-reviewed"  # the human read the dependencies
-    assert clean({**base, "scan": {**base["scan"], "complete": "아니오"}}) is None
+    assert clean({**base, "scan": {**base["scan"], "complete": "아니오"}})[1] == "clean-ok-reviewed-partial"
     assert clean({**base, "repo": {"last_commit": "2024-01-01"}})[0] == "아니오"  # stale still disqualifies
     assert clean({**base, "operator": {**base["operator"], "advisories": "있음"}})[0] == "아니오"
     assert clean({**base, "operator": {"archived": "아니오", "scan_reviewed": "예"}}) is None  # advisories unknown
@@ -257,7 +260,7 @@ def test_agpl_matches_spdx_ids():
 
 def test_repo_rules_file_has_the_spec_rules():
     data = load_rules(ROOT / "rules" / "promote.yaml")
-    assert data["version"] == 1.2
+    assert data["version"] == 1.3
     assert [r["id"] for r in data["rules"]] == [rid for rid, *_ in EXPECTED_RULES]
     assert all(r["reason"] and r["missing"] for r in data["rules"])
 
@@ -419,10 +422,11 @@ def test_review_path_for_a_repository_without_skills():
     assert clean_of({**base, "operator": {}}) is None
 
 
-def test_a_skill_repository_with_an_unfinished_scan_gets_no_review_answer():
+def test_a_skill_repository_with_an_unfinished_scan_is_decided_by_the_review_alone():  # v1.3
     evidence = {"repo": {"last_commit": date(2026, 12, 1), "kind": "skills", "archived": "아니오", "advisories": "없음"},
                 "scan": {"applies": "예", "complete": "아니오"}, "operator": {"scan_reviewed": "예"}}
-    assert clean_of(evidence) is None
+    assert clean_of(evidence) == ("예", "clean-ok-reviewed-partial")
+    assert clean_of({**evidence, "operator": {}}) is None  # without the review nothing is decided
 
 
 # --- v1.2 fix round 1: automatic rules need safe dependencies and no open advisory ---
@@ -457,3 +461,30 @@ def test_automatic_rules_need_no_open_advisory_evidence_and_safe_deps():
     assert clean_of({**safe, "deps": {"applies": "예", "runtime_critical": 0, "unscored": 2}}) is None
     assert clean_of({**safe, "deps": {"applies": "예", "runtime_critical": 0}}) is None
     assert clean_of({k: v for k, v in safe.items() if k != "deps"}) is None  # no dependency answer at all
+
+
+# --- v1.3: a person's review decides clean for a scan that saw only a part ---
+
+def test_a_human_review_of_a_partial_scan_decides_clean():
+    data = repo_rules()
+    card = {"criteria": {"clean": "모름"}}
+    base = {"scan": {"applies": "예", "complete": "아니오", "code_critical": 2, "code_high": 3, "coverage": 77.78},
+            "repo": {"last_commit": date(2026, 12, 1)},
+            "operator": {"archived": "아니오", "advisories": "없음", "scan_reviewed": "예"}}
+
+    def clean(evidence):
+        got = evaluate(data, evidence, card, today=TODAY)["answers"]
+        return got["clean"][:2] if "clean" in got else None
+
+    assert clean(base) == ("예", "clean-ok-reviewed-partial")
+    without = {**base, "operator": {"archived": "아니오", "advisories": "없음"}}
+    assert clean(without) is None  # no review: nothing matches
+    bad = {**base, "operator": {**base["operator"], "scan_reviewed": "아니오"}}
+    assert clean(bad) == ("아니오", "clean-reviewed-bad")
+    assert clean({**base, "repo": {"last_commit": "2024-01-01"}})[0] == "아니오"
+    assert clean({**base, "operator": {**base["operator"], "archived": "예"}})[0] == "아니오"
+    assert clean({**base, "operator": {**base["operator"], "advisories": "있음"}})[0] == "아니오"
+    deps = {**base, "deps": {"applies": "예", "runtime_critical": 4, "unscored": 1}}
+    assert clean(deps) == ("예", "clean-ok-reviewed-partial")  # the person read the dependencies too
+    ids = [r["id"] for r in data["rules"]]
+    assert ids.index("clean-ok-reviewed-partial") == ids.index("clean-ok-reviewed") + 1

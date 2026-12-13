@@ -35,7 +35,8 @@ PLAIN = {
     "repo.kind": "저장소 형태", "repo.last_commit": "마지막 커밋", "repo.license": "라이선스",
     "scan.applies": "보안 검사 대상인가", "scan.complete": "스킬 검사를 끝까지 했나",
     "scan.code_critical": "실행 코드의 치명(CRITICAL) 지적 수", "scan.code_high": "실행 코드의 높음(HIGH) 지적 수",
-    "scan.coverage": "검사 범위(%)", "scan.top": "실행 코드 주요 지적", "scan.recommendation": "검사 권고",
+    "scan.coverage": "검사 범위(%)", "scan.top": "실행 코드 주요 지적",
+    "scan.partial_files": "검사기가 다 보지 못한 파일", "scan.recommendation": "검사 권고",
     "deps.applies": "의존성 검사 대상인가", "deps.runtime_critical": "실행에 쓰는 부품의 치명 취약점 수",
     "deps.unscored": "실행에 쓰는 부품의 위험도가 아직 매겨지지 않은 취약점 수", "deps.top": "의존성 주요 취약점",
     "check.archived": "보관 처리됐나", "check.advisories": "고쳐지지 않은 보안 공지가 있나",
@@ -163,10 +164,14 @@ def scan_row(scan: dict, repo: dict, operator: dict) -> dict:
         return _row(name, "read", "다른 곳에서 한 보안 검사에서 실행 코드 지적이 나왔다(운영자가 적었다).", numbers)
     if reviewed == "아니오":
         return _row(name, "read", "운영자가 보안 검사 지적과 코드를 읽고 실제 문제라고 봤다.", numbers)
-    if reviewed == "예" and (kind == "none" or scan.get("complete") == "예"):
+    partial_reviewed = reviewed == "예" and scan.get("complete") == "아니오"  # as the rules do
+    if reviewed == "예" and (kind == "none" or scan.get("complete") == "예" or partial_reviewed):
         if kind == "none":
             return _row(name, "ok", "스킬 검사기가 볼 것이 없는 저장소를 사람이 검토했다"
                                     "(의존성, 외부 전송, 기능 태그를 읽고 문제없다고 봤다).", numbers)
+        if scan.get("complete") != "예":
+            return _row(name, "ok", "스킬 검사기가 일부만 본 저장소를 사람이 검토했다(검사기가 다 보지 못한 파일과 지적을 "
+                                    "읽고 문제없다고 봤다).", numbers)
         return _row(name, "ok", "스킬 검사기의 지적을 사람이 검토했다(읽고 문제없다고 봤다).", numbers)
     recommendation = operator.get("scan_recommendation")
     if recommendation in RECOMMENDATION_TEXT:
@@ -186,9 +191,6 @@ def scan_row(scan: dict, repo: dict, operator: dict) -> dict:
         return _row(name, "unknown", "스킬 검사를 하지 못했다.")
     recommendation = _plain(scan.get("recommendation"))
     critical, high = _count(scan.get("code_critical")), _count(scan.get("code_high"))
-    if reviewed == "예":  # findings read by a person, but the scan saw only a part
-        return _row(name, "unknown", "검사를 끝까지 하지 못해 일부만 봤다. 사람이 읽은 지적 밖의 나머지는 보지 못했다.",
-                    numbers)
     if recommendation in ("CAUTION", "DO_NOT_INSTALL") or critical or high:
         return _row(name, "read", "스킬 검사기가 지적한 것이 있다. 지적이 실제 문제인지 사람이 읽어야 한다.", numbers)
     if scan.get("complete") != "예" or recommendation != "SAFE":

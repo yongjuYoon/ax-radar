@@ -53,7 +53,7 @@ description: Use when the operator page's 자동 확인 hands you one research-v
 
 `--agent`는 선택이다. 주지 않으면 운영자 화면의 "자동 확인(규칙)" 단추가 `rules/promote.yaml`의 규칙으로 `모름`인 답만 정한다. 이 스킬은 `--agent`를 줬을 때의 순서이고, 아래는 두 길이 같이 쓰는 규칙 파일과 근거 파일이다.
 
-규칙 파일 `rules/promote.yaml`은 `version`(지금 v1.2)과 `rules` 목록이다. 규칙의 필드는 다음과 같다.
+규칙 파일 `rules/promote.yaml`은 `version`(지금 v1.3)과 `rules` 목록이다. 규칙의 필드는 다음과 같다.
 
 | 필드 | 뜻 |
 | --- | --- |
@@ -80,6 +80,7 @@ description: Use when the operator page's 자동 확인 hands you one research-v
 
 `scan.applies`는 받은 저장소에 `SKILL.md` 폴더가 있거나, 루트에 `skills/`나 `.claude-plugin/plugin.json`이 있거나, 카드의 제목, 요약, 태그에 MCP, 스킬(skill), 플러그인(plugin)이 있거나, 카드의 `install`이 `필요`이면 `예`다. SkillSpector는 `SKILL.md` 폴더만 `--no-llm`으로 검사하고(부모 폴더마다 `--recursive`, 결과는 합친다), 시간 제한은 1800초다. `SKILL.md` 폴더 없이 카드만 해당하면 검사를 건너뛰고 `clean`은 `모름`으로 남는다. SkillSpector가 상태를 `complete`로 알리거나 검사 범위가 80% 이상이면 `scan.complete`가 `예`이고, 그 밖의 부분 검사는 `아니오`라서 지적 수를 세지 않는다(규칙이 `scan.complete = 예`를 요구한다). SkillSpector 지적이 있으면 `clean`은 `모름`으로 남는다. 사람이 `scan.top`을 읽고 근거 폼의 '보안 검토(사람)'에 `예`(문제없다) 또는 `아니오`(실제 문제다)를 적으면 `clean-ok-reviewed`(`scan.complete: 예` 필요, 저장소 형태가 `none`이면 `clean-ok-reviewed-none`)나 `clean-reviewed-bad`가 답을 정한다. 사람이 검토한 규칙은 의존성을 따지지 않는다. 부분 검사일 때는 운영자가 다른 곳에서 끝까지 한 검사 결과를 `operator.scan_*`에 적을 수 있다. 저장소 안(예: `.venv`)에 설치한 도구와 git은 쓰지 않는다(`uv tool install skillspector`처럼 저장소 밖에 설치한다).
 
+v1.3의 바뀐 점: `clean-ok-reviewed-partial`이 `clean-ok-reviewed` 바로 뒤에 더해졌다. 스킬 검사를 끝까지 하지 못했어도(`scan.complete: 아니오`) 사람이 검사기가 다 보지 못한 파일(`scan.partial_files`, 최대 10개)과 지적을 읽고 `scan_reviewed: 예`를 적으면, 최근 1년 안의 커밋과 `check.archived: 아니오`, `check.advisories: 없음`을 함께 보고 `clean`을 `예`로 한다(의존성은 따지지 않는다). 검사 범위(`scan.coverage`)는 스킬별 값을 구성 요소 수로 가중 평균한 값이다. 부분 검사의 할 일은 검사기가 다 보지 못한 파일을 먼저 읽는 것이고, 다른 곳에서 한 검사를 적는 길은 그다음이다. 단계 결과 글자는 끝낸 단계가 `실행함`, 일부만 본 스킬 검사가 `일부만 검사함`이다(옛 기록의 `통과`는 `실행함`으로 보인다).
 v1.2의 바뀐 점: `clean` 규칙이 `check.archived`, `check.advisories`를 본다(사람이 적은 값이 이긴다). `repo.kind`가 `none`인 저장소는 `scan_reviewed: 예`로 `clean-ok-reviewed-none`이 맞는다. 사람이 읽지 않은 자동 `clean-ok-*` 규칙은 모두 `check.advisories: 없음`과 안전한 의존성(`deps.applies: 아니오`, 또는 `-auto`판의 `runtime_critical: 0`과 `unscored: 0`)을 함께 요구한다. 사람이 검토한 규칙(`clean-ok-reviewed*`)은 의존성을 따지지 않는다. GitHub 읽기는 로그인 없이 시간당 60번이라 한도에 걸리면 그 실행에서는 더 읽지 않는다(`repo.meta_error`). 보안 공지는 첫 100건만 읽는다. 실행 의존성에서 `site`, `website`, `www`, `doc(s)`, `documentation`, `demo(s)`, `playground`, `sample(s)`, `__tests__`, `e2e` 폴더의 lockfile도 뺀다. 홈페이지 폴더(`website`, `www`, `site`)에 진짜 앱이 들어 있는 저장소는 그 의존성이 실행 의존성 수에서 빠지니, 그런 저장소는 사람이 의존성을 직접 본다.
 
 v1.1의 바뀐 점: `clean`의 ok 규칙마다 `-auto`판이 있어 `deps.applies: 예`, `deps.runtime_critical: 0`, `deps.unscored: 0`을 본다(v1.2부터는 `-auto`판도 `check.advisories: 없음`을 함께 보고, 사람이 검토한 규칙의 `-auto`판은 없다). 의존성 취약점만으로 자동 `아니오`는 주지 않는다. `data-local-auto`는 `net.checked: 예`, `net.truncated: 아니오`, `net.signals: 0`, `net.tags: []`이면 `data`를 `예`로 한다. 신호가 있으면 `data`는 `모름`으로 남는다. 자동 `data` `예`는 정적 신호로 한 추정이고, 운영자의 `data_out` 답이 최종이다. 운영자 규칙(`data-out`, `data-local`)이 앞에 온다. 에이전트로 확인할 때도 근거 파일에 `net` 신호(사용 통계, 외부 모델 API, 모델 SDK, 외부 주소)가 있으면 질문 3에서 그 신호가 실제로 사내 자료를 내보내는지 1차 출처로 본다.

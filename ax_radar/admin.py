@@ -596,6 +596,48 @@ def _number(value: object) -> float | int | None:
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
+PARTIAL_STEP = "일부만 검사함"  # the step word for a skill scan that saw only a part of the repository
+STEP_WORDS = {"통과": "실행함"}  # step results stored by older runs (and the agent flow) are shown with today's word
+PARTIAL_OUTCOMES = ("partial", "uninspected", "skipped", "failed")
+MAX_PARTIAL_FILES = 10
+
+
+def _scan_extent(data: dict) -> tuple[object, float | int | None, list[str]]:
+    """(status, coverage percent, unseen files) of a SkillSpector report.
+
+    The report's top value counts a skill as one file, so a skill read in part shows 0.0%. Each skill's own
+    `analysis_completeness` counts its components: coverage is the average over the skills, weighted by their
+    component counts (scanned over total when both are given, else the skill's `coverage_percent`), and the status is
+    `complete` only when every one of those skills says so. Without a usable per-skill value the top value is used.
+    `files` are the paths SkillSpector saw only in part or not at all, in first-seen order.
+    """
+    top = data.get("analysis_completeness") if isinstance(data.get("analysis_completeness"), dict) else {}
+    rows, files = [], []
+    for skill in data.get("skills") if isinstance(data.get("skills"), list) else []:
+        done = skill.get("analysis_completeness") if isinstance(skill, dict) else None
+        if not isinstance(done, dict):
+            continue
+        for item in done.get("ledger_exceptions") or []:
+            path = item.get("path") if isinstance(item, dict) else None
+            if (isinstance(path, str) and path and str(item.get("outcome") or "").lower() in PARTIAL_OUTCOMES
+                    and path not in files):
+                files.append(path)
+        total, scanned, percent = (_number(done.get(key)) for key in
+                                   ("total_components", "scanned_components", "coverage_percent"))
+        if not total or total <= 0:
+            continue
+        if scanned is not None:
+            percent = scanned / total * 100
+        if percent is not None:
+            rows.append((percent, total, str(done.get("status") or "").lower()))
+    if not rows:
+        return top.get("status"), _number(top.get("coverage_percent")), files[:MAX_PARTIAL_FILES]
+    weight = sum(total for _, total, _ in rows)
+    coverage = round(sum(percent * total for percent, total, _ in rows) / weight, 2)
+    status = "complete" if all(state == "complete" for _, _, state in rows) else "partial"
+    return status, coverage, files[:MAX_PARTIAL_FILES]
+
+
 def read_scan(path: Path) -> dict:
     """Counts from a SkillSpector JSON report (a leading BOM is allowed). Raises ValueError when it is not one.
 
@@ -609,18 +651,17 @@ def read_scan(path: Path) -> dict:
     counts = _count_findings(records)
     risk = data.get("risk_assessment") if isinstance(data.get("risk_assessment"), dict) else {}
     meta = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
-    done = data.get("analysis_completeness") if isinstance(data.get("analysis_completeness"), dict) else {}
+    status, coverage, partial_files = _scan_extent(data)
     out = {"tool": f"SkillSpector {meta.get('skillspector_version') or ''}".strip(),
            "recommendation": str(risk.get("recommendation") or ""), **counts, "findings": records}
     score = risk.get("score")
     if isinstance(score, (int, float)) and not isinstance(score, bool):
         out["score"] = score
-    coverage = done.get("coverage_percent")
-    coverage = coverage if isinstance(coverage, (int, float)) and not isinstance(coverage, bool) else None
     if coverage is not None:
         out["coverage"] = coverage
-    complete = str(done.get("status") or "").lower() == "complete" or (coverage is not None and coverage >= COMPLETE_COVERAGE)
-    out["complete"] = "예" if complete else "아니오"
+    out["complete"] = "예" if _is_complete(status, coverage) else "아니오"
+    if partial_files:
+        out["partial_files"] = partial_files
     return out
 
 
@@ -657,16 +698,18 @@ def read_multi_scan(path: Path) -> dict:
     score = _number(data.get("max_risk_score"))
     if score is not None:
         out["score"] = score
-    coverage = _number(done.get("coverage_percent"))
+    status, coverage, partial_files = _scan_extent(data)
     if coverage is not None:
         out["coverage"] = coverage
-    out["complete"] = "예" if _is_complete(done.get("status"), coverage) else "아니오"
+    out["complete"] = "예" if _is_complete(status, coverage) else "아니오"
+    if partial_files:
+        out["partial_files"] = partial_files
     out["files"] = int(_number(done.get("total_files")) or 0)
     return out
 
 
 def merge_skill_scans(parts: list[dict]) -> dict:
-    """One scan from several: the worst recommendation, summed counts, coverage weighted by file count.
+    """One scan from several: the worst recommendation, summed counts, coverage weighted by file count, unseen files joined (at most 10).
 
     The merged scan is complete exactly when every part is complete (the same rule a single part follows); coverage
     is averaged only over parts that report both coverage and a file count. A single part is returned as it is.
@@ -696,6 +739,9 @@ def merge_skill_scans(parts: list[dict]) -> dict:
         coverage = round(sum(part["coverage"] * int(part["files"]) for part in covered) / weight, 2)
         out["coverage"] = coverage
     out["complete"] = "예" if all(part.get("complete") == "예" for part in parts) else "아니오"
+    unseen = list(dict.fromkeys(path for part in parts for path in part.get("partial_files") or []))
+    if unseen:
+        out["partial_files"] = unseen[:MAX_PARTIAL_FILES]
     out["files"] = sum(int(part.get("files") or 0) for part in parts)
     return _with_top(out)
 
@@ -1016,7 +1062,7 @@ def _skill_scan(root: Path, card: dict, src: Path, run_dir: Path, today: date, s
     scan.update(merge_skill_scans(parts), date=today)
     coverage = f", 범위 {scan['coverage']}%" if "coverage" in scan else ""
     folders = "" if root_skill else f", 검사한 폴더 {len(targets)}곳"
-    steps.append({"step": name, "result": "통과", "commands": commands,
+    steps.append({"step": name, "result": "실행함" if scan["complete"] == "예" else PARTIAL_STEP, "commands": commands,
                   "note": f"권고 {scan['recommendation']}, 실행 코드 CRITICAL {scan['code_critical']}, "
                           f"HIGH {scan['code_high']}{coverage}{folders}"
                           + ("" if scan["complete"] == "예" else " (부분 검사)")})
@@ -1043,7 +1089,7 @@ def _deps_scan(root: Path, src: Path, run_dir: Path, steps: list[dict]) -> dict:
         steps.append({**step, "result": "건너뜀", "note": "osv-scanner를 실행하지 못했다(종료 코드 127)"})
         return unknown
     if code == 128:
-        steps.append({**step, "result": "통과", "note": "lockfile이 없어 의존성 검사가 맞지 않는다"})
+        steps.append({**step, "result": "실행함", "note": "lockfile이 없어 의존성 검사가 맞지 않는다"})
         return {"applies": "아니오", "tool": "OSV-Scanner", "lockfiles": 0, "vulns": 0, "high": 0, "critical": 0,
                 "runtime_critical": 0, "unscored": 0, "top": []}
     try:
@@ -1059,7 +1105,7 @@ def _deps_scan(root: Path, src: Path, run_dir: Path, steps: list[dict]) -> dict:
         note = (f"lockfile {deps['lockfiles']}개, 취약점 묶음 {deps['vulns']}개(HIGH 이상 {deps['high']}, "
                 f"CRITICAL {deps['critical']}, 실행에 쓰는 의존성의 CRITICAL {deps['runtime_critical']}, "
                 f"실행에 쓰는 의존성의 점수 없는 묶음 {deps['unscored']})")
-    steps.append({**step, "result": "통과", "note": note})
+    steps.append({**step, "result": "실행함", "note": note})
     return deps
 
 
@@ -1079,7 +1125,7 @@ def _net_scan(root: Path, src: Path, run_dir: Path, steps: list[dict]) -> dict:
     shown = [f"{label} {', '.join(net[key][:5])}" for key, label in
              (("telemetry", "사용 통계"), ("model_hosts", "외부 모델 API"), ("model_sdks", "모델 SDK"),
               ("hosts", "외부 주소")) if net.get(key)]
-    steps.append({"step": "외부 전송 확인(내장 점검)", "result": "통과",
+    steps.append({"step": "외부 전송 확인(내장 점검)", "result": "실행함",
                   "note": f"파일 {net['files']}개, 신호 {net['signals']}개" + (f": {'; '.join(shown)}" if shown else "")
                   + (". 점검이 한도에서 멈췄으니 신호 0개가 반출이 없다는 증거가 아니다" if net.get("truncated") == "예" else "")})
     name = "기능 태그(Application Inspector)"
@@ -1107,7 +1153,7 @@ def _net_scan(root: Path, src: Path, run_dir: Path, steps: list[dict]) -> dict:
         why = "실행하지 못했다" if code == -1 else f"결과 파일을 읽지 못했다(종료 코드 {code})"
         steps.append({**step, "result": "실패", "note": why})
         return net
-    steps.append({**step, "result": "통과",
+    steps.append({**step, "result": "실행함",
                   "note": "네트워크, AI, 클라우드 태그 " + (", ".join(net["tags"][:8]) if net["tags"] else "없음")})
     return net
 
@@ -1180,7 +1226,7 @@ def _read_meta(url: str | None, today: date, steps: list[dict]) -> dict:
     if "meta_error" in meta:
         steps.append({"step": "GitHub 보관·보안 공지", "result": "확인 못함", "note": meta["meta_error"]})
     else:
-        steps.append({"step": "GitHub 보관·보안 공지", "result": "통과",
+        steps.append({"step": "GitHub 보관·보안 공지", "result": "실행함",
                       "note": f"보관 {meta['archived']}, 고쳐지지 않은 보안 공지 {meta['advisories_open']}건"})
     return meta
 
@@ -1215,7 +1261,7 @@ def _gather(root: Path, card: dict, run_dir: Path, today: date, steps: list[dict
                                  str(run_dir / "src")], run_dir, CLONE_TIMEOUT, env={**os.environ, **GIT_ENV})
         if code == 0 and (run_dir / "src").is_dir():
             src = run_dir / "src"
-            steps.append({"step": "저장소 받기", "result": "통과", "note": url, "commands": [record]})
+            steps.append({"step": "저장소 받기", "result": "실행함", "note": url, "commands": [record]})
         else:
             why = f"시간 제한({CLONE_TIMEOUT}초)을 넘김" if code is None else f"git이 오류로 끝남(종료 코드 {code})"
             steps.append({"step": "저장소 받기", "result": "실패", "note": f"{url}: {why}", "commands": [record]})
@@ -1233,16 +1279,16 @@ def _gather(root: Path, card: dict, run_dir: Path, today: date, steps: list[dict
         steps.append({"step": "라이선스", "result": "확인 못함", "note": "LICENSE, COPYING 파일이 없다"})
     else:
         repo["license"] = kind
-        steps.append({"step": "라이선스", "result": "통과" if kind != LICENSE_UNKNOWN else "확인 못함",
+        steps.append({"step": "라이선스", "result": "실행함" if kind != LICENSE_UNKNOWN else "확인 못함",
                       "note": f"{kind} ({file})"})
     last, record = _last_commit(git, src, run_dir)
     if last is None:
         steps.append({"step": "마지막 커밋", "result": "확인 못함", "note": "git log를 읽지 못했다", "commands": [record]})
     else:
         repo["last_commit"] = last
-        steps.append({"step": "마지막 커밋", "result": "통과", "note": last.isoformat(), "commands": [record]})
+        steps.append({"step": "마지막 커밋", "result": "실행함", "note": last.isoformat(), "commands": [record]})
     repo["kind"], repo["skills"] = repo_kind(src)
-    steps.append({"step": "저장소 형태", "result": "통과", "note": f"{repo['kind']}, SKILL.md {repo['skills']}개"})
+    steps.append({"step": "저장소 형태", "result": "실행함", "note": f"{repo['kind']}, SKILL.md {repo['skills']}개"})
     scan = _skill_scan(root, card, src, run_dir, today, steps)
     deps = _deps_scan(root, src, run_dir, steps)
     net = _net_scan(root, src, run_dir, steps)
@@ -2117,6 +2163,7 @@ h2 { font-size: 1.625rem; font-weight: 800; letter-spacing: -0.02em; }
 .s-fail::before { content: "✕"; }
 .s-skip { opacity: 0.6; }
 .s-skip::before { content: "–"; }
+.step-partial { padding: 0 0.5rem; border-radius: 999px; background: var(--warn-bg); color: var(--warn-ink); font-weight: 700; white-space: nowrap; }
 .panel { display: grid; gap: 1rem; padding: 1.25rem 1.5rem 1.5rem; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow-1); min-width: 0; }
 .panel h3 { font-size: 1.25rem; font-weight: 800; }
 .panel h4 { margin: 0 0 0.375rem; color: var(--muted); font-size: 0.8125rem; font-weight: 800; }
@@ -2382,7 +2429,7 @@ EVIDENCE_ROWS = (("repo", "license", "라이선스"), ("repo", "last_commit", "�
                  ("scan", "recommendation", "검사 권고"), ("scan", "code_critical", "실행 코드 CRITICAL"),
                  ("scan", "code_high", "실행 코드 HIGH"), ("scan", "dependency_critical", "의존성 CRITICAL"),
                  ("scan", "docs_high", "문서 HIGH 이상"), ("scan", "top", "실행 코드 주요 지적"), ("scan", "coverage", "검사 범위(%)"),
-                 ("scan", "complete", "끝까지 검사함"),
+                 ("scan", "complete", "끝까지 검사함"), ("scan", "partial_files", safety.plain("scan.partial_files")),
                  ("deps", "applies", "의존성 검사 대상"), ("deps", "runtime_critical", "실행 의존성 CRITICAL"),
                  ("deps", "unscored", "실행 의존성 점수 없음"),
                  ("deps", "top", "의존성 주요 취약점"), ("net", "checked", "외부 전송 점검"),
@@ -2573,7 +2620,12 @@ FIELD_GUIDE = {
 
 def _field_guide(field: str, url: str, evidence: dict) -> str:
     names, place, what, write = FIELD_GUIDE[field]
-    lines = [f"<p><b>어디서 보나:</b> {_where(url, names, place)}</p>", f"<p><b>무엇을 보나:</b> {_e(what)}</p>",
+    scan = _parts(evidence)[1] if isinstance(evidence, dict) else {}
+    lines = ([f'<p class="partial"><b>스킬 검사가 일부만 봤다:</b> 먼저 직접 읽을 것: {_e(_unseen(scan))}. 그 파일과 근거 자세히의 '
+              f"{_e(safety.plain('scan.top'))}도 함께 읽고 실제 문제가 없으면 예를 적는다. 이 PC 밖에서 끝까지 한 스킬 검사 결과가 "
+              "있으면 '다른 곳에서 한 보안 검사' 칸에 적는 길도 있다.</p>"]
+             if field == "scan_reviewed" and _is_partial(scan) else [])
+    lines += [f"<p><b>어디서 보나:</b> {_where(url, names, place)}</p>", f"<p><b>무엇을 보나:</b> {_e(what)}</p>",
              f"<p><b>무엇을 적나:</b> {_e(write)}</p>"]
     auto = _auto_value(field, evidence)
     if auto:
@@ -2830,13 +2882,23 @@ def _command_block(record: dict) -> str:
             f'<pre class="tail">{_e(tail)}</pre></div>')
 
 
+def _step_word(result: object) -> str:
+    """The word shown for a step result: 실행함 for a run that finished (older runs stored 통과), 일부만 검사함 for a partial scan."""
+    return STEP_WORDS.get(str(result), str(result))
+
+
+def _step_cell(result: object) -> str:
+    word = _step_word(result)
+    return f'<span class="step-partial">{_e(word)}</span>' if word == PARTIAL_STEP else _e(word)
+
+
 def _step_details(steps: list[dict]) -> list[str]:
     """One closed <details> per step that ran a program; a step with no command has nothing to open."""
     out = []
     for step in steps:
         commands = [c for c in step.get("commands") or [] if isinstance(c, dict)]
         if commands:
-            out.append(f'<details class="step-detail"><summary>{_e(step["step"])} · {_e(step["result"])}</summary>'
+            out.append(f'<details class="step-detail"><summary>{_e(step["step"])} · {_e(_step_word(step["result"]))}</summary>'
                        f'<div class="step-body">{"".join(_command_block(c) for c in commands)}</div></details>')
     return out
 
@@ -2860,7 +2922,7 @@ def _result_text(job: dict, stages: list[dict], steps: list[dict]) -> str:
         lines.append(f"{title}: " + (", ".join(values) if values else "없음"))
     if steps:
         lines.append("근거 수집 항목:" if job.get("mode") == "rules" else "에이전트 확인 항목:")
-        lines += [f"- {s['step']}: {s['result']}" + (f" ({s['note']})" if s["note"] else "") for s in steps]
+        lines += [f"- {s['step']}: {_step_word(s['result'])}" + (f" ({s['note']})" if s["note"] else "") for s in steps]
     rules = result.get("rules")
     if rules:
         lines.append(f"규칙 파일: {rules['label']}")
@@ -2918,6 +2980,22 @@ def _parts(evidence: dict) -> tuple[dict, dict, dict, dict, dict]:
                  for name in ("repo", "scan", "deps", "net", "operator"))
 
 
+def _is_partial(scan: dict) -> bool:
+    """A skill scan ran but did not finish (the rules' `scan.complete 아니오`)."""
+    return scan.get("complete") == "아니오"
+
+
+def _unseen(scan: dict) -> str:
+    """The files the checker did not fully inspect, as the sentence names them."""
+    files = [str(path) for path in scan.get("partial_files") or [] if isinstance(path, str)]
+    name = safety.plain("scan.partial_files")
+    return f"{name}({', '.join(files)})" if files else name + "(어느 파일인지 근거에 없다. 근거 자세히의 검사 지적에서 찾는다)"
+
+
+def _unseen_sentence(scan: dict, tail: str) -> str:
+    return f" {_unseen(scan)}{tail}."
+
+
 def _clean_gaps(evidence: dict) -> list[tuple[str, str]]:
     """Why 알려진 결격 사유 is still open, as (kind, plain sentence): meta, last_commit, review, scan."""
     repo, scan, deps, net, operator = _parts(evidence)
@@ -2935,7 +3013,8 @@ def _clean_gaps(evidence: dict) -> list[tuple[str, str]]:
         gaps.append(("review", "사람이 아직 보안 검토를 하지 않았다. " + " ".join(causes)))
     if (scan.get("applies") == "예" and scan.get("complete") != "예" and repo.get("kind") not in (None, "none")
             and not operator.get("scan_tool")):
-        gaps.append(("scan", "스킬 검사를 끝까지 하지 못했다."))
+        gaps.append(("scan", "스킬 검사를 끝까지 하지 못했다." + (_unseen_sentence(scan, "은 사람이 읽어야 한다")
+                                                          if _is_partial(scan) else "")))
     return gaps
 
 
@@ -2977,6 +3056,18 @@ def _todo(text: str, url: str, names: tuple[str, ...] = (), place: str = "", for
     return f"<li>{_e(text)}" + (f'<span class="where">어디서 보나: {where}</span>' if where else "") + "</li>"
 
 
+def _partial_todo(scan: dict, elsewhere: bool, url: str, form: str) -> str:
+    """The to-do for a skill scan that saw only a part: read what it did not see, say yes if nothing is wrong, and only
+    then the other route (a scan finished elsewhere)."""
+    review = safety.plain("operator.scan_reviewed")
+    text = (f"스킬 검사기가 일부만 봤다. 직접 읽을 것: {_unseen(scan)}. 근거 자세히의 {safety.plain('scan.top')}도 함께 "
+            f"본다. 실제 문제가 없으면 근거 폼의 '{review}'에 예, 실제 문제면 아니오를 적는다.")
+    if elsewhere:
+        text += (f" 그 대신 이 PC 밖에서 끝까지 한 스킬 검사 결과가 있으면 근거 폼의 "
+                 "'다른 곳에서 한 보안 검사'에 적어도 된다.")
+    return _todo(text, url, ("repo", "security"), form=form)
+
+
 def _question_todos(question: str, evidence: dict | None, url: str, form: str) -> list[str]:
     """Numbered things to do for one open question, each with where to look; evidence None: general to-dos only."""
     if question == "usable":
@@ -3001,7 +3092,16 @@ def _question_todos(question: str, evidence: dict | None, url: str, form: str) -
                 _todo("업무 사용을 막지 않으면 카드의 source 답을 예로, 막으면 아니오로 고치고 다시 판정한다. 확인한 "
                       "주소는 근거 폼의 '확인한 출처 주소'에 남긴다.", url, form=form)]
     todos = []
-    for kind, _ in _clean_gaps(evidence) if evidence is not None else []:
+    gaps = _clean_gaps(evidence) if evidence is not None else []
+    kinds = [kind for kind, _ in gaps]
+    scan = _parts(evidence or {})[1]
+    # A partial scan: reading what the checker did not see comes first, the other route second, in one to-do.
+    partial = _is_partial(scan) and ("review" in kinds or "scan" in kinds)
+    for kind, _ in gaps:
+        if partial and kind in ("review", "scan"):
+            if kind == ("review" if "review" in kinds else "scan"):
+                todos.append(_partial_todo(scan, "scan" in kinds, url, form))
+            continue
         if kind == "meta":
             reason = _parts(evidence or {})[0].get("meta_error")
             todos.append(_todo((f"자동으로 읽지 못함: {reason}. " if reason else "")
@@ -3139,7 +3239,7 @@ def render_job(job: dict, key: str, recheck: bool | None = None) -> str:
                     f'<span class="state s-{stage["status"]}">{STATE_TEXT[stage["status"]]}</span>'
                     f'<span class="rail-time">{_e(_stage_time(stage))}</span>')
         if index == 1 and steps:
-            main.append('<ul class="sub">' + "".join(f"<li>{_e(s['step'])}: {_e(s['result'])}</li>" for s in steps) + "</ul>")
+            main.append('<ul class="sub">' + "".join(f"<li>{_e(s['step'])}: {_e(_step_word(s['result']))}</li>" for s in steps) + "</ul>")
         main.append("</li>")
     main += ["</ol>", "</aside>", '<div class="panel">']
     stage = stages[now]
@@ -3177,7 +3277,7 @@ def render_job(job: dict, key: str, recheck: bool | None = None) -> str:
     if steps:
         main.append(f"<div><h4>{'근거 수집 항목' if by_rules else '에이전트 확인 항목'}</h4>"
                     "<table><tr><th>단계</th><th>결과</th><th>메모</th></tr>")
-        main += [f'<tr><td>{_e(s["step"])}</td><td>{_e(s["result"])}</td><td>{_e(s["note"])}</td></tr>' for s in steps]
+        main += [f'<tr><td>{_e(s["step"])}</td><td>{_step_cell(s["result"])}</td><td>{_e(s["note"])}</td></tr>' for s in steps]
         main.append("</table></div>")
         details = _step_details(steps)
         if details:
