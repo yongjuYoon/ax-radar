@@ -63,6 +63,31 @@ def _telemetry_pattern(packages: str, urls: str, inits: str, other: str) -> re.P
 TELEMETRY_RE = [(entry[0], _telemetry_pattern(*entry[1:])) for entry in TELEMETRY]
 # The word `telemetry` as a key or call: counted in code and configuration only.
 TELEMETRY_KEY_RE = re.compile(r"(?<![\w-])telemetry[\"']?\s*[:=(]", re.IGNORECASE)
+# Hosted-model SDKs: a tool that imports one sends prompts out even when no URL is written. Local runtimes (ollama,
+# llama.cpp, transformers) are not listed. (label, package names)
+MODEL_SDKS = (
+    ("openai", r"openai(?:-go|-java|-node)?|langchain[_-]openai|@langchain/openai|@ai-sdk/openai|com\.openai"),
+    ("anthropic", r"anthropic(?:-sdk-go|-sdk-java)?|@anthropic-ai/[\w-]+|langchain[_-]anthropic|@langchain/anthropic"
+                  r"|@ai-sdk/anthropic|com\.anthropic"),
+    ("google-genai", r"google\.generativeai|google-generativeai|google-genai|google\s+import\s+genai|google\.genai"
+                     r"|@google/genai|@google/generative-ai|langchain[_-]google[\w-]*|@langchain/google[\w-]*"
+                     r"|google-cloud-aiplatform|vertexai"),
+    ("litellm", r"litellm"),
+    ("cohere", r"cohere(?:-ai)?"),
+    ("mistral", r"mistralai|@mistralai/[\w-]+|langchain[_-]mistralai"),
+    ("groq", r"groq(?:-sdk)?|@groq/[\w-]+|langchain[_-]groq"),
+)
+
+
+def _sdk_pattern(packages: str) -> re.Pattern:
+    forms = [rf"\b(?:import|from|require|using|use)\s*\(?\s*[\"']?(?:{packages})\b",   # import x; from x import y; require('x')
+             rf"[\"'](?:@[\w-]+/)?(?:{packages})(?:[\s<>=~!\[;^@][^\"'\n]*)?[\"']",  # "x", "x>=1", '@x/y'
+             rf"github\.com/[\w.-]+/(?:{packages})\b",                                 # Go import path, go.mod
+             rf"^\s*(?:{packages})\s*(?:[=<>~!;\[]|$)"]                                # requirements.txt
+    return re.compile("|".join(forms), re.IGNORECASE | re.MULTILINE)
+
+
+MODEL_SDK_RE = [(label, _sdk_pattern(packages)) for label, packages in MODEL_SDKS]
 OPT_OUT = (
     ("DO_NOT_TRACK", r"do_not_track"),
     ("--no-telemetry", r"--no-telemetry"),
@@ -183,6 +208,7 @@ def scan_tree(src: Path, max_bytes: int = 1_048_576, max_files: int = MAX_FILES,
     src = Path(src)
     telemetry: set[str] = set()
     model_hosts: set[str] = set()
+    model_sdks: set[str] = set()
     opt_out: set[str] = set()
     doc_names: set[str] = set()
     counts: dict[str, int] = {}
@@ -203,14 +229,16 @@ def scan_tree(src: Path, max_bytes: int = 1_048_576, max_files: int = MAX_FILES,
         files += 1
         opt_out.update(label for label, pattern in OPT_OUT_RE if pattern.search(text))
         found = {label for label, pattern in TELEMETRY_RE if pattern.search(text)}
+        sdk_found = {label for label, pattern in MODEL_SDK_RE if pattern.search(text)}
         hosts = [match.group(1).lower().rstrip(".-") for match in URL_RE.finditer(text)]
         models = {host for host in hosts if _on_host(host, MODEL_HOSTS)}
         if kind == "doc":
-            doc_names.update(found | models)
+            doc_names.update(found | models | sdk_found)
             continue
         if TELEMETRY_KEY_RE.search(text):
             found.add("telemetry")
         telemetry.update(found)
+        model_sdks.update(sdk_found)
         model_hosts.update(models)
         for host in hosts:
             if "." not in host or host in models:
@@ -223,6 +251,6 @@ def scan_tree(src: Path, max_bytes: int = 1_048_576, max_files: int = MAX_FILES,
             counts[host] = counts.get(host, 0) + 1
     top = sorted(counts, key=lambda host: (-counts[host], host))[:TOP_HOSTS]
     hosts = sorted(top)
-    return {"checked": "예", "files": files, "telemetry": sorted(telemetry), "model_hosts": sorted(model_hosts),
-            "hosts": hosts, "opt_out": sorted(opt_out), "doc_mentions": sorted(doc_names - telemetry - model_hosts),
-            "signals": len(telemetry) + len(model_hosts) + len(hosts), "truncated": "예" if truncated else "아니오"}
+    return {"checked": "예", "files": files, "telemetry": sorted(telemetry), "model_hosts": sorted(model_hosts), "model_sdks": sorted(model_sdks),
+            "hosts": hosts, "opt_out": sorted(opt_out), "doc_mentions": sorted(doc_names - telemetry - model_hosts - model_sdks),
+            "signals": len(telemetry) + len(model_hosts) + len(model_sdks) + len(hosts), "truncated": "예" if truncated else "아니오"}

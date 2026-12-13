@@ -164,3 +164,44 @@ def test_spec_dirs_skipped_only_at_top_or_under_test_roots(tmp_path):
     write(tmp_path, "src/spec/a.py", "U = 'https://kept-src-spec.io/'\n")
     write(tmp_path, "src/test/b.py", "U = 'https://skipped-test.io/'\n")
     assert scan_tree(tmp_path)["hosts"] == ["kept-src-spec.io"]
+
+
+def sdks(tmp_path, name, text):
+    write(tmp_path, name, text)
+    return scan_tree(tmp_path)
+
+
+def test_model_sdks_found_without_a_url(tmp_path):
+    cases = [("a.py", "from openai import OpenAI\n", "openai"), ("b.py", "import anthropic\n", "anthropic"),
+             ("c.py", "from google import genai\n", "google-genai"), ("d.py", "import google.generativeai as g\n", "google-genai"),
+             ("e.py", "import litellm\n", "litellm"), ("f.py", "from langchain_openai import ChatOpenAI\n", "openai"),
+             ("g.py", "from langchain_anthropic import X\n", "anthropic"),
+             ("h.js", "const o = require('openai')\n", "openai"), ("i.ts", "import A from '@anthropic-ai/sdk'\n", "anthropic"),
+             ("j.ts", "import { G } from '@google/genai'\n", "google-genai"), ("k.py", "import cohere\n", "cohere"),
+             ("l.py", "from mistralai import Mistral\n", "mistral"), ("m.py", "from groq import Groq\n", "groq"),
+             ("n.go", 'import (\n\t"github.com/openai/openai-go"\n)\n', "openai"),
+             ("o.go", 'import (\n\t"github.com/anthropics/anthropic-sdk-go"\n)\n', "anthropic"),
+             ("requirements.txt", "openai>=1.0\nrequests\n", "openai"),
+             ("package.json", '{"dependencies": {"@anthropic-ai/sdk": "^0.30"}}\n', "anthropic"),
+             ("go.mod", "require github.com/openai/openai-go v1.0.0\n", "openai"),
+             ("pyproject.toml", 'dependencies = ["litellm>=1.0", "rich"]\n', "litellm")]
+    for name, text, label in cases:
+        folder = tmp_path / name.replace(".", "_")
+        folder.mkdir()
+        result = sdks(folder, name, text)
+        assert result["model_sdks"] == [label], (name, result["model_sdks"])
+        assert result["signals"] >= 1, name
+
+
+def test_local_runtimes_and_prose_are_not_model_sdks(tmp_path):
+    write(tmp_path, "a.py", "import ollama\nimport llama_cpp\nimport transformers\n"
+                            "# data comes from the groq docs; openai is mentioned here\nx = 'hello'\n")
+    result = scan_tree(tmp_path)
+    assert result["model_sdks"] == [] and result["signals"] == 0
+
+
+def test_model_sdks_in_docs_are_only_mentions(tmp_path):
+    write(tmp_path, "README.md", "```python\nimport anthropic\n```\n")
+    write(tmp_path, "tests/t.py", "import openai\n")
+    result = scan_tree(tmp_path)
+    assert result["model_sdks"] == [] and result["signals"] == 0 and "anthropic" in result["doc_mentions"]
