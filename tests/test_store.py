@@ -52,3 +52,20 @@ def test_write_text_replaces_whole_file_and_leaves_no_temp(tmp_path):
     write_text(target, "new\n")
     assert target.read_bytes() == b"new\n"
     assert sorted(p.name for p in tmp_path.iterdir()) == ["radar.yaml"]
+
+
+def test_write_text_cleans_up_when_the_swap_fails(tmp_path, monkeypatch):
+    from pathlib import Path
+    from ax_radar.store import write_text
+    target = tmp_path / "radar.yaml"
+    target.write_bytes(b"old\n")
+
+    def refuse(self, other):
+        raise OSError("disk gone")
+    monkeypatch.setattr(Path, "replace", refuse)
+    try:
+        write_text(target, "new\n")
+    except OSError:
+        pass
+    assert target.read_bytes() == b"old\n"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["radar.yaml"]

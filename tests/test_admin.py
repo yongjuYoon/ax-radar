@@ -2412,3 +2412,9 @@ def test_job_page_survives_an_unreadable_radar_file(repo, skill, tools, running)
     (repo / "radar.yaml").write_text("", encoding="utf-8")  # what a reader sees mid-write without atomic replace
     status, _, body = app.request("GET", location)
     assert status == 200 and "작업 끝" in body
+
+
+def test_guarded_snapshot_skips_write_temp_files(repo):
+    (repo / "issues" / "2026-W50" / ".README.md.tmp").write_text("half", encoding="utf-8")
+    (repo / ".radar.yaml.ab12cd34.tmp").write_text("half", encoding="utf-8")
+    assert not any(rel.endswith(".tmp") for rel in admin._guarded(repo))

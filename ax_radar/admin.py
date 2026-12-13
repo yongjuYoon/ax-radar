@@ -126,7 +126,8 @@ def proof_note(checked: set[int], note: str) -> str:
 
 def _guarded(root: Path) -> dict[str, bytes]:
     """Contents of every file an agent run must not leave changed (except its one card)."""
-    files = {p: p.relative_to(root).as_posix() for p in (root / "issues").rglob("*") if p.is_file()}
+    files = {p: p.relative_to(root).as_posix() for p in (root / "issues").rglob("*")
+             if p.is_file() and not (p.name.startswith(".") and p.name.endswith(".tmp"))}  # store.write_text temps
     for name in ("radar.yaml", "RADAR.md"):
         if (root / name).is_file():
             files[root / name] = name

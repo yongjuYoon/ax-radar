@@ -1,6 +1,7 @@
 """URL normalisation, item ids and JSONL storage."""
 import hashlib
 import json
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
@@ -47,7 +48,7 @@ def utc_stamp(now: datetime) -> str:
 def write_text(path: Path, text: str) -> None:
     """Write through a temporary file and swap it in, so a reader never sees a half-written file."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_name(f".{path.name}.tmp")
+    temp = path.with_name(f".{path.name}.{time.time_ns():x}.tmp")
     try:
         temp.write_text(text, encoding="utf-8", newline="\n")
         try:
