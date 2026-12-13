@@ -2007,14 +2007,14 @@ def test_evidence_table_shows_repo_kind_and_empty_lists_as_none():
     page = badge_page({"repo": {"kind": "skills", "skills": 3}, "net": {"checked": "예", "signals": 0, "tags": []},
                        "deps": {"applies": "예", "top": []}})
     assert "저장소 형태" in page and "SKILL.md 폴더" in page
-    assert re.search(r"기능 태그[^<]*<span class=\"from\">자동</span></td><td>없음</td>", page)
+    assert re.search(r"분석기가 찾은 표시[^<]*<span class=\"from\">자동</span></td><td>없음</td>", page)
 
 
 # --- fix round 1 ---
 
 def test_truncated_net_scan_is_shown_in_the_table_and_the_step_note():
     page = badge_page({"net": {"checked": "예", "signals": 0, "truncated": "예"}})
-    assert re.search(r"외부 전송 점검 중단[^<]*<span class=\"from\">자동</span></td><td>예</td>", page)
+    assert re.search(r"외부 전송 점검이 중간에 멈췄나[^<]*<span class=\"from\">자동</span></td><td>예</td>", page)
 
 
 def test_step_note_says_a_stopped_check_is_no_proof(repo, skill, tools, tmp_path, monkeypatch):
@@ -2654,6 +2654,31 @@ def test_result_reading_conclusion_counts_the_five_questions():
     assert "연구 → 시범" in moved and "질문 5개 모두 확인" in moved
 
 
+def test_copied_result_uses_the_result_bands_words_and_the_band_is_neutral_when_nothing_changed():
+    job = reading_job(before="연구", after="시범")
+    text = admin._result_text(job, job["stages"], [])
+    assert "성공" not in text and "판정이 연구에서 시범으로 바뀌었다." in text
+    failed = reading_job(ok=False)
+    assert "작업이 실패했다." in admin._result_text(failed, failed["stages"], []) and "실패 -" not in admin._result_text(failed, failed["stages"], [])
+    same = admin.render_job(reading_job(), KEY, False)
+    assert '<p class="outcome same">' in same and "작업이 끝났다. 판정은 그대로 연구다." in same
+    assert '<p class="outcome yes">' in admin.render_job(job, KEY, False)
+
+
+def test_job_page_folds_the_analyzer_tags_and_escapes_them():
+    evidence = {**SOME_EVIDENCE, "net": {"checked": "예", "signals": 2, "truncated": "아니오",
+                                         "tags": ["AI.Library.GenerativeAI", "<script>x</script>"], "telemetry": [], "hosts": []}}
+    page = admin.render_job(reading_job(evidence=evidence), KEY, False)
+    assert "분석기가 찾은 표시 2개 보기" in page and "AI.Library.GenerativeAI" in page
+    assert "<script>x" not in page and "&lt;script&gt;x" in page
+
+
+def test_narrow_screen_css_drops_the_label_colon_on_a_colspan_row_and_the_home_title_breaks_after_a_slash():
+    page = admin.render_job(reading_job(), KEY, False)
+    assert ".stack td[colspan]::before { content: none; }" in page
+    assert ".row-title" in page and "overflow-wrap: anywhere" not in re.search(r"\.row-title \{[^}]*\}", page).group(0)
+
+
 def test_result_reading_has_five_question_lines_with_marks():
     block = reading_block(admin.render_job(reading_job(fired=[{"question": "fit", "answer": "예", "id": "x",
                                                                "reason": "이유 문장"}]), KEY, True))
@@ -2875,7 +2900,7 @@ def test_clean_gaps_use_the_safety_sentences():
     gaps = dict(admin._clean_gaps(evidence))
     assert admin.safety.deps_row(deps, {})["text"] in gaps["review"]
     assert admin.safety.scan_row({"applies": "예"}, evidence["repo"], {})["text"] in gaps["review"]
-    assert "위험도를 모르는 취약점 3건" in gaps["review"]
+    assert "위험도가 아직 매겨지지 않은 취약점 3건" in gaps["review"]
     unread = {"repo": {"meta_error": "GitHub에 접속하지 못했다"}}
     assert admin.safety.meta_unknown_text(unread["repo"]) == dict(admin._clean_gaps(unread))["meta"]
     failed = {"deps": {"applies": "확인 못함"}}
@@ -2931,7 +2956,16 @@ def test_scan_coverage_is_read_per_skill_not_from_the_top_value(tmp_path, multi)
                                     ("complete", "ok.md")])
     got = read_report(tmp_path, real_report([skill_], multi=multi), multi)
     assert got["coverage"] == 77.78 and got["complete"] == "아니오"  # 7 of 9 components, not the top 0.0
-    assert got["partial_files"] == ["SKILL.md", "docs/a.md"]
+    assert got["partial_files"] == ["s/SKILL.md", "s/docs/a.md"]  # prefixed with the skill folder
+
+
+def test_partial_files_name_their_skill_and_only_incomplete_scans_keep_them(tmp_path):
+    one = skill_part("graphify", exceptions=[("partial", "SKILL.md")])
+    two = {**skill_part("other", exceptions=[("partial", "SKILL.md")]), "path": "tools/other"}
+    got = read_report(tmp_path, real_report([one, two]))
+    assert got["partial_files"] == ["graphify/SKILL.md", "tools/other/SKILL.md"]  # same file name in two skills stays two
+    done = skill_part("g", total=4, scanned=4, percent=100.0, status="complete", exceptions=[("partial", "SKILL.md")])
+    assert "partial_files" not in read_report(tmp_path, real_report([done]))  # a complete scan has none to read
 
 
 def test_scan_coverage_of_several_skills_is_weighted_by_components(tmp_path):
@@ -2965,7 +2999,7 @@ def test_partial_files_are_unique_ordered_capped_and_merged(tmp_path):
                                                                         ("partial", "f0.md"), ("partial", "f9.md"),
                                                                         ("partial", "f10.md")])
     got = read_report(tmp_path, real_report([many]))
-    assert got["partial_files"] == names[:8] + ["s.md", "x.md"] and len(got["partial_files"]) == 10
+    assert got["partial_files"] == ["s/" + n for n in names[:8]] + ["s/s.md", "s/x.md"] and len(got["partial_files"]) == 10
     one = {**part(coverage=50.0, files=10, complete="아니오"), "partial_files": names[:6]}
     two = {**part(coverage=50.0, files=10, complete="아니오"), "partial_files": names[4:12]}
     merged = admin.merge_skill_scans([one, two])
@@ -3016,6 +3050,58 @@ def test_partial_scan_todo_first_says_to_read_the_files_the_checker_did_not_see(
     assert sum("검사기가 다 보지 못한 파일" in t for t in todos) == 1
 
 
+def test_evidence_table_labels_and_form_names_come_from_the_one_plain_name_table():
+    from ax_radar import safety
+    for part, field, label in admin.EVIDENCE_ROWS:
+        assert label == safety.plain(f"{part}.{field}") != f"{part}.{field}", (part, field)
+    assert not hasattr(admin, "FIELD_PLAIN")
+    for key in ("card.trial.verified", "net.checked", "net.signals", "net.tags", "net.truncated"):
+        assert safety.plain(key) != key
+    assert safety.plain("net.tags") == "분석기가 찾은 표시"
+    assert safety.plain("operator.scan_tool") == "다른 곳에서 한 보안 검사"
+
+
+def test_no_leftover_old_names_in_what_the_pages_and_the_rules_say():
+    rules_text = (ROOT / "rules" / "promote.yaml").read_text(encoding="utf-8")
+    assert "점수 없는 취약점" not in rules_text
+    from ax_radar import safety
+    sample = {"repo": {"kind": "skills", "last_commit": date.today()}, "scan": {"applies": "예", "complete": "아니오",
+              "tool": "SkillSpector 1"}, "deps": {"applies": "예", "unscored": 2, "runtime_critical": 0},
+              "net": {"checked": "예", "signals": 1, "tags": ["t"]}}
+    text = json.dumps(safety.summarize(sample, GH), ensure_ascii=False)
+    for old in ("스킬 검사", "기능 태그", "위험도를 모르는"):
+        assert old not in text, old
+
+
+def partial_hints(evidence):
+    rules = load_rules(ROOT / "rules" / "promote.yaml")
+    card = {"url": GH, "criteria": {}, "trial": {}}
+    outcome = admin.evaluate(rules, evidence, card)
+    return admin._hints(rules, outcome, evidence, card)["clean"]
+
+
+def test_partial_scan_hint_sends_the_reader_to_the_unseen_files_first_and_never_says_findings_do_not_count():
+    hint = partial_hints(PARTIAL_EVIDENCE)[0]
+    assert "판정에 쓰지 않는다" not in hint and "범위 77.78%" in hint
+    assert "SKILL.md" in hint and "docs/guide.md" in hint
+    assert hint.index("보안 검토(사람)") < hint.index("다른 곳에서 한 보안 검사")  # the human review comes first
+    for line in admin._hint_lines(hint):
+        assert "판정에 쓰지 않는다" not in line
+
+
+def test_hint_rendering_escapes_what_the_scan_and_the_net_check_found():
+    evidence = {**PARTIAL_EVIDENCE, "scan": {**PARTIAL_EVIDENCE["scan"], "partial_files": ["x/<script>1</script>.md"],
+                                             "top": ["HIGH Code Execution <script>2</script>.py:1 \u2014 p"]},
+                "net": {"checked": "예", "signals": 2, "truncated": "아니오", "tags": ["<script>3</script>"],
+                        "hosts": ["<script>4</script>.example"]}}
+    hints = partial_hints(evidence) + admin._hints(
+        load_rules(ROOT / "rules" / "promote.yaml"),
+        admin.evaluate(load_rules(ROOT / "rules" / "promote.yaml"), evidence, {"url": GH, "criteria": {}, "trial": {}}),
+        evidence, {"url": GH, "criteria": {}, "trial": {}}).get("data", [])
+    rendered = "".join(admin._hint_item(h) for h in hints)
+    assert "<script" not in rendered and "&lt;script&gt;" in rendered
+
+
 def test_partial_scan_gap_names_the_files():
     gaps = dict(admin._clean_gaps(PARTIAL_EVIDENCE))
     assert "SKILL.md" in gaps["scan"] and "검사기가 다 보지 못한 파일" in gaps["scan"]
@@ -3040,7 +3126,7 @@ RULE_HINT_A = "clean-operator-scan-critical(아니오): 없는 근거 operator.s
 RULE_HINT_B = ("clean-ok-scanned(예): 없는 근거 scan.complete, deps.applies; 맞지 않은 근거 scan.code_high - "
                "끝까지 한 보안 검사 결과가 모두 필요하다")
 DATA_HINT = ("코드에서 밖으로 나가는 신호를 찾아 자동 규칙이 정하지 않는다: 외부 주소 a.example.com, b.example.com; "
-             "기능 태그 AI.Library.GenerativeAI, CloudServices.Code.CI.TravisCI. 사내 자료가 실제로 나가는지 보고 적는다.")
+             "분석기가 찾은 표시 AI.Library.GenerativeAI, CloudServices.Code.CI.TravisCI. 사내 자료가 실제로 나가는지 보고 적는다.")
 CHECKED = [{"id": "clean-ok-scanned", "question": "clean", "answer": "예", "matched": False,
             "failed": ["scan.complete", "deps.applies"]},
            {"id": "data-ok", "question": "data", "answer": "예", "matched": True, "failed": []}]
@@ -3089,7 +3175,7 @@ def test_missing_evidence_is_one_list_item_per_rule_and_per_finding_inside_a_fol
     assert sum("clean-ok-scanned" in i for i in items) == 1
     assert sum("Incomplete referenced artifact analysis" in i for i in items) == 1  # one finding, one item
     assert sum("Tool Misuse" in i for i in items) == 1
-    assert "스킬 검사를 끝까지 했나" in block and "scan.complete" not in block.replace("<code>", "")  # plain names first
+    assert "보안 검사를 끝까지 했나" in block and "scan.complete" not in block.replace("<code>", "")  # plain names first
     assert "(scan.top)" not in block and "다른 곳에서 한 보안 검사 결과가 있으면 적는다" in block
     assert "분석기가 찾은 표시 2개" in block and "AI.Library.GenerativeAI" not in block  # tags are counted, not listed
 
@@ -3105,7 +3191,7 @@ def test_rule_table_is_folded_with_a_count_and_plain_question_and_condition_name
     body = fold_named(page, "규칙 자세히")
     assert "<table" in body and "결격 사유" in body and "자료 반출" in body
     assert ">clean<" not in body and "scan.complete" not in body
-    assert "스킬 검사를 끝까지 했나" in body and "의존성 검사 대상인가" in body
+    assert "보안 검사를 끝까지 했나" in body and "의존성 검사 대상인가" in body
     assert 'data-label="질문"' in body and 'class="rule-id"' in body  # narrow screens: "이름: 값" rows
 
 
@@ -3159,6 +3245,13 @@ def home_page(criteria, evidence=None, verdict="연구", judged_by="AI"):
     cards = [{"week": "2026-W50", "file": "skill.md", "title": "Skill Tool", "one_liner": "o", "url": "https://github.com/o/r",
               "body": ""}]
     return admin.render_admin([entry], cards, KEY, [], "", None, {("2026-W50", "skill.md"): evidence or {}})
+
+
+def test_home_row_title_breaks_after_a_slash_and_escapes_the_name():
+    entry = {"name": "mattpocock/skills <b>", "verdict": "연구", "judged_by": "AI", "week": "2026-W50", "what": "w",
+             "reason": "r", "criteria": {}, "url": "https://github.com/o/r"}
+    page = admin.render_admin([entry], [], KEY, [], "", None, {})
+    assert '<span class="row-title">mattpocock/<wbr>skills &lt;b&gt;</span>' in page
 
 
 ALL_YES = {"usable": "예", "fit": "예", "data": "예", "source": "예", "clean": "예", "proof": "모름"}

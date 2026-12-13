@@ -9,7 +9,7 @@ from datetime import date, datetime
 
 LEVELS = ("ok", "read", "unknown", "none")
 ROW_STATES = ("ok", "read", "unknown", "na")
-ROW_NAMES = ("저장소 상태", "스킬 검사", "의존성", "외부 전송")
+ROW_NAMES = ("저장소 상태", "보안 검사", "의존성", "외부 전송")
 LABELS = {"ok": "문제 없음", "read": "사람이 읽어야 함", "unknown": "확인 못 함", "none": "점검 대상 아님"}
 # What the reader does next, one sentence per level (shown under the headline).
 ADVICE = {"ok": "써 봐도 된다. 다만 자동 점검이 안전을 보증하지는 않는다.",
@@ -33,17 +33,29 @@ SECTIONS = ("repo", "scan", "deps", "net", "operator")
 # name, or as `field=value` (`repo.kind=none`), and gives the key back unchanged when the table has nothing.
 PLAIN = {
     "repo.kind": "저장소 형태", "repo.last_commit": "마지막 커밋", "repo.license": "라이선스",
-    "scan.applies": "보안 검사 대상인가", "scan.complete": "스킬 검사를 끝까지 했나",
+    "repo.collected": "수집한 날", "repo.skills": "SKILL.md 폴더", "repo.archived": "보관 여부",
+    "repo.advisories": "보안 공지", "repo.advisories_open": "고쳐지지 않은 보안 공지 수",
+    "repo.meta_source": "보관·보안 공지를 읽은 곳", "repo.meta_date": "보관·보안 공지를 읽은 날",
+    "repo.meta_error": "보관·보안 공지를 자동으로 읽지 못한 이유",
+    "scan.applies": "보안 검사 대상인가", "scan.complete": "보안 검사를 끝까지 했나",
+    "scan.tool": "보안 검사 도구", "scan.date": "보안 검사를 한 날",
     "scan.code_critical": "실행 코드의 치명(CRITICAL) 지적 수", "scan.code_high": "실행 코드의 높음(HIGH) 지적 수",
+    "scan.dependency_critical": "보안 검사가 센 의존성의 치명(CRITICAL) 지적 수",
+    "scan.docs_high": "문서의 높음(HIGH) 이상 지적 수",
     "scan.coverage": "검사 범위(%)", "scan.top": "실행 코드 주요 지적",
     "scan.partial_files": "검사기가 다 보지 못한 파일", "scan.recommendation": "검사 권고",
     "deps.applies": "의존성 검사 대상인가", "deps.runtime_critical": "실행에 쓰는 부품의 치명 취약점 수",
     "deps.unscored": "실행에 쓰는 부품의 위험도가 아직 매겨지지 않은 취약점 수", "deps.top": "의존성 주요 취약점",
+    "net.checked": "외부 전송 점검을 했나", "net.signals": "외부 전송 신호 수", "net.truncated": "외부 전송 점검이 중간에 멈췄나",
+    "net.telemetry": "사용 통계 도구", "net.model_hosts": "외부 모델 API", "net.model_sdks": "모델 SDK",
+    "net.hosts": "외부 주소", "net.tags": "분석기가 찾은 표시",
     "check.archived": "보관 처리됐나", "check.advisories": "고쳐지지 않은 보안 공지가 있나",
-    "operator.scan_reviewed": "보안 검토(사람)", "operator.scan_code_critical": "그 검사의 실행 코드 치명 지적 수",
-    "operator.scan_code_high": "그 검사의 실행 코드 높음 지적 수", "operator.scan_recommendation": "그 검사의 권고",
-    "operator.scan_tool": "다른 곳에서 한 검사", "operator.scan_date": "그 검사를 한 날",
-    "operator.data_out": "자료가 밖으로 나가나",
+    "card.trial.verified": "카드에 적힌 실제로 돌려 본 기록",
+    "operator.archived": "보관 여부", "operator.advisories": "보안 공지", "operator.data_out": "자료가 밖으로 나가나",
+    "operator.source_link": "출처", "operator.scan_reviewed": "보안 검토(사람)", "operator.scan_review_note": "검토 메모",
+    "operator.scan_tool": "다른 곳에서 한 보안 검사", "operator.scan_date": "그 검사를 한 날",
+    "operator.scan_recommendation": "그 검사의 권고", "operator.scan_code_critical": "그 검사의 실행 코드 치명 지적 수",
+    "operator.scan_code_high": "그 검사의 실행 코드 높음 지적 수", "operator.date": "운영자가 적은 날",
     "none": "스킬 폴더가 없는 저장소", "skills": "스킬 폴더가 있는 저장소", "plugin": "플러그인 저장소",
     "marketplace": "스킬 모음 저장소",
     "SAFE": RECOMMENDATION_TEXT["SAFE"], "CAUTION": RECOMMENDATION_TEXT["CAUTION"],
@@ -167,12 +179,12 @@ def scan_row(scan: dict, repo: dict, operator: dict) -> dict:
     partial_reviewed = reviewed == "예" and scan.get("complete") == "아니오"  # as the rules do
     if reviewed == "예" and (kind == "none" or scan.get("complete") == "예" or partial_reviewed):
         if kind == "none":
-            return _row(name, "ok", "스킬 검사기가 볼 것이 없는 저장소를 사람이 검토했다"
-                                    "(의존성, 외부 전송, 기능 태그를 읽고 문제없다고 봤다).", numbers)
+            return _row(name, "ok", "보안 검사(SkillSpector)가 볼 것이 없는 저장소를 사람이 검토했다"
+                                    "(의존성, 외부 전송, 분석기가 찾은 표시를 읽고 문제없다고 봤다).", numbers)
         if scan.get("complete") != "예":
-            return _row(name, "ok", "스킬 검사기가 일부만 본 저장소를 사람이 검토했다(검사기가 다 보지 못한 파일과 지적을 "
+            return _row(name, "ok", "보안 검사(SkillSpector)가 일부만 본 저장소를 사람이 검토했다(검사기가 다 보지 못한 파일과 지적을 "
                                     "읽고 문제없다고 봤다).", numbers)
-        return _row(name, "ok", "스킬 검사기의 지적을 사람이 검토했다(읽고 문제없다고 봤다).", numbers)
+        return _row(name, "ok", "보안 검사의 지적을 사람이 검토했다(읽고 문제없다고 봤다).", numbers)
     recommendation = operator.get("scan_recommendation")
     if recommendation in RECOMMENDATION_TEXT:
         if recommendation != "SAFE":
@@ -181,21 +193,21 @@ def scan_row(scan: dict, repo: dict, operator: dict) -> dict:
     applies = scan.get("applies")
     tool = _plain(scan.get("tool"))
     if applies == "아니오":
-        return _row(name, "na", "해당 없음(스킬 폴더가 없다). 스킬 검사기는 SKILL.md가 든 폴더만 검사한다.")
+        return _row(name, "na", "해당 없음(스킬 폴더가 없다). 보안 검사(SkillSpector)는 SKILL.md가 든 폴더만 검사한다.")
     if kind == "none" and not tool:
-        return _row(name, "unknown", "코드 검사를 하지 않았다. 스킬 검사기는 SKILL.md가 든 폴더만 검사하는데, "
+        return _row(name, "unknown", "보안 검사를 하지 않았다. 보안 검사(SkillSpector)는 SKILL.md가 든 폴더만 검사하는데, "
                                      "이 저장소(MCP 서버나 플러그인 등)에는 그런 폴더가 없다. 사람이 검토해야 한다.")
     if not tool:
         if kind in SKILL_KINDS:
             return _row(name, "unknown", "스킬 폴더가 있는데 검사 결과가 없다. 검사기가 없거나 검사가 실패했다.")
-        return _row(name, "unknown", "스킬 검사를 하지 못했다.")
+        return _row(name, "unknown", "보안 검사를 하지 못했다.")
     recommendation = _plain(scan.get("recommendation"))
     critical, high = _count(scan.get("code_critical")), _count(scan.get("code_high"))
     if recommendation in ("CAUTION", "DO_NOT_INSTALL") or critical or high:
-        return _row(name, "read", "스킬 검사기가 지적한 것이 있다. 지적이 실제 문제인지 사람이 읽어야 한다.", numbers)
+        return _row(name, "read", "보안 검사가 지적한 것이 있다. 지적이 실제 문제인지 사람이 읽어야 한다.", numbers)
     if scan.get("complete") != "예" or recommendation != "SAFE":
         return _row(name, "unknown", "검사를 끝까지 하지 못해 일부만 봤다. 나머지는 보지 못했다.", numbers)
-    return _row(name, "ok", "스킬 검사기가 끝까지 검사했고 지적이 없다.", numbers)
+    return _row(name, "ok", "보안 검사가 끝까지 검사했고 지적이 없다.", numbers)
 
 
 DEPS_UNKNOWN = "의존성(이 도구가 가져다 쓰는 부품)의 알려진 취약점을 조회하지 못했다."
@@ -221,7 +233,7 @@ def deps_row(deps: dict, operator: dict) -> dict:
     if runtime:
         found.append(f"실행에 쓰는 부품에 치명 취약점(이미 공개된 보안 구멍) {runtime}건이 있다.")
     if unscored:
-        found.append(f"실행에 쓰는 부품에 위험도를 모르는 취약점 {unscored}건이 있다(치명일 수도 있다).")
+        found.append(f"실행에 쓰는 부품에 위험도가 아직 매겨지지 않은 취약점 {unscored}건이 있다(치명일 수도 있다).")
     if found:
         return _row(name, "read", " ".join(found) + " 고친 버전이 나왔는지 본다.", numbers)
     if vulns:

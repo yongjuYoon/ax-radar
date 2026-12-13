@@ -860,6 +860,20 @@ def criteria_html(page=None):
     return section(page or render(), "criteria")
 
 
+def test_criteria_tab_says_the_fit_answer_in_reader_words_while_the_rubric_keeps_the_agent_pointer():
+    from ax_radar.rubric import CRITERIA
+    fit = next(c for c in CRITERIA if c["id"] == "fit")
+    assert "CONTEXT.md" in fit["yes"]
+    text = text_of(criteria_html())
+    assert "이 화면의 직군 설명에 적힌 업무" in text and "CONTEXT.md" not in text
+
+
+def test_entry_ids_stay_distinct_when_a_suffixed_slug_is_already_a_name():
+    ids = site.entry_ids([{"name": n} for n in ("a b", "a b 2", "a-b")])
+    assert len(set(ids.values())) == 3, ids
+    assert ids == site.entry_ids([{"name": n} for n in ("a-b", "a b 2", "a b")])  # input order does not matter
+
+
 def test_criteria_section_comes_from_rubric():
     page = render([entry()])
     help_html = criteria_html(page)
@@ -869,6 +883,8 @@ def test_criteria_section_comes_from_rubric():
         for key in ("question", "yes", "no", "unknown"):
             if key == "yes" and c.get("yes_items"):
                 assert esc(c["yes_lead"]) in help_html and all(esc(item) in help_html for item in c["yes_items"])
+            elif c["id"] == "fit" and key == "yes":
+                assert esc(site.READER_FIT_YES) in help_html  # the rubric's own wording points agents to CONTEXT.md
             else:
                 assert esc(c[key]) in help_html
     for _, _, sentence in RULES:
@@ -1276,12 +1292,12 @@ def test_safety_section_is_built_from_the_evidence():
     head = between(shown, '<header class="detail-head">', "</header>")
     assert "status s-read" in head and "사람이 읽어야 함" in head          # the small signal next to the verdict
     safety_part = between(shown, '<section class="safety', "</section>")
-    assert "사람이 읽어야 함" in safety_part and "스킬 검사" in safety_part
+    assert "사람이 읽어야 함" in safety_part and "보안 검사" in safety_part
     rows_part = fold(safety_part, "점검 항목 보기")
-    for name in ("저장소 상태", "스킬 검사", "의존성", "외부 전송"):
+    for name in ("저장소 상태", "보안 검사", "의존성", "외부 전송"):
         assert name in rows_part
     assert not re.match(r"<details[^>]*\bopen\b", rows_part)
-    assert rows_part.index("스킬 검사") < rows_part.index("저장소 상태")      # what needs a reader comes first
+    assert rows_part.index("보안 검사") < rows_part.index("저장소 상태")      # what needs a reader comes first
     assert "미검사" not in shown
 
 

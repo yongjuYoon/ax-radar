@@ -78,7 +78,7 @@ OPERATOR_CHOICES = {"archived": ("아니오", "예"), "advisories": ("없음", "
                     "scan_recommendation": ("SAFE", "CAUTION", "DO_NOT_INSTALL"), "scan_reviewed": ("예", "아니오")}
 OPERATOR_COUNTS = ("scan_code_critical", "scan_code_high")
 OPERATOR_LABELS = {"archived": "보관(archived) 여부", "advisories": "고쳐지지 않은 보안 공지", "data_out": "사내 자료 반출",
-                   "source_link": "확인한 출처 주소", "scan_tool": "보안 검사 도구(다른 곳에서 한 검사)",
+                   "source_link": "확인한 출처 주소", "scan_tool": "보안 검사 도구(다른 곳에서 한 보안 검사)",
                    "scan_date": "검사한 날", "scan_recommendation": "검사 권고",
                    "scan_code_critical": "실행 코드 CRITICAL 수", "scan_code_high": "실행 코드 HIGH 수",
                    "scan_reviewed": "보안 검토(사람)", "scan_review_note": "검토 메모"}
@@ -91,7 +91,7 @@ SCAN_ELSEWHERE = ("카드가 MCP 서버, 스킬, 플러그인이거나 설치가
                   "좁다). 다른 곳에서 한 보안 검사 결과를 근거 폼에 적는다.")
 NO_OSV = "OSV-Scanner가 설치돼 있지 않아 건너뛴다. 설치해 PATH에 osv-scanner 명령을 두면 의존성 취약점을 본다."
 NO_APPINSPECTOR = ("Application Inspector가 설치돼 있지 않아 건너뛴다(선택). 내장 점검만으로 외부 전송을 확인한다. "
-                   "설치해 PATH에 ApplicationInspector.CLI를 두면 기능 태그도 본다.")
+                   "설치해 PATH에 ApplicationInspector.CLI를 두면 분석기가 찾은 표시도 본다.")
 IN_REPO_SKILLSPECTOR = ("저장소 안(예: .venv)의 skillspector는 저장소 안에 있어 쓰지 않는다. "
                         "저장소 밖에 설치한다(예: pipx install skillspector).")
 IN_REPO_GIT = "저장소 안의 git은 저장소 안에 있어 쓰지 않는다. 저장소 밖에 설치한 git을 PATH에 둔다."
@@ -609,7 +609,7 @@ def _scan_extent(data: dict) -> tuple[object, float | int | None, list[str]]:
     `analysis_completeness` counts its components: coverage is the average over the skills, weighted by their
     component counts (scanned over total when both are given, else the skill's `coverage_percent`), and the status is
     `complete` only when every one of those skills says so. Without a usable per-skill value the top value is used.
-    `files` are the paths SkillSpector saw only in part or not at all, in first-seen order.
+    `files` are the paths SkillSpector saw only in part or not at all, each led by its skill folder, in first-seen order.
     """
     top = data.get("analysis_completeness") if isinstance(data.get("analysis_completeness"), dict) else {}
     rows, files, unusable = [], [], False
@@ -620,9 +620,12 @@ def _scan_extent(data: dict) -> tuple[object, float | int | None, list[str]]:
         exceptions = done.get("ledger_exceptions")
         for item in exceptions if isinstance(exceptions, list) else []:
             path = item.get("path") if isinstance(item, dict) else None
-            if (isinstance(path, str) and path and str(item.get("outcome") or "").lower() in PARTIAL_OUTCOMES
-                    and path not in files):
-                files.append(path)
+            if isinstance(path, str) and path and str(item.get("outcome") or "").lower() in PARTIAL_OUTCOMES:
+                folder = next((str(skill[key]) for key in ("path", "name") if isinstance(skill.get(key), str)
+                               and skill[key]), "")
+                place = f"{folder.strip('/')}/{path}" if folder.strip("/") else path  # which skill the file sits in
+                if place not in files:
+                    files.append(place)
         total, scanned, percent = (_number(done.get(key)) for key in
                                    ("total_components", "scanned_components", "coverage_percent"))
         if scanned is not None and total and 0 <= scanned <= total:
@@ -661,7 +664,7 @@ def read_scan(path: Path) -> dict:
     if coverage is not None:
         out["coverage"] = coverage
     out["complete"] = "예" if _is_complete(status, coverage) else "아니오"
-    if partial_files:
+    if partial_files and out["complete"] == "아니오":
         out["partial_files"] = partial_files
     return out
 
@@ -703,7 +706,7 @@ def read_multi_scan(path: Path) -> dict:
     if coverage is not None:
         out["coverage"] = coverage
     out["complete"] = "예" if _is_complete(status, coverage) else "아니오"
-    if partial_files:
+    if partial_files and out["complete"] == "아니오":
         out["partial_files"] = partial_files
     out["files"] = int(_number(done.get("total_files")) or 0)
     return out
@@ -1129,7 +1132,7 @@ def _net_scan(root: Path, src: Path, run_dir: Path, steps: list[dict]) -> dict:
     steps.append({"step": "외부 전송 확인(내장 점검)", "result": "실행함",
                   "note": f"파일 {net['files']}개, 신호 {net['signals']}개" + (f": {'; '.join(shown)}" if shown else "")
                   + (". 점검이 한도에서 멈췄으니 신호 0개가 반출이 없다는 증거가 아니다" if net.get("truncated") == "예" else "")})
-    name = "기능 태그(Application Inspector)"
+    name = "분석기가 찾은 표시(Application Inspector)"
     exe = None
     for program in APPINSPECTOR_NAMES:
         exe = _find_exe(root, program)
@@ -1481,14 +1484,15 @@ def _hints(rules: dict, outcome: dict, evidence: dict, card: dict) -> dict[str, 
     if "data" in hints and net.get("checked") == "예" and (net.get("signals") or net.get("tags")):
         found = [f"{label} {', '.join(str(v) for v in net.get(key) or [])}"
                  for key, label in (("telemetry", "사용 통계"), ("model_hosts", "외부 모델 API"), ("model_sdks", "모델 SDK"),
-                                    ("hosts", "외부 주소"), ("tags", "기능 태그"), ("opt_out", "끄는 방법"))
+                                    ("hosts", "외부 주소"), ("tags", "분석기가 찾은 표시"), ("opt_out", "끄는 방법"))
                  if net.get(key)]
         hints["data"].insert(0, "코드에서 밖으로 나가는 신호를 찾아 자동 규칙이 정하지 않는다: " + "; ".join(found)
                                 + ". 사내 자료가 실제로 나가는지 보고 근거 폼의 사내 자료 반출에 적는다.")
     if "clean" in hints and scan.get("complete") == "아니오":
         covered = f"범위 {scan['coverage']}%" if scan.get("coverage") is not None else "범위 모름"
-        hints["clean"].insert(0, f"보안 검사가 끝까지 되지 않았다({covered}). 부분 검사의 지적은 판정에 쓰지 않는다. "
-                                 "다른 곳에서 끝까지 한 검사 결과가 있으면 근거 폼에 적는다.")
+        hints["clean"].insert(0, f"보안 검사가 일부만 봤다({covered}). 직접 읽을 것: {_unseen(scan)}과 {safety.plain('scan.top')}. "
+                                 f"문제없으면 근거 폼의 '{safety.plain('operator.scan_reviewed')}'에 예를 적는다. "
+                                 "그 대신 다른 곳에서 한 보안 검사 결과를 근거 폼에 적어도 된다.")
     return hints
 
 
@@ -2089,7 +2093,7 @@ h2 { font-size: 1.625rem; font-weight: 800; letter-spacing: -0.02em; }
 .row:hover::before, .item[open] > .row::before { opacity: 1; }
 .item[open] > .row { background: var(--accent-soft); }
 .row-name { display: flex; align-items: center; gap: 0.5rem; min-width: 0; font-weight: 700; }
-.row-title { display: -webkit-box; min-width: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere;
+.row-title { display: -webkit-box; min-width: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: break-word;
   text-overflow: ellipsis; }
 .row-sum { display: grid; min-width: 0; }
 .row-line { overflow: hidden; color: var(--sub); font-size: var(--text-aux); text-overflow: ellipsis; white-space: nowrap; }
@@ -2195,6 +2199,7 @@ h2 { font-size: 1.625rem; font-weight: 800; letter-spacing: -0.02em; }
 .outcome { display: flex; flex-wrap: wrap; gap: 0.375rem 0.75rem; align-items: center; margin: 0; padding: 0.75rem 1rem; border-radius: 12px; font-weight: 700; }
 .outcome .outcome-note { flex-basis: 100%; font-size: var(--text-aux); font-weight: 400; }
 .outcome.yes { background: var(--ok-bg); color: var(--ok-ink); }
+.outcome.same { background: var(--page); border: 1px solid var(--line); color: var(--ink); }
 .outcome.no { background: var(--fail-bg); color: var(--fail-ink); }
 table { width: 100%; border-collapse: collapse; font-size: var(--text-aux); }
 th, td { padding: 0.4375rem 0.625rem; border-top: 1px solid var(--line); text-align: left; vertical-align: top; font-size: var(--text-aux); }
@@ -2336,6 +2341,7 @@ th { color: var(--muted); font-size: 0.8125rem; font-weight: 800; border-top: 0;
   .stack tr { padding: 0.5rem 0; border-top: 1px solid var(--line); }
   .stack td { padding: 0.125rem 0; border: 0; }
   .stack td::before { content: attr(data-label) ": "; color: var(--muted); font-weight: 700; }
+  .stack td[colspan]::before { content: none; }
   .evidence-table tr { padding: 0.375rem 0; border-top: 1px solid var(--line); }
   .evidence-table td { padding: 0; border: 0; }
 }
@@ -2413,9 +2419,6 @@ NAV = (("promote", "연구 → 시범"), ("proof", "시범 → 채택"), ("other
 # The short name of each question: the home list says which are still open ("남은 질문: 결격 사유"), the job page titles them.
 SHORT_QUESTION = {"usable": "쓸 수 있는 물건", "fit": "업무에 쓸 곳", "data": "자료 반출", "source": "출처와 이용 조건",
                   "clean": "결격 사유", "proof": "써 본 결과"}
-# Names for rule fields the shared table (safety.PLAIN) does not cover.
-FIELD_PLAIN = {"card.trial.verified": "카드에 적힌 실제로 돌려 본 기록", "net.checked": "외부 전송 점검을 했나",
-               "net.signals": "외부 전송 신호 수", "net.tags": "분석기가 찾은 표시", "net.truncated": "외부 전송 점검이 중간에 멈췄나"}
 # What a question needs to become 예, as a list (the card's one-sentence form is not a list).
 NEEDED_ITEMS = {"clean": ("최근 1년 안에 갱신됨", "보관 처리되지 않음", "공개된 보안 공지가 없거나 이미 고쳐짐",
                           "스킬, 플러그인, MCP 서버라면 보안 검사 결과를 읽음"),
@@ -2463,29 +2466,18 @@ RULE_STAGE_GUIDE = (
     "- 판정 파일(issues/, radar.yaml, RADAR.md)과 근거 파일은 되돌렸다.",
     "- 아래 결과 요약을 복사해 기록에 남긴다.",
 )
-EVIDENCE_ROWS = (("repo", "license", "라이선스"), ("repo", "last_commit", "마지막 커밋"), ("repo", "collected", "수집한 날"),
-                 ("repo", "kind", "저장소 형태"), ("repo", "skills", "SKILL.md 폴더"),
-                 ("repo", "archived", "보관 여부"), ("repo", "advisories", "보안 공지"),
-                 ("repo", "advisories_open", "고쳐지지 않은 보안 공지 수"), ("repo", "meta_source", "보관·보안 공지를 읽은 곳"),
-                 ("repo", "meta_date", "보관·보안 공지를 읽은 날"), ("repo", "meta_error", "보관·보안 공지를 자동으로 읽지 못한 이유"),
-                 ("scan", "applies", "보안 검사 대상"), ("scan", "tool", "검사 도구"), ("scan", "date", "검사한 날"),
-                 ("scan", "recommendation", "검사 권고"), ("scan", "code_critical", "실행 코드 CRITICAL"),
-                 ("scan", "code_high", "실행 코드 HIGH"), ("scan", "dependency_critical", "의존성 CRITICAL"),
-                 ("scan", "docs_high", "문서 HIGH 이상"), ("scan", "top", "실행 코드 주요 지적"), ("scan", "coverage", "검사 범위(%)"),
-                 ("scan", "complete", "끝까지 검사함"), ("scan", "partial_files", safety.plain("scan.partial_files")),
-                 ("deps", "applies", "의존성 검사 대상"), ("deps", "runtime_critical", "실행 의존성 CRITICAL"),
-                 ("deps", "unscored", safety.plain("deps.unscored")),
-                 ("deps", "top", "의존성 주요 취약점"), ("net", "checked", "외부 전송 점검"),
-                 ("net", "signals", "외부 전송 신호"), ("net", "truncated", "외부 전송 점검 중단"), ("net", "telemetry", "사용 통계 도구"),
-                 ("net", "model_hosts", "외부 모델 API"), ("net", "model_sdks", "모델 SDK"), ("net", "hosts", "외부 주소"), ("net", "tags", "기능 태그"),
-                 ("operator", "archived", "보관 여부"), ("operator", "advisories", "보안 공지"),
-                 ("operator", "data_out", "자료 반출"), ("operator", "source_link", "출처"),
-                 ("operator", "scan_tool", "다른 곳에서 한 보안 검사"), ("operator", "scan_date", "그 검사를 한 날"),
-                 ("operator", "scan_recommendation", "그 검사의 권고"),
-                 ("operator", "scan_code_critical", "그 검사의 실행 코드 CRITICAL"),
-                 ("operator", "scan_code_high", "그 검사의 실행 코드 HIGH"),
-                 ("operator", "scan_reviewed", "보안 검토(사람)"), ("operator", "scan_review_note", "검토 메모"),
-                 ("operator", "date", "운영자가 적은 날"))
+EVIDENCE_ROWS = tuple((part, field, safety.plain(f"{part}.{field}")) for part, field in (
+                 ("repo", "license"), ("repo", "last_commit"), ("repo", "collected"), ("repo", "kind"), ("repo", "skills"),
+                 ("repo", "archived"), ("repo", "advisories"), ("repo", "advisories_open"), ("repo", "meta_source"),
+                 ("repo", "meta_date"), ("repo", "meta_error"), ("scan", "applies"), ("scan", "tool"), ("scan", "date"),
+                 ("scan", "recommendation"), ("scan", "code_critical"), ("scan", "code_high"), ("scan", "dependency_critical"),
+                 ("scan", "docs_high"), ("scan", "top"), ("scan", "coverage"), ("scan", "complete"), ("scan", "partial_files"),
+                 ("deps", "applies"), ("deps", "runtime_critical"), ("deps", "unscored"), ("deps", "top"), ("net", "checked"),
+                 ("net", "signals"), ("net", "truncated"), ("net", "telemetry"), ("net", "model_hosts"), ("net", "model_sdks"),
+                 ("net", "hosts"), ("net", "tags"), ("operator", "archived"), ("operator", "advisories"),
+                 ("operator", "data_out"), ("operator", "source_link"), ("operator", "scan_tool"), ("operator", "scan_date"),
+                 ("operator", "scan_recommendation"), ("operator", "scan_code_critical"), ("operator", "scan_code_high"),
+                 ("operator", "scan_reviewed"), ("operator", "scan_review_note"), ("operator", "date")))
 PROMPTS = (
     ("작은 시범 과제 설계", "이 도구로 한 시간 안에 끝낼 수 있는 업무 과제 하나와 성공 기준을 정해 달라."),
     ("전후 비교", "같은 과제를 기존 방식과 이 도구로 해 걸린 시간과 결과 품질을 표로 비교해 달라."),
@@ -2685,7 +2677,7 @@ FIELD_GUIDE = {
                     "그 페이지의 주소 하나(https://로 시작). 나중에 다른 사람이 같은 곳을 다시 볼 수 있게 남긴다."),
     "scan_reviewed": (("repo", "security"), "왼쪽 근거 표",
                       f"{safety.plain('scan.top')}, {safety.plain('deps.top')}, 외부 전송 신호와 분석기가 찾은 표시. "
-                      f"보안 검사기가 볼 것이 없는 저장소({safety.plain('none')})면 의존성, 외부 전송, 분석기가 찾은 표시만 읽는다.",
+                      f"보안 검사(SkillSpector)가 볼 것이 없는 저장소({safety.plain('none')})면 의존성, 외부 전송, 분석기가 찾은 표시만 읽는다.",
                       "예: 다 읽었고 실제 문제가 없다(정적 검사의 오탐이거나 개발할 때만 쓰는 부품이다). 아니오: 실제 "
                       "문제가 있다(결격 사유가 된다). 다 읽지 못했으면 적지 않음으로 둔다. 판단 이유는 검토 메모에 한 줄로 남긴다."),
 }
@@ -2811,7 +2803,7 @@ def _row(entry: dict, card: dict | None, key: str, busy: bool, agent: bool = Fal
     left_line = (f'<span class="row-left">남은 질문: {_e(", ".join(left))}</span>'
                  if verdict == "연구" and not human and left else "")
     out = [f'<details class="item v-{_e(verdict)}"><summary class="row">{_badge(verdict)}'
-           f'<span class="row-name"><span class="row-title">{_e(entry["name"])}</span>{skill}</span>'
+           f'<span class="row-name"><span class="row-title">{_e(entry["name"]).replace("/", "/<wbr>")}</span>{skill}</span>'
            f'<span class="row-sum"><span class="row-line">{_e(line)}</span>{left_line}</span>'
            f'<span class="row-meta">{_e(week)}</span><span class="row-go" aria-hidden="true"></span></summary>',
            '<div class="item-body">', *([HOWTO] if verdict == "연구" and not human else []),
@@ -3009,7 +3001,8 @@ def _result_text(job: dict, stages: list[dict], steps: list[dict]) -> str:
     result = job["result"]
     lines = ["AX 레이더 자동 확인 결과", f"도구: {job['title']}",
              f"판정: {result['before'] or job.get('before', '')} → {result['after'] or '바뀌지 않음'}",
-             f"결과: {'성공' if result['ok'] else '실패'} - {result['message']}", "단계:"]
+             f"결과: {_outcome_line(result['ok'], result['before'] or job.get('before', ''), result['after'])} {result['message']}",
+             "단계:"]
     lines += [f"- {s['name']}: {STATE_TEXT[s['status']]}" + (f" ({_stage_time(s)})" if _stage_time(s) else "")
               for s in stages]
     for title, values in (("바뀐 답", result.get("answers")), ("되돌린 파일", result.get("restored")),
@@ -3041,7 +3034,7 @@ def _question_name(question: str) -> str:
 
 
 def _field_name(field: str) -> str:
-    return FIELD_PLAIN.get(field) or safety.plain(field)
+    return safety.plain(field)
 
 
 RULE_HINT = re.compile(r"([\w-]+)\((예|아니오)\): (.*?)(?: - (.*))?", re.S)  # what rules._hints writes for one rule
@@ -3075,7 +3068,7 @@ def _hint_item(hint: str) -> str:
     found = SIGNALS_HINT.fullmatch(hint)
     if found:
         head, signals, tail = found.groups()
-        shown = [f"분석기가 찾은 표시 {len(sig[len('기능 태그 '):].split(', '))}개" if sig.startswith("기능 태그 ") else sig
+        shown = [f"분석기가 찾은 표시 {len(sig[len('분석기가 찾은 표시 '):].split(', '))}개" if sig.startswith("분석기가 찾은 표시 ") else sig
                  for sig in signals.split("; ")]
         return (f"<li>{_e(head)}.<ul>" + "".join(f"<li>{_e(sig)}</li>" for sig in shown) + "</ul>"
                 f'<span class="more">{_e(tail)}</span></li>')
@@ -3100,7 +3093,7 @@ def _missing_block(missing: dict) -> str:
     body = "".join(f'<h5>{_e(_question_name(q))}</h5><ul class="missing">' + "".join(_hint_item(h) for h in missing[q]) + "</ul>"
                    for q in ids)
     return fold(f"부족한 근거와 얻는 방법({len(ids)}개 질문)", body,
-                '<p class="note">운영자 근거는 처음 화면의 항목을 펼쳐 적는다.</p>')
+                '<p class="note">근거 폼은 처음 화면의 항목을 펼쳐 적는다.</p>')
 
 
 def _rule_table(rules: dict) -> str:
@@ -3235,7 +3228,7 @@ def _partial_todo(scan: dict, elsewhere: bool, url: str, form: str) -> str:
     """The to-do for a skill scan that saw only a part: read what it did not see, say yes if nothing is wrong, and only
     then the other route (a scan finished elsewhere)."""
     review = safety.plain("operator.scan_reviewed")
-    text = (f"보안 검사기가 일부만 봤다. 직접 읽을 것: {_unseen(scan)}. 근거 자세히의 {safety.plain('scan.top')}도 함께 "
+    text = (f"보안 검사가 일부만 봤다. 직접 읽을 것: {_unseen(scan)}. 근거 자세히의 {safety.plain('scan.top')}도 함께 "
             f"본다. 실제 문제가 없으면 근거 폼의 '{review}'에 예, 실제 문제면 아니오를 적는다.")
     if elsewhere:
         text += (f" 그 대신 이 PC 밖에서 끝까지 한 보안 검사 결과가 있으면 근거 폼의 "
@@ -3307,7 +3300,9 @@ def _evidence_detail(evidence: dict, url: str, note: str = "") -> str:
     level = report["level"]
     rows = "".join(f'<li class="check"><span class="status s-{row["state"]}">{_e(safety.STATE_LABELS[row["state"]])}'
                    f'</span><b class="check-name">{_e(row["name"])}</b><p class="check-text">{_e(row["text"])}</p>'
-                   + (f'<p class="check-numbers">{_e(row["numbers"])}</p>' if row["numbers"] else "") + "</li>"
+                   + (f'<p class="check-numbers">{_e(row["numbers"])}</p>' if row["numbers"] else "")
+                   + (fold(f"분석기가 찾은 표시 {len(row['tags'])}개 보기", '<ul class="tag-list">' + "".join(
+                       f"<li>{_e(tag)}</li>" for tag in row["tags"]) + "</ul>") if row.get("tags") else "") + "</li>"
                    for row in sorted(report["rows"], key=lambda row: ("read", "unknown", "ok", "na").index(row["state"])))
     return ('<details class="fold read-detail"><summary>근거 자세히</summary><div class="fold-body">'
             + (f'<p class="t-aux">{_e(note)}</p>' if note else "")
@@ -3441,7 +3436,9 @@ def render_job(job: dict, key: str, recheck: bool | None = None) -> str:
                        if by_rules else "20분까지 걸릴 수 있다.</p>"))
     else:
         ok = result["ok"]
-        main.append(f'<p class="outcome {"yes" if ok else "no"}">{_e(_outcome_line(ok, result["before"] or before, result["after"]))}'
+        was = result["before"] or before
+        kind = "no" if not ok else "same" if result["after"] in ("", was) else "yes"  # green only when something changed
+        main.append(f'<p class="outcome {kind}">{_e(_outcome_line(ok, was, result["after"]))}'
                     f'<span class="outcome-note">{_e(result["message"])}</span></p>')
         if stage["status"] == "fail":
             main.append(f'<div class="guide"><h4>무엇을 하면 되나</h4>{render_text(guide[now])}</div>')

@@ -1265,13 +1265,20 @@ def entry_ids(entries: list[dict]) -> dict[str, str]:
 
     The slug is the lower-cased name with every run of characters that are not letters or digits (Hangul counts as
     letters) turned into one `-`, and with `-` trimmed from both ends; `entry` when nothing is left. When several
-    names give one slug, they go by name and the second and later get `-2`, `-3`."""
+    names give one slug, they go by name and the second and later get `-2`, `-3`, skipping any number that is another name's own slug."""
+    names = sorted({entry["name"] for entry in entries}, key=lambda name: (name.casefold(), name))
+    slugs = {name: re.sub(r"[\W_]+", "-", name.lower()).strip("-") or "entry" for name in names}
+    used = set()
     ids: dict[str, str] = {}
-    taken: dict[str, int] = {}
-    for name in sorted({entry["name"] for entry in entries}, key=lambda name: (name.casefold(), name)):
-        slug = re.sub(r"[\W_]+", "-", name.lower()).strip("-") or "entry"
-        taken[slug] = taken.get(slug, 0) + 1
-        ids[name] = f"r-{slug}" if taken[slug] == 1 else f"r-{slug}-{taken[slug]}"
+    for name in names:  # a suffix goes on until the id is free and is not another name's own slug
+        slug = slugs[name]
+        if slug in used:
+            count = 2
+            while f"{slug}-{count}" in used or f"{slug}-{count}" in slugs.values():
+                count += 1
+            slug = f"{slug}-{count}"
+        used.add(slug)
+        ids[name] = f"r-{slug}"
     return ids
 
 
@@ -2020,6 +2027,9 @@ WORDS = (("관련도", "눈여겨볼 소식이 업무와 가까운 정도다. 0�
          ("위험도가 아직 매겨지지 않은 취약점", "알려진 보안 구멍인데 위험도 점수가 아직 붙지 않은 것이다. 치명일 수도 있어 사람이 읽는다."))
 
 
+READER_FIT_YES = "이 화면의 직군 설명에 적힌 업무 가운데 구체적인 업무를 하나 이상 댈 수 있다"  # the rubric's own wording names CONTEXT.md, for the agents
+
+
 def _meaning(criterion: dict, key: str, word: str) -> str:
     """One answer of a question as the list row `예`, `아니오` or `모름` with its meaning; a meaning with several
     conditions (`yes_items`) is a list."""
@@ -2027,7 +2037,8 @@ def _meaning(criterion: dict, key: str, word: str) -> str:
         items = "".join(f"<li>{_e(item)}</li>" for item in criterion["yes_items"])
         return (f'<li><strong>{word}</strong><span class="yes-text">{_e(criterion["yes_lead"])}</span>'
                 f'<ul class="yes-items">{items}</ul></li>')
-    return f"<li><strong>{word}</strong>{_e(criterion[key])}</li>"
+    text = READER_FIT_YES if criterion["id"] == "fit" and key == "yes" else criterion[key]
+    return f"<li><strong>{word}</strong>{_e(text)}</li>"
 
 
 def _criteria_section() -> list[str]:
