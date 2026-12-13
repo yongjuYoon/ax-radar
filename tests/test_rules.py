@@ -205,7 +205,8 @@ EXPECTED_RULES = [
     ("source-agpl", "source", "아니오", [("repo.license", "matches", "^AGPL")]),
     ("data-out", "data", "아니오", [("operator.data_out", "eq", "있음")]),
     ("data-local", "data", "예", [("operator.data_out", "eq", "없음")]),
-    ("data-local-auto", "data", "예", [("net.checked", "eq", "예"), ("net.signals", "eq", 0), ("net.tags", "eq", [])]),
+    ("data-local-auto", "data", "예", [("net.checked", "eq", "예"), ("net.truncated", "eq", "아니오"), ("net.signals", "eq", 0),
+                                      ("net.tags", "eq", [])]),
     ("usable-verified", "usable", "예", [("card.trial.verified", "exists", None)]),
 ]
 
@@ -327,10 +328,12 @@ def test_operator_scan_needs_a_tool_and_a_recent_date():
 
 
 def test_data_is_local_only_without_signals_or_tags():
-    quiet = {"net": {"checked": "예", "signals": 0, "tags": []}}
+    quiet = {"net": {"checked": "예", "truncated": "아니오", "signals": 0, "tags": []}}
     assert answers_of(quiet, data="모름") == {"data": "예"}
-    assert answers_of({"net": {"checked": "예", "signals": 1, "tags": []}}, data="모름") == {}
-    assert answers_of({"net": {"checked": "예", "signals": 0, "tags": ["OS.Network.Connection.Http"]}}, data="모름") == {}
+    assert answers_of({"net": {"checked": "예", "truncated": "아니오", "signals": 1, "tags": []}}, data="모름") == {}
+    assert answers_of({"net": {"checked": "예", "truncated": "예", "signals": 0, "tags": []}}, data="모름") == {}
+    assert answers_of({"net": {"checked": "예", "signals": 0, "tags": []}}, data="모름") == {}
+    assert answers_of({"net": {"checked": "예", "truncated": "아니오", "signals": 0, "tags": ["OS.Network.Connection.Http"]}}, data="모름") == {}
     assert answers_of({"net": {"checked": "확인 못함"}}, data="모름") == {}
     assert answers_of({**quiet, "operator": {"data_out": "있음"}}, data="모름") == {"data": "아니오"}
 

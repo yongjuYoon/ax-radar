@@ -9,13 +9,16 @@ from pathlib import Path
 
 SKIP_DIRS = {".git", "node_modules", "vendor", "dist"}
 SKIP_FILES = {"package-lock.json", "go.sum", "yarn.lock", "pnpm-lock.yaml", "poetry.lock", "cargo.lock"}
-TEST_DIRS = {"test", "tests", "__tests__", "spec", "specs", "testdata"}
+TEST_DIRS = {"test", "tests", "__tests__", "testdata"}
+SPEC_DIRS = {"spec", "specs"}  # tests only at the top level or under a test folder
 DOC_DIRS = {"docs", "doc", "documentation"}
 DOC_EXTS = {".md", ".mdx", ".rst", ".txt", ".adoc"}
 CODE_EXTS = {".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".go", ".rs", ".java", ".kt", ".rb", ".php", ".sh",
              ".bash", ".zsh", ".ps1", ".bat", ".cmd", ".c", ".h", ".cc", ".cpp", ".hpp", ".cs", ".swift", ".lua",
              ".pl", ".r", ".scala", ".dart", ".vue", ".svelte", ".json", ".toml", ".yaml", ".yml", ".ini", ".cfg",
-             ".conf", ".env"}
+             ".conf", ".env", ".html", ".htm", ".ipynb", ".xml", ".tf", ".hcl", ".gradle", ".kts", ".properties", ".mod",
+             ".tmpl", ".j2", ".gemspec", ".rake"}
+CODE_NAMES = ("dockerfile", "makefile", "procfile", "gemfile", "pipfile", "requirements")  # by file name prefix
 TOP_HOSTS = 20
 MAX_FILES = 20_000
 MAX_SECONDS = 120.0
@@ -23,18 +26,20 @@ MAX_SECONDS = 120.0
 # Telemetry counts only as an import, a package name, an SDK init call or a service URL, never as a bare word.
 # (label, package names, service URLs, SDK objects with .init( , other code forms)
 TELEMETRY = (
-    ("PostHog", r"posthog(?:-js|-node|-python)?", r"posthog\.com", "posthog", ""),
-    ("Segment", r"analytics-node|analytics-next|@segment/[\w.-]+", r"api\.segment\.io|cdn\.segment\.com", "", ""),
-    ("Mixpanel", r"mixpanel(?:-browser)?", r"api\.mixpanel\.com", "mixpanel", ""),
-    ("Amplitude", r"@amplitude/[\w.-]+|amplitude-js", r"api\.amplitude\.com", "amplitude", ""),
-    ("Sentry", r"sentry_sdk|sentry-sdk|@sentry/[\w.-]+", r"ingest\.sentry\.io", "Sentry|sentry_sdk", ""),
-    ("Bugsnag", r"@bugsnag/[\w.-]+|bugsnag(?:-js)?", r"notify\.bugsnag\.com", "Bugsnag", ""),
-    ("Rollbar", r"rollbar", r"api\.rollbar\.com", "Rollbar", ""),
+    ("PostHog", r"posthog[\w-]*", r"posthog\.com", "posthog", ""),
+    ("Segment", r"analytics-node|analytics-next|analytics-ruby|analytics-go|@segment/[\w.-]+",
+     r"api\.segment\.io|cdn\.segment\.com", "", ""),
+    ("Mixpanel", r"mixpanel[\w-]*", r"api\.mixpanel\.com", "mixpanel", ""),
+    ("Amplitude", r"@amplitude/[\w.-]+|amplitude-[\w-]+|amplitude_analytics", r"api\.amplitude\.com", "amplitude", ""),
+    ("Sentry", r"sentry_sdk|sentry-[a-z]+|@sentry/[\w.-]+|io\.sentry|sentry/sentry|getsentry/[\w-]+", r"ingest\.sentry\.io",
+     "Sentry|sentry_sdk", r"\bsentry::\w+|\buse\s+sentry\b|^\s*sentry\s*=\s*[\"{]"),
+    ("Bugsnag", r"@bugsnag/[\w.-]+|bugsnag[\w-]*", r"notify\.bugsnag\.com", "Bugsnag", ""),
+    ("Rollbar", r"rollbar[\w-]*", r"api\.rollbar\.com", "Rollbar", ""),
     ("Datadog RUM", r"@datadog/browser-rum|datadog-rum", r"browser-intake-datadoghq\.com", "datadogRum", ""),
-    ("Application Insights", r"applicationinsights|@microsoft/applicationinsights-[\w-]+",
+    ("Application Insights", r"applicationinsights[\w-]*|@microsoft/applicationinsights-[\w-]+",
      r"dc\.services\.visualstudio\.com", "", ""),
     ("Google Analytics", r"react-ga\d?|ga-gtag", r"google-analytics\.com|googletagmanager\.com", "", r"\bgtag\("),
-    ("Statsig", r"statsig(?:-\w+)?|@statsig/[\w.-]+", r"statsigapi\.net|featuregates\.org", "statsig", ""),
+    ("Statsig", r"statsig(?:-[\w]+)?|@statsig/[\w.-]+", r"statsigapi\.net|featuregates\.org", "statsig", ""),
     ("LaunchDarkly", r"@launchdarkly/[\w.-]+|launchdarkly-[\w.-]+", r"launchdarkly\.com", "", ""),
     ("OpenTelemetry exporter", r"opentelemetry[\w./-]*exporter[\w./-]*", "", "", r"\botel_exporter_\w+"),
     ("Plausible", r"plausible-tracker", r"plausible\.io", "", ""),
@@ -42,14 +47,17 @@ TELEMETRY = (
 
 
 def _telemetry_pattern(packages: str, urls: str, inits: str, other: str) -> re.Pattern:
-    forms = [rf"(?:import|from|require|using|use)\b[^\n]{{0,80}}?(?:{packages})", rf"[\"'](?:{packages})[\"']"]
+    forms = [rf"(?:import|from|require|using|use)\b[^\n]{{0,80}}?(?:{packages})",   # import io.sentry.Sentry; require 'x'
+             rf"[\"'][^\"'\n]*(?:{packages})[^\"'\n]*[\"']",                       # "github.com/x/posthog-go", 'sentry-ruby'
+             rf"github\.com/[\w.-]+/(?:{packages})\b",                              # go.mod
+             rf"^\s*(?:{packages})\s*(?:[=<>~!;\[]|$)"]                              # requirements.txt
     if urls:
         forms.append(rf"(?:{urls})")
     if inits:
         forms.append(rf"\b(?:{inits})\.init\(")
     if other:
         forms.append(other)
-    return re.compile("|".join(forms), re.IGNORECASE)
+    return re.compile("|".join(forms), re.IGNORECASE | re.MULTILINE)
 
 
 TELEMETRY_RE = [(entry[0], _telemetry_pattern(*entry[1:])) for entry in TELEMETRY]
@@ -69,21 +77,21 @@ MODEL_HOSTS = ("api.openai.com", "api.anthropic.com", "generativelanguage.google
                "api-inference.huggingface.co", "openai.azure.com")
 # Hosts that only appear as links, docs, badges, schemas, package registries or vendor homepages, never as an API.
 # (Model API hosts are matched first, so api.openai.com stays a signal although openai.com is listed here.)
-IGNORED_HOSTS = ("github.com", "githubusercontent.com", "github.io", "githubassets.com", "localhost", "example.com",
-                 "example.org", "example.net", "w3.org", "json-schema.org", "schemas.xmlsoap.org", "xmlns.com",
-                 "schemas.microsoft.com", "purl.org", "shields.io", "badgen.net", "codecov.io", "coveralls.io",
-                 "circleci.com", "badge.fury.io", "bestpractices.dev", "scorecard.dev", "npmjs.org", "npmjs.com",
-                 "yarnpkg.com", "pypi.org", "pythonhosted.org", "pkg.go.dev", "crates.io", "docs.rs", "rubygems.org",
-                 "readthedocs.io", "readthedocs.org", "wikipedia.org", "creativecommons.org", "opensource.org",
-                 "apache.org", "gnu.org", "python.org", "nodejs.org", "stackoverflow.com", "youtube.com", "twitter.com",
-                 "x.com", "linkedin.com", "medium.com", "anthropic.com", "claude.ai", "claude.com",
-                 "modelcontextprotocol.io", "openai.com", "aws.amazon.com", "amazon.com", "ai.google.dev", "google.dev",
-                 "cloud.google.com", "azure.microsoft.com", "learn.microsoft.com", "huggingface.co", "mistral.ai",
-                 "groq.com", "deepseek.com", "cohere.com", "perplexity.ai", "x.ai")
+IGNORED_HOSTS = ("github.com", "githubusercontent.com", "githubassets.com", "localhost", "example.com", "example.org",
+                 "example.net", "w3.org", "json-schema.org", "schemas.xmlsoap.org", "xmlns.com", "schemas.microsoft.com",
+                 "purl.org", "shields.io", "readthedocs.io", "readthedocs.org", "npmjs.org", "npmjs.com", "yarnpkg.com",
+                 "pypi.org", "pythonhosted.org", "wikipedia.org", "creativecommons.org", "opensource.org")
+# Vendor homepages and doc sites: only these exact hosts, never their subdomains (hooks.x.com is not x.com).
+HOMEPAGES = frozenset((
+    "badgen.net", "codecov.io", "coveralls.io", "circleci.com", "badge.fury.io", "bestpractices.dev", "scorecard.dev",
+    "pkg.go.dev", "crates.io", "docs.rs", "rubygems.org", "apache.org", "gnu.org", "python.org", "nodejs.org",
+    "stackoverflow.com", "youtube.com", "twitter.com", "x.com", "linkedin.com", "medium.com", "anthropic.com",
+    "claude.ai", "claude.com", "modelcontextprotocol.io", "openai.com", "platform.openai.com", "aws.amazon.com",
+    "amazon.com", "ai.google.dev", "google.dev", "cloud.google.com", "azure.microsoft.com", "learn.microsoft.com",
+    "huggingface.co", "mistral.ai", "groq.com", "deepseek.com", "cohere.com", "perplexity.ai", "x.ai"))
 IGNORED_TLDS = (".test", ".invalid", ".example", ".localhost", ".local", ".corp", ".internal", ".lan", ".home", ".svc",
                 ".cluster", ".intranet")
-HOMEPAGE_PREFIXES = ("www.", "docs.", "doc.", "blog.", "help.", "support.", "developer.", "developers.", "platform.",
-                     "console.", "learn.")
+HOMEPAGE_PREFIXES = ("www.", "docs.", "doc.", "blog.")
 URL_RE = re.compile(r"https?://([A-Za-z0-9][A-Za-z0-9.-]*)", re.IGNORECASE)
 IPV4_RE = re.compile(r"^\d{1,3}(?:\.\d{1,3}){3}$")
 
@@ -93,7 +101,7 @@ def _on_host(host: str, names: tuple[str, ...]) -> bool:
 
 
 def _placeholder(host: str) -> bool:
-    return host.endswith(IGNORED_TLDS) or host.rsplit(".", 1)[-1].isdigit() or host.startswith(HOMEPAGE_PREFIXES) or _on_host(host, IGNORED_HOSTS)
+    return host.endswith(IGNORED_TLDS) or host.rsplit(".", 1)[-1].isdigit() or host.startswith(HOMEPAGE_PREFIXES) or host in HOMEPAGES or _on_host(host, IGNORED_HOSTS)
 
 
 def _private_ip(host: str) -> bool:
@@ -136,24 +144,33 @@ def _files(src: Path):
                 yield entry
 
 
+def _is_test(folders: list[str], name: str) -> bool:
+    for index, part in enumerate(folders):
+        if part in TEST_DIRS or (part in SPEC_DIRS and (index == 0 or any(p in TEST_DIRS for p in folders[:index]))):
+            return True
+    return name.startswith("test_") or name == "conftest.py" or any(mark in name for mark in ("_test.", ".test.", ".spec."))
+
+
 def _kind(path: Path, src: Path) -> str | None:
-    """`code` (code and configuration), `doc`, or None for a file that is not looked at (tests, minified, other)."""
+    """`code` (code and configuration), `doc`, `script` (no extension: code only with a shebang) or None."""
     name = path.name.lower()
     if name in SKIP_FILES or name.endswith(".lock") or ".min." in name:
         return None
     try:
-        folders = {part.lower() for part in path.relative_to(src).parts[:-1]}
+        folders = [part.lower() for part in path.relative_to(src).parts[:-1]]
     except ValueError:
-        folders = set()
-    if (folders & TEST_DIRS or name.startswith("test_") or name == "conftest.py"
-            or any(mark in name for mark in ("_test.", ".test.", ".spec."))):
+        folders = []
+    if _is_test(folders, name):
         return None
     suffix = Path(name).suffix
-    if suffix in DOC_EXTS or (folders & DOC_DIRS and suffix in CODE_EXTS):
-        return "doc"
-    if suffix in CODE_EXTS or name.startswith(".env"):
+    if name.startswith(".env") or (name.startswith(CODE_NAMES) and (suffix not in DOC_EXTS or
+                                                                 (name.startswith("requirements") and suffix == ".txt"))):
         return "code"
-    return None
+    if suffix in DOC_EXTS or (set(folders) & DOC_DIRS and suffix in CODE_EXTS):
+        return "doc"
+    if suffix in CODE_EXTS:
+        return "code"
+    return "script" if not suffix else None
 
 
 def scan_tree(src: Path, max_bytes: int = 1_048_576, max_files: int = MAX_FILES,
@@ -179,8 +196,10 @@ def scan_tree(src: Path, max_bytes: int = 1_048_576, max_files: int = MAX_FILES,
             break
         kind = _kind(path, src)
         text = _text(path, max_bytes) if kind else None
-        if text is None:
+        if text is None or (kind == "script" and not text.startswith("#!")):
             continue
+        if kind == "script":
+            kind = "code"
         files += 1
         opt_out.update(label for label, pattern in OPT_OUT_RE if pattern.search(text))
         found = {label for label, pattern in TELEMETRY_RE if pattern.search(text)}

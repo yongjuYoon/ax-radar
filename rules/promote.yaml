@@ -167,6 +167,7 @@ rules:
     answer: 예
     when:
       - {field: net.checked, op: eq, value: 예}
+      - {field: net.truncated, op: eq, value: 아니오}
       - {field: net.signals, op: eq, value: 0}
       - {field: net.tags, op: eq, value: []}
     reason: 코드에서 외부 주소, 사용 통계, 외부 모델 호출을 찾지 못했다

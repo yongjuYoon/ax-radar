@@ -87,8 +87,7 @@ def test_telemetry_needs_a_code_form_not_a_word(tmp_path):
                             "x = 'plausible'\n")
     assert scan_tree(tmp_path)["telemetry"] == []
     write(tmp_path, "b.js", "const s = require('@sentry/node'); posthog.init('k'); fetch('https://plausible.io/api')\n")
-    assert scan_tree(tmp_path)["telemetry"] == ["PostHog", "Plausible", "Sentry"] or \
-        scan_tree(tmp_path)["telemetry"] == sorted(["PostHog", "Plausible", "Sentry"])
+    assert scan_tree(tmp_path)["telemetry"] == ["Plausible", "PostHog", "Sentry"]
 
 
 def test_telemetry_key_only_in_code_or_config_not_docs(tmp_path):
@@ -103,3 +102,65 @@ def test_file_cap_marks_truncated(tmp_path):
     assert capped["truncated"] == "예" and capped["files"] == 3
     assert scan_tree(tmp_path)["truncated"] == "아니오"
     assert scan_tree(tmp_path, max_seconds=-1)["truncated"] == "예"
+
+
+def test_more_file_kinds_count_as_code_or_config(tmp_path):
+    write(tmp_path, "site/index.html", '<script src="https://plausible.io/js/x.js"></script>\n')
+    write(tmp_path, "nb/a.ipynb", '{"source": ["requests.get(\\"https://api.nb-vendor.io/v1\\")"]}\n')
+    write(tmp_path, "pom.xml", "<url>https://repo.xml-vendor.io/maven</url>\n")
+    write(tmp_path, "infra/main.tf", 'endpoint = "https://api.tf-vendor.io"\n')
+    write(tmp_path, "build.gradle.kts", 'url = uri("https://maven.kts-vendor.io")\n')
+    write(tmp_path, "Dockerfile", "RUN curl https://dl.docker-vendor.io/x\n")
+    write(tmp_path, "Dockerfile.prod", "RUN curl https://dl.prod-vendor.io/x\n")
+    write(tmp_path, "Makefile", "up:\n\tcurl https://make-vendor.io/x\n")
+    write(tmp_path, "Procfile", "web: curl https://proc-vendor.io\n")
+    write(tmp_path, "bin/run", "#!/bin/sh\ncurl https://shebang-vendor.io/x\n")
+    write(tmp_path, "requirements.txt", "posthog==3.0\nsentry-sdk==1.0\n")
+    write(tmp_path, "go.mod", "require github.com/posthog/posthog-go v1.0.0\n")
+    write(tmp_path, "Cargo.toml", 'sentry = "0.31"\n')
+    write(tmp_path, "Gemfile", "gem 'sentry-ruby'\n")
+    write(tmp_path, "composer.json", '{"require": {"sentry/sentry": "^4"}}\n')
+    write(tmp_path, ".env.example", "API=https://env-vendor.io\n")
+    result = scan_tree(tmp_path)
+    for host in ("plausible.io", "api.nb-vendor.io", "repo.xml-vendor.io", "api.tf-vendor.io", "maven.kts-vendor.io",
+                 "dl.docker-vendor.io", "dl.prod-vendor.io", "make-vendor.io", "proc-vendor.io", "shebang-vendor.io",
+                 "env-vendor.io"):
+        assert host in result["hosts"] or host == "plausible.io", host
+    assert {"PostHog", "Sentry", "Plausible"} <= set(result["telemetry"])
+
+
+def test_language_sdk_imports(tmp_path):
+    write(tmp_path, "a.go", 'import (\n\t"fmt"\n\t"github.com/posthog/posthog-go"\n)\n')
+    assert scan_tree(tmp_path)["telemetry"] == ["PostHog"]
+    write(tmp_path, "a.go", 'import (\n\t"github.com/getsentry/sentry-go"\n)\n')
+    assert scan_tree(tmp_path)["telemetry"] == ["Sentry"]
+    write(tmp_path, "a.go", "package a\n")
+    write(tmp_path, "m.rs", "use sentry::init;\n")
+    assert scan_tree(tmp_path)["telemetry"] == ["Sentry"]
+    write(tmp_path, "m.rs", "fn main() { let _g = sentry::init(\"x\"); }\n")
+    assert scan_tree(tmp_path)["telemetry"] == ["Sentry"]
+    write(tmp_path, "m.rs", "fn main() {}\n")
+    write(tmp_path, "A.java", "import io.sentry.Sentry;\n")
+    assert scan_tree(tmp_path)["telemetry"] == ["Sentry"]
+    write(tmp_path, "A.java", "class A {}\n")
+    write(tmp_path, "g.rb", "require 'posthog-ruby'\n")
+    assert scan_tree(tmp_path)["telemetry"] == ["PostHog"]
+
+
+def test_only_exact_homepages_are_ignored_not_subdomains(tmp_path):
+    write(tmp_path, "a.py", "U = ['https://developer.vendor.io/api', 'https://console.vendor.io/x', "
+                            "'https://platform.vendor.io/y', 'https://me.github.io/hook', 'https://api.huggingface.co/m', "
+                            "'https://hooks.x.com/z', 'https://s3.amazonaws.amazon.com/q', 'https://openai.com/', "
+                            "'https://anthropic.com/', 'https://x.com/a', 'https://amazon.com/', 'https://www.vendor.io/', "
+                            "'https://docs.vendor.io/', 'https://blog.vendor.io/']\n")
+    hosts = scan_tree(tmp_path)["hosts"]
+    assert hosts == sorted(["developer.vendor.io", "console.vendor.io", "platform.vendor.io", "me.github.io",
+                            "api.huggingface.co", "hooks.x.com", "s3.amazonaws.amazon.com"])
+
+
+def test_spec_dirs_skipped_only_at_top_or_under_test_roots(tmp_path):
+    write(tmp_path, "spec/a.rb", "https://skipped-top.io/\n")
+    write(tmp_path, "tests/spec/a.rb", "https://skipped-under-tests.io/\n")
+    write(tmp_path, "src/spec/a.py", "U = 'https://kept-src-spec.io/'\n")
+    write(tmp_path, "src/test/b.py", "U = 'https://skipped-test.io/'\n")
+    assert scan_tree(tmp_path)["hosts"] == ["kept-src-spec.io"]
