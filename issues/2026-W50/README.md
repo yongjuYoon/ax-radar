@@ -11,7 +11,7 @@
 | [claudeskills.info](cards/claudeskills-info.md) | 공개된 Claude 스킬(AI에게 작업 방법을 알려 주는 지침 묶음)을 검색하고 순위로 보게 해 주는 웹사이트 | 공통 | 참고 |
 | [GitHub Copilot 앱의 Office 파일 작업](cards/copilot-app-office-files.md) | GitHub Copilot 앱 안에서 Word, Excel, PowerPoint 파일을 만들고 고치게 해 주는 공개 프리뷰(시험 공개) 기능 | 공통 | 보류 |
 | [Datasette에서 로컬 LLM 돌리기 (Qwen)](cards/datasette-local-llm.md) | 내 PC 안에서 돌리는 AI 모델에게 표 데이터를 물어보고 분석 화면까지 만들게 해 주는 방법 | SW, 설비, 공정 | 연구 |
-| [Graphify](cards/graphify.md) | 코드와 문서, PDF를 서로 연결된 지도(그래프)로 만들어 질문할 수 있게 해 주는 코딩 에이전트용 스킬 | 설비, SW | 연구 |
+| [Graphify](cards/graphify.md) | 코드와 문서, PDF를 서로 연결된 지도(그래프)로 만들어 질문할 수 있게 해 주는 코딩 에이전트용 스킬 | 설비, SW | 시범 |
 | [jev-router](cards/jev-router.md) | 작업이 쉬운지 어려운지에 따라 저가 모델과 고성능 모델을 골라 쓰게 해 주는 Claude Code, Codex용 도구 | SW | 보류 |
 | [Kev](cards/kev.md) | 문서를 읽고 예/아니오 질문에 확률로 답해 주는 소형 판정 모델을 내 PC에서 돌리게 해 주는 도구 | SW | 연구 |
 | [Langfuse](cards/langfuse.md) | AI 앱이 모델을 부른 기록을 모아 비용과 품질을 보여 주는 도구(내 서버에 설치할 수 있다) | SW, 공통 | 시범 |

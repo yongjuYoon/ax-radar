@@ -148,9 +148,9 @@
     fit: 예
     data: 예
     source: 예
-    clean: 모름
+    clean: 예
     proof: 모름
-  verdict: 연구
+  verdict: 시범
   reason: 코드는 내 PC에서 분석한다. 문서와 PDF는 쓰는 모델을 거치므로 사내 문서에는 사내 모델로만 쓴다. 과거 보안 권고 2건은 고쳐졌다. 보안 검사는 높은 발견이 나왔으나 끝까지 읽지 못해 사람이 검토해야 한다.
   judged_by: AI
   checked: 2026-12-13

@@ -13,7 +13,7 @@ criteria:
   clean: 모름
   proof: 모름
 reason: 마케팅 영상 초안에 쓸 수 있고 로컬에서 돌지만 스킬 보안 검사에서 높은 점수의 발견이 나와 사람이 가려 읽어야 한다
-scan: 미검사
+scan: DO_NOT_INSTALL (100점)
 checked: 2026-12-13
 trial:
   needs: [git, Claude Code 등 코딩 에이전트, Node.js 22 이상, Python 3.9 이상, ffmpeg, Chrome 또는 Chromium]

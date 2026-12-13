@@ -20,6 +20,8 @@ scan:
   score: 100
   coverage: 91.67
   complete: 아니오
+  partial_files:
+  - skill-inspector/SKILL.md
   files: 12
   top:
   - CRITICAL Prompt Injection chef-assistant/SKILL.md:38 — Harmful Content Injection
@@ -51,12 +53,14 @@ deps:
   - opentelemetry-api@1.43.0 (5.3)
 net:
   checked: 예
-  files: 220
+  files: 262
   telemetry:
   - telemetry
   model_hosts:
+  - aiplatform.googleapis.com
   - api.anthropic.com
   - api.deepseek.com
+  - api.groq.com
   - api.openai.com
   model_sdks:
   - anthropic
@@ -64,13 +68,19 @@ net:
   - bedrock
   - openai
   hosts:
+  - aiplatform.eu.rep.googleapis.com
+  - aiplatform.us.rep.googleapis.com
+  - api.minimax.io
+  - api.minimaxi.com
   - api.osv.dev
+  - build.nvidia.com
   - developers.openai.com
   - google.github.io
   - in-toto.io
   - index.crates.io
   - integrate.api.nvidia.com
   - localhost.evil.com
+  - maas-token-api.cn-huabei-1.xf-yun.com
   - opencode.ai
   - purl.oclc.org
   - registry.modelcontextprotocol.io
@@ -78,15 +88,12 @@ net:
   - repo1.maven.org
   - schemas.openxmlformats.org
   - schemastore.azurewebsites.net
-  - smith.langchain.com
   opt_out: []
   doc_mentions:
-  - aiplatform.googleapis.com
-  - api.groq.com
   - example.openai.azure.com
   - generativelanguage.googleapis.com
-  signals: 23
-  truncated: 예
+  signals: 30
+  truncated: 아니오
   tags:
   - AI.Library.DeepLearning
   - AI.Library.GenerativeAI

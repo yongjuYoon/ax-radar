@@ -14,18 +14,19 @@ scan:
   tool: SkillSpector 2.13.8
   recommendation: DO_NOT_INSTALL
   code_critical: 1
-  code_high: 18
+  code_high: 19
   dependency_critical: 0
-  docs_high: 0
+  docs_high: 1
   score: 100
-  coverage: 17.0
-  complete: 아니오
+  coverage: 92.5
+  complete: 예
   files: 159
   top:
   - 'CRITICAL Data Flow cinecode/scripts/guard.py:138 — Tainted flow: ''path'' from
     sys.stdin.read (line 770, user input) → subprocess.run (code execution)'
   - HIGH analysis-evasion cinecode/SKILL.md:133 — Incomplete referenced artifact analysis
   - HIGH analysis-evasion cinecode/SKILL.md:166 — Incomplete referenced artifact analysis
+  - HIGH analysis-evasion cinecode/SKILL.md:167 — Incomplete referenced artifact analysis
   - HIGH System Prompt Leakage cinecode/scripts/guard.py:1794 — Direct Prompt Extraction
   - 'HIGH Data Flow cinecode/scripts/asset_search.py:178 — Tainted flow: ''req'' from
     open (line 166, file read) → urllib.request.urlopen (network output)'
@@ -33,7 +34,6 @@ scan:
     open (line 849, file read) → urllib.request.urlopen (network output)'
   - 'HIGH Data Flow cinecode/scripts/asset_search.py:925 — Tainted flow: ''req'' from
     open (line 924, file read) → urllib.request.urlopen (network output)'
-  - HIGH Privilege Escalation cinecode/scripts/capture.mjs:381 — Credential Access
   date: 2026-12-13
 deps:
   applies: 아니오
