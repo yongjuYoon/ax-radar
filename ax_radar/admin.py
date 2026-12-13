@@ -26,7 +26,7 @@ from ax_radar.rubric import CHECK_TODO, CRITERIA, next_steps
 from ax_radar.rules import (RulesError, evaluate, load_rules, read_evidence, skill_repo, write_evidence,
                             write_operator_evidence)
 from ax_radar.serve import make_app_server
-from ax_radar.textfmt import COPY_CSS, COPY_SCRIPT, render_text
+from ax_radar.textfmt import COPY_CSS, COPY_SCRIPT, _code_block, render_text
 
 ZONES = ("internal", "public")
 # Inline script only copies text and recomputes the checklist result in the page; the server decides and records.
@@ -981,7 +981,8 @@ def _net_scan(root: Path, src: Path, run_dir: Path, steps: list[dict]) -> dict:
     shown = [f"{label} {', '.join(net[key][:5])}" for key, label in
              (("telemetry", "사용 통계"), ("model_hosts", "외부 모델 API"), ("hosts", "외부 주소")) if net[key]]
     steps.append({"step": "외부 전송 확인(내장 점검)", "result": "통과",
-                  "note": f"파일 {net['files']}개, 신호 {net['signals']}개" + (f": {'; '.join(shown)}" if shown else "")})
+                  "note": f"파일 {net['files']}개, 신호 {net['signals']}개" + (f": {'; '.join(shown)}" if shown else "")
+                  + (". 점검이 한도에서 멈췄으니 신호 0개가 반출이 없다는 증거가 아니다" if net.get("truncated") == "예" else "")})
     name = "기능 태그(Application Inspector)"
     exe = None
     for program in APPINSPECTOR_NAMES:
@@ -1803,7 +1804,7 @@ EVIDENCE_ROWS = (("repo", "license", "라이선스"), ("repo", "last_commit", "�
                  ("scan", "complete", "끝까지 검사함"),
                  ("deps", "applies", "의존성 검사 대상"), ("deps", "runtime_critical", "실행 의존성 CRITICAL"),
                  ("deps", "top", "의존성 주요 취약점"), ("net", "checked", "외부 전송 점검"),
-                 ("net", "signals", "외부 전송 신호"), ("net", "telemetry", "사용 통계 도구"),
+                 ("net", "signals", "외부 전송 신호"), ("net", "truncated", "외부 전송 점검 중단"), ("net", "telemetry", "사용 통계 도구"),
                  ("net", "model_hosts", "외부 모델 API"), ("net", "hosts", "외부 주소"), ("net", "tags", "기능 태그"),
                  ("operator", "archived", "보관 여부"), ("operator", "advisories", "보안 공지"),
                  ("operator", "data_out", "자료 반출"), ("operator", "source_link", "출처"),
@@ -1850,7 +1851,7 @@ def _hidden(key: str, week: str, file: str) -> str:
 
 
 def _code(text: str) -> str:
-    return render_text("```\n" + text + "\n```")
+    return _code_block(text.split("\n"))
 
 
 def _section_text(body: str, heading: str) -> str:
@@ -2113,11 +2114,7 @@ def _stage_time(stage: dict) -> str:
 def _log_tail(run_dir: str | None, name: str = "agent.log") -> list[str]:
     if not run_dir:
         return []
-    try:
-        data = (Path(run_dir) / name).read_bytes()
-    except OSError:
-        return []
-    return data.decode("utf-8", errors="replace").splitlines()[-LOG_LINES:]
+    return _tail(Path(run_dir) / name)
 
 
 def _command_block(record: dict) -> str:

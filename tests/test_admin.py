@@ -1979,3 +1979,36 @@ def test_evidence_table_shows_repo_kind_and_empty_lists_as_none():
                        "deps": {"applies": "예", "top": []}})
     assert "저장소 형태" in page and "SKILL.md 폴더" in page
     assert re.search(r"기능 태그[^<]*<span class=\"from\">자동</span></td><td>없음</td>", page)
+
+
+# --- fix round 1 ---
+
+def test_truncated_net_scan_is_shown_in_the_table_and_the_step_note():
+    page = badge_page({"net": {"checked": "예", "signals": 0, "truncated": "예"}})
+    assert re.search(r"외부 전송 점검 중단[^<]*<span class=\"from\">자동</span></td><td>예</td>", page)
+
+
+def test_step_note_says_a_stopped_check_is_no_proof(repo, skill, tools, tmp_path, monkeypatch):
+    tools()
+    real = admin.netcheck.scan_tree
+    monkeypatch.setattr(admin.netcheck, "scan_tree", lambda src, *a, **k: {**real(src, *a, **k), "truncated": "예"})
+    result = check_rules(repo, skill, tmp_path)
+    note = step_of(result, "외부 전송")["note"]
+    assert "한도" in note and "없다는 증거가 아니" in note
+
+
+def test_agent_log_tail_is_bounded_and_clean(tmp_path):
+    lines = [f"l{n}" for n in range(100)] + ["\x1b[31m" + "x" * 500 + "\x1b[0m"]
+    (tmp_path / "agent.log").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    job = {"id": "20261212-000000-abcd", "title": "T", "status": "running", "result": None, "run_dir": str(tmp_path),
+           "command": "a"}
+    block = re.search(r'<pre class="tail">(.*?)</pre>', admin.render_job(job, KEY), re.S).group(1).split("\n")
+    assert len(block) == 40 and block[-1].endswith("…") and len(block[-1]) <= 200 and "\x1b" not in "".join(block)
+    assert block[-2] == "l99"
+
+
+def test_a_fence_in_a_command_does_not_break_the_code_block():
+    page = admin.render_job({"id": "20261212-000000-abcd", "title": "T", "status": "running", "result": None,
+                             "command": "a\n```\n<b>x</b>"}, KEY)
+    block = re.search(r'<div class="code"><pre><code>(.*?)</code></pre>', page, re.S).group(1)
+    assert block == "a\n```\n&lt;b&gt;x&lt;/b&gt;"
