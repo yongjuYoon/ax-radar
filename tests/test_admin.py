@@ -749,11 +749,15 @@ def make_bin(folder, names):
 @pytest.fixture
 def tools(tmp_path, monkeypatch):
     """Put fake git/skillspector (only those named) alone on PATH; returns a reader of the calls they got."""
-    def setup(names=("git", "skillspector"), scan=None, **env):
+    def setup(names=("git", "skillspector"), scan=None, osv=None, appinspector=None, **env):
         folder = make_bin(tmp_path.with_name(tmp_path.name + "-tools"), names)
         log = folder / "calls.log"
         report = folder / "scan.json"
         report.write_bytes(b"\xef\xbb\xbf" + json.dumps(scan or scan_report([]), ensure_ascii=False).encode("utf-8"))
+        for value, file, variable in ((osv, "osv.json", "FAKE_OSV"), (appinspector, "ai.json", "FAKE_APPINSPECTOR")):
+            if value is not None:
+                (folder / file).write_text(value if isinstance(value, str) else json.dumps(value), encoding="utf-8")
+                monkeypatch.setenv(variable, str(folder / file))
         monkeypatch.setenv("REAL_GIT", REAL_GIT)
         monkeypatch.setenv("PATH", str(folder))
         monkeypatch.setenv("FAKE_TOOLS_LOG", str(log))
@@ -995,16 +999,16 @@ def test_start_up_lines_name_the_rules_file_and_the_agent(repo, monkeypatch, cap
     monkeypatch.setattr(admin, "_zone", lambda root: "internal")
     assert main(["--root", str(repo), "admin", "--port", "0"], now=NOW) == 0
     out = capsys.readouterr().out
-    assert "자동 확인: 규칙(rules/promote.yaml v1)" in out and "에이전트로 확인: 쓰지 않음" in out
+    assert "자동 확인: 규칙(rules/promote.yaml v1.1)" in out and "에이전트로 확인: 쓰지 않음" in out
     assert seen[-1] == []
     assert main(["--root", str(repo), "admin", "--port", "0", "--agent", "my-agent -p"], now=NOW) == 0
     out = capsys.readouterr().out
     assert "에이전트로 확인: my-agent -p" in out and seen[-1] == ["my-agent", "-p"]
 
 
-def test_version_is_0_5_1():
+def test_version_is_0_6_0():
     import tomllib
-    assert tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"] == "0.5.1"
+    assert tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"] == "0.6.0"
 
 
 # ---- v0.5.1 fix round 1 ----
@@ -1132,7 +1136,7 @@ def test_operator_scan_result_is_stored_under_operator_and_validated(repo, skill
 def test_operator_scan_result_clears_or_disqualifies(repo, skill, tools, tmp_path):
     path = evidence_path(repo, "skill")
     write_operator_evidence(path, {"archived": "아니오", "advisories": "없음", "scan_recommendation": "SAFE",
-                                   "scan_code_critical": 0, "scan_code_high": 0})
+                                   "scan_code_critical": 0, "scan_code_high": 0, **OPERATOR_SCAN})
     tools(scan=scan_report([], coverage=10, status="partial"))  # the automatic scan alone decides nothing
     result = check_rules(repo, skill, tmp_path)
     assert clean_answer(result).endswith("모름 → 예")
@@ -1383,6 +1387,7 @@ def add_card(repo, name, title, *, one_liner="작은 도구", tags="[공통]", i
 
 
 OPERATOR_OK = {"archived": "아니오", "advisories": "없음"}
+OPERATOR_SCAN = {"scan_tool": "SkillSpector 2.13.8", "scan_date": date(2026, 12, 1)}
 
 
 @pytest.mark.parametrize("kind", ["mcp summary", "plugin title", "install 필요"])
@@ -1402,7 +1407,7 @@ def test_mcp_plugin_or_installable_cards_need_a_scan_even_on_a_plain_repo(repo, 
     assert not any(f["id"] == "clean-ok-not-skill" for f in result["rules"]["fired"])
     assert any("다른 곳에서 한" in hint for hint in result["rules"]["missing"]["clean"])
     write_operator_evidence(evidence_path(repo, "tool"), {"scan_recommendation": "SAFE", "scan_code_critical": 0,
-                                                          "scan_code_high": 0})
+                                                          "scan_code_high": 0, **OPERATOR_SCAN})
     result = check_rules(repo, card, tmp_path, run="second")
     assert clean_answer(result).endswith("모름 → 예")
     assert any(f["id"] == "clean-ok-operator-scan" for f in result["rules"]["fired"])
@@ -1633,3 +1638,232 @@ def test_repo_kind(tmp_path):
     assert admin.repo_kind(plugin) == ("plugin", 0)
     assert admin.repo_kind(skills) == ("skills", 2)
     assert admin.repo_kind(none) == ("none", 0)
+
+
+# --- v0.6 collection: skill folders, dependencies, data-out, step records ---
+
+ALL_TOOLS = ("git", "skillspector", "osv-scanner", "ApplicationInspector.CLI")
+
+
+def scan_calls(calls):
+    return [c for c in calls if c[0] == "skillspector"]
+
+
+def scanned_dir(call):
+    return Path(call[2])
+
+
+def test_skillspector_scans_each_skill_parent_never_the_root(repo, skill, tools, tmp_path):
+    calls = tools(FAKE_REPO="multi", scan=scan_report([finding("HIGH", "code")]))
+    result = check_rules(repo, skill, tmp_path)
+    assert result["ok"] is True, result
+    made = scan_calls(calls())
+    assert len(made) == 2
+    targets = sorted(scanned_dir(c).as_posix().split("/src/", 1)[1] for c in made)
+    assert targets == ["plugins/p/skills", "skills"]
+    assert all("--recursive" in c and "--no-llm" in c and "--max-skills" not in c for c in made)
+    scan = read_evidence(evidence_path(repo, "skill"))["scan"]
+    assert scan["code_high"] == 2 and scan["applies"] == "예"  # the two parts are merged
+    step = step_of(result, "SkillSpector")
+    assert step["result"] == "통과" and len(step["commands"]) == 2
+
+
+def test_a_root_skill_is_scanned_once_as_one_skill(repo, skill, tools, tmp_path):
+    calls = tools(FAKE_REPO="skill")
+    check_rules(repo, skill, tmp_path)
+    made = scan_calls(calls())
+    assert len(made) == 1 and scanned_dir(made[0]).name == "src" and "--recursive" not in made[0]
+
+
+def test_skill_folders_right_under_the_root_are_scanned_one_by_one(repo, skill, tools, tmp_path):
+    calls = tools(FAKE_REPO="rootdirs")
+    check_rules(repo, skill, tmp_path)
+    made = {scanned_dir(c).as_posix().split("/src", 1)[1]: "--recursive" in c for c in scan_calls(calls())}
+    assert made == {"/skills": True, "/a": False, "/b": False}
+
+
+def test_more_than_32_skills_under_a_parent_raises_max_skills(repo, skill, tools, tmp_path):
+    calls = tools(FAKE_REPO="many")
+    check_rules(repo, skill, tmp_path)
+    made = scan_calls(calls())
+    assert len(made) == 1 and made[0][made[0].index("--max-skills") + 1] == "40"
+
+
+def test_skill_markers_without_skill_folders_are_not_scanned(repo, skill, tools, tmp_path):
+    calls = tools(FAKE_REPO="emptyskills")
+    result = check_rules(repo, skill, tmp_path)
+    assert not scan_calls(calls())
+    assert step_of(result, "SkillSpector")["result"] == "건너뜀"
+    assert read_evidence(evidence_path(repo, "skill"))["scan"]["applies"] == "예"
+
+
+def osv_one(sev="9.8", rel="package-lock.json"):
+    return {"results": [{"source": {"path": f"SRC/{rel}", "type": "lockfile"},
+                         "packages": [{"package": {"name": "left-pad", "version": "1.0.0", "ecosystem": "npm"},
+                                       "groups": [{"ids": ["GHSA-x"], "max_severity": sev}]}]}]}
+
+
+def test_osv_exit_one_with_a_report_is_evidence(repo, skill, tools, tmp_path):
+    calls = tools(names=ALL_TOOLS, osv=osv_one(), FAKE_OSV_EXIT="1")
+    result = check_rules(repo, skill, tmp_path)
+    assert result["ok"] is True, result
+    call = next(c for c in calls() if c[0] == "osv-scanner")
+    assert call[1:4] == ["scan", "source", "-r"] and Path(call[4]).name == "src"
+    assert call[call.index("--format") + 1] == "json"
+    deps = read_evidence(evidence_path(repo, "skill"))["deps"]
+    assert deps["applies"] == "예" and deps["runtime_critical"] == 1 and deps["top"] == ["left-pad@1.0.0 (9.8)"]
+    step = step_of(result, "의존성")
+    assert step["result"] == "통과" and step["commands"][0]["code"] == 1
+
+
+def test_osv_without_lockfiles_says_it_does_not_apply(repo, skill, tools, tmp_path):
+    tools(names=ALL_TOOLS, FAKE_OSV_MODE="nopkg")
+    result = check_rules(repo, skill, tmp_path)
+    deps = read_evidence(evidence_path(repo, "skill"))["deps"]
+    assert deps["applies"] == "아니오" and deps["lockfiles"] == 0
+    assert step_of(result, "의존성")["result"] == "통과"
+
+
+def test_missing_or_broken_osv_never_fails_the_job(repo, skill, tools, tmp_path):
+    tools()
+    result = check_rules(repo, skill, tmp_path)
+    assert result["ok"] is True and step_of(result, "의존성")["result"] == "건너뜀"
+    assert read_evidence(evidence_path(repo, "skill"))["deps"] == {"applies": "확인 못함"}
+    tools(names=ALL_TOOLS, osv="not json", FAKE_OSV_EXIT="2")
+    result = check_rules(repo, skill, tmp_path, run="second")
+    assert result["ok"] is True and step_of(result, "의존성")["result"] == "실패"
+    assert read_evidence(evidence_path(repo, "skill"))["deps"] == {"applies": "확인 못함"}
+
+
+def test_dependencies_stand_in_for_the_operator_advisories(repo, skill, tools, tmp_path):
+    write_operator_evidence(evidence_path(repo, "skill"), {"archived": "아니오"})
+    tools(names=ALL_TOOLS, osv=osv_one("5.0"))
+    result = check_rules(repo, skill, tmp_path)
+    assert clean_answer(result).endswith("모름 → 예")
+    assert any(f["id"] == "clean-ok-scanned-auto" for f in result["rules"]["fired"])
+
+
+def test_runtime_critical_dependencies_leave_clean_open_and_name_them(repo, skill, tools, tmp_path):
+    write_operator_evidence(evidence_path(repo, "skill"), {"archived": "아니오"})
+    tools(names=ALL_TOOLS, osv=osv_one("9.8"))
+    result = check_rules(repo, skill, tmp_path)
+    assert clean_answer(result) is None  # never disqualified by dependencies alone
+    assert any("left-pad@1.0.0 (9.8)" in hint for hint in result["rules"]["missing"]["clean"])
+
+
+def data_open(card):
+    card.write_text(card.read_text(encoding="utf-8").replace("  data: 예", "  data: 모름"), encoding="utf-8")
+
+
+def data_answer(result):
+    return next((a for a in result["answers"] if a.startswith("질문 3 ")), None)
+
+
+def test_netcheck_runs_always_and_a_quiet_repo_is_local(repo, skill, tools, tmp_path):
+    data_open(skill)
+    tools()
+    result = check_rules(repo, skill, tmp_path)
+    net = read_evidence(evidence_path(repo, "skill"))["net"]
+    assert net["checked"] == "예" and net["signals"] == 0 and net["tags"] == [] and net["files"] >= 2
+    assert data_answer(result).endswith("모름 → 예")
+    assert any(f["id"] == "data-local-auto" for f in result["rules"]["fired"])
+    assert step_of(result, "외부 전송")["result"] == "통과"
+    assert step_of(result, "Application Inspector")["result"] == "건너뜀"
+
+
+def test_data_out_signals_leave_data_open_and_are_shown(repo, skill, tools, tmp_path):
+    data_open(skill)
+    tools(FAKE_NET="posthog.init('k'); fetch('https://api.openai.com/v1/chat')\n")
+    result = check_rules(repo, skill, tmp_path)
+    net = read_evidence(evidence_path(repo, "skill"))["net"]
+    assert net["telemetry"] == ["PostHog"] and net["model_hosts"] == ["api.openai.com"] and net["signals"] == 2
+    assert data_answer(result) is None  # never an automatic 아니오
+    hints = " ".join(result["rules"]["missing"]["data"])
+    assert "PostHog" in hints and "api.openai.com" in hints
+
+
+def test_operator_data_out_comes_before_the_automatic_rule(repo, skill, tools, tmp_path):
+    data_open(skill)
+    write_operator_evidence(evidence_path(repo, "skill"), {"data_out": "있음"})
+    tools()
+    result = check_rules(repo, skill, tmp_path)
+    assert data_answer(result).endswith("모름 → 아니오")
+    assert next(f for f in result["rules"]["fired"] if f["question"] == "data")["id"] == "data-out"
+
+
+AI_REPORT = {"resultCode": 0, "metaData": {"uniqueTags": [
+    "OS.Network.Connection.Http", "AI.Library.OpenAI", "CloudServices.Hosting.Azure", "Metadata.Application.Name",
+    "Data.Sensitive.Credential", "OS.Network.Connection.Http"]}}
+
+
+@pytest.mark.parametrize("name", ["ApplicationInspector.CLI", "appinspector"])
+def test_application_inspector_tags_are_filtered(repo, skill, tools, tmp_path, name):
+    data_open(skill)
+    calls = tools(names=("git", "skillspector", name), appinspector=AI_REPORT)
+    result = check_rules(repo, skill, tmp_path)
+    call = next(c for c in calls() if c[0] == name)
+    assert call[1] == "analyze" and Path(call[call.index("-s") + 1]).name == "src"
+    assert call[call.index("-f") + 1] == "json"
+    out = Path(call[call.index("-o") + 1])
+    assert out.name == "appinspector.json" and out.is_file()  # the big report stays in the run folder
+    assert call[call.index("-g") + 1] == "**/.git/**,**/node_modules/**"
+    net = read_evidence(evidence_path(repo, "skill"))["net"]
+    assert net["tags"] == ["AI.Library.OpenAI", "CloudServices.Hosting.Azure", "OS.Network.Connection.Http"]
+    assert step_of(result, "Application Inspector")["result"] == "통과"
+    assert data_answer(result) is None
+    assert "OS.Network.Connection.Http" in " ".join(result["rules"]["missing"]["data"])
+
+
+def test_a_failed_application_inspector_never_fails_the_job(repo, skill, tools, tmp_path):
+    tools(names=ALL_TOOLS, FAKE_APPINSPECTOR_EXIT="3")
+    result = check_rules(repo, skill, tmp_path)
+    assert result["ok"] is True and step_of(result, "Application Inspector")["result"] == "실패"
+    assert read_evidence(evidence_path(repo, "skill"))["net"]["tags"] == []
+
+
+@pytest.mark.parametrize("kind, expected", [("marketplace", ("marketplace", 1)), ("plugin", ("plugin", 1)),
+                                            ("multi", ("skills", 3)), ("plain", ("none", 0))])
+def test_repo_kind_and_skill_count_are_evidence(repo, skill, tools, tmp_path, kind, expected):
+    tools(FAKE_REPO=kind)
+    check_rules(repo, skill, tmp_path)
+    found = read_evidence(evidence_path(repo, "skill"))["repo"]
+    assert (found["kind"], found["skills"]) == expected
+
+
+def test_each_step_records_its_commands_with_a_bounded_tail(repo, skill, tools, tmp_path):
+    tools(names=ALL_TOOLS, FAKE_NOISE="100")
+    result = check_rules(repo, skill, tmp_path)
+    assert all(isinstance(step.get("commands"), list) for step in result["steps"])
+    clone = step_of(result, "저장소")["commands"]
+    assert len(clone) == 1 and "clone" in clone[0]["cmd"] and clone[0]["code"] == 0
+    assert isinstance(clone[0]["seconds"], (int, float))
+    assert step_of(result, "라이선스")["commands"] == []
+    assert step_of(result, "마지막 커밋")["commands"][0]["code"] == 0
+    scan = step_of(result, "SkillSpector")["commands"][0]
+    assert "skillspector" in scan["cmd"] and "scan" in scan["cmd"]
+    assert 0 < len(scan["tail"]) <= 40 and all(len(line) <= 200 for line in scan["tail"])
+    assert scan["tail"][-1] == "scanning..."
+    assert not any("\x1b" in line for line in scan["tail"])
+    assert all(c["tail"] is not scan["tail"] for c in clone)
+    assert "scanning..." not in " ".join(clone[0]["tail"])  # each command has its own log
+
+
+def test_no_clone_replaces_dependency_and_data_out_evidence(repo, skill, tools, tmp_path):
+    path = evidence_path(repo, "skill")
+    write_evidence(path, {"deps": {"applies": "예", "runtime_critical": 0}, "net": {"checked": "예", "signals": 0}})
+    tools(FAKE_GIT="fail")
+    result = check_rules(repo, skill, tmp_path)
+    evidence = read_evidence(path)
+    assert evidence["deps"] == {"applies": "확인 못함"} and evidence["net"] == {"checked": "확인 못함"}
+    assert step_of(result, "의존성")["result"] == "건너뜀" and step_of(result, "외부 전송")["result"] == "건너뜀"
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("BSD Zero Clause License\n\nCopyright (C) 2026 by x\n\nPermission to use, copy, modify, and/or distribute this "
+     "software for any purpose with or without fee is hereby granted.\n", "0BSD"),
+    ("Copyright (C) 2026\n\nPermission to use, copy, modify, and/or distribute this software for any purpose with "
+     "or without fee is hereby granted.\n\nTHE SOFTWARE IS PROVIDED", "0BSD"),
+    ("This is free and unencumbered software released into the public domain.\n\nAnyone is free to copy", "Unlicense"),
+])
+def test_0bsd_and_unlicense_are_detected(text, expected):
+    assert admin.detect_license(text) == expected

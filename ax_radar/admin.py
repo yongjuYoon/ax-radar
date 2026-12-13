@@ -19,6 +19,7 @@ from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
+from ax_radar import netcheck
 from ax_radar.issue import read_cards
 from ax_radar.render import load_radar
 from ax_radar.rubric import CHECK_TODO, CRITERIA, next_steps
@@ -49,6 +50,15 @@ RULE_STAGES = ("준비", "근거 수집", "규칙 판정", "다시 판정", "결
 RULES_FILE = "rules/promote.yaml"
 CLONE_TIMEOUT = 180
 SCAN_TIMEOUT = 1800
+OSV_TIMEOUT = 600
+APPINSPECTOR_TIMEOUT = 900
+MAX_SKILLS = 32  # SkillSpector's own limit on skills in one recursive scan; more are passed with --max-skills
+APPINSPECTOR_NAMES = ("ApplicationInspector.CLI", "appinspector")
+APPINSPECTOR_IGNORE = "**/.git/**,**/node_modules/**"
+NET_TAG_PREFIXES = ("OS.Network.Connection.", "AI.", "CloudServices.")
+MAX_NET_TAGS = 50
+TAIL_WIDTH = 200
+ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|[\x00-\x08\x0b-\x1f\x7f]")
 COMPLETE_COVERAGE = 80  # a scan with at least this coverage (percent) counts as complete
 GITHUB_REPO = re.compile(r"https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?(?:/(?:tree|blob)/.*|/releases(?:/.*)?|/)?")
 LICENSE_FILES = ("LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING", "COPYING.md")
@@ -69,9 +79,12 @@ NO_SKILLSPECTOR = "SkillSpector가 설치돼 있지 않아 건너뛴다. 설치�
 NOT_SKILL_REPO = ("스킬 저장소(루트의 SKILL.md, skills/, .claude-plugin/plugin.json)가 아니고 카드도 MCP 서버, 스킬, "
                   "플러그인, 설치가 필요한 도구가 아니라 검사하지 않는다. "
                   "다른 곳에서 한 보안 검사 결과가 있으면 근거 폼에 적는다.")
-SCAN_ELSEWHERE = ("카드가 MCP 서버, 스킬, 플러그인이거나 설치가 필요한 도구라 보안 검사가 필요하다. 저장소 루트에 "
-                  "SKILL.md, skills/, .claude-plugin/plugin.json이 없어 SkillSpector는 돌리지 않는다(일반 저장소에서는 "
-                  "오래 걸리고 지적이 많다). 다른 곳에서 한 보안 검사 결과를 근거 폼에 적는다.")
+SCAN_ELSEWHERE = ("카드가 MCP 서버, 스킬, 플러그인이거나 설치가 필요한 도구라 보안 검사가 필요하다. 저장소에 "
+                  "SKILL.md가 있는 폴더가 없어 SkillSpector는 돌리지 않는다(저장소 전체 검사는 오래 걸리고 범위가 "
+                  "좁다). 다른 곳에서 한 보안 검사 결과를 근거 폼에 적는다.")
+NO_OSV = "OSV-Scanner가 설치돼 있지 않아 건너뛴다. 설치해 PATH에 osv-scanner 명령을 두면 의존성 취약점을 본다."
+NO_APPINSPECTOR = ("Application Inspector가 설치돼 있지 않아 건너뛴다(선택). 내장 점검만으로 외부 전송을 확인한다. "
+                   "설치해 PATH에 ApplicationInspector.CLI를 두면 기능 태그도 본다.")
 IN_REPO_SKILLSPECTOR = ("저장소 안(예: .venv)의 skillspector는 저장소 안에 있어 쓰지 않는다. "
                         "저장소 밖에 설치한다(예: pipx install skillspector).")
 IN_REPO_GIT = "저장소 안의 git은 저장소 안에 있어 쓰지 않는다. 저장소 밖에 설치한 git을 PATH에 둔다."
@@ -722,9 +735,13 @@ def detect_license(text: str) -> str:
         return "MPL-2.0"
     if "apache license" in title and "version 2.0" in title:
         return "Apache-2.0"
+    if re.search(r"\bbsd zero[ -]clause license\b|\bzero[ -]clause bsd\b", title):
+        return "0BSD"
     if "isc license" in title:
         return "ISC"
     flat = " ".join(text.split()).casefold()
+    if "this is free and unencumbered software released into the public domain" in flat:
+        return "Unlicense"
     if re.search(r"\bbsd[ -]2-clause\b", title):
         return "BSD-2-Clause"
     if re.search(r"\bbsd[ -]3-clause\b", title):
@@ -732,7 +749,8 @@ def detect_license(text: str) -> str:
     if re.search(r"\bmit license\b", title):
         return "MIT"
     if "permission to use, copy, modify, and/or distribute this software for any purpose" in flat:
-        return "ISC"
+        # 0BSD is the ISC text without the condition: "... is hereby granted." instead of "granted, provided that".
+        return "0BSD" if "with or without fee is hereby granted." in flat else "ISC"
     if "redistribution and use in source and binary forms" in flat:
         return "BSD-3-Clause" if "neither the name" in flat else "BSD-2-Clause"
     if "permission is hereby granted, free of charge" in flat:
@@ -757,15 +775,61 @@ def github_repo(url: str) -> str | None:
     return f"https://github.com/{match.group(1)}/{match.group(2)}"
 
 
-def _last_commit(git: str, src: Path, run_dir: Path) -> date | None:
-    out = run_dir / "git-log.txt"
-    if _spawn([git, "-C", str(src), "log", "-1", "--format=%cI"], run_dir, run_dir / "run.log", 30, append=True,
-              stdout_path=out) != 0:
-        return None
+def _tail(log_path: Path, lines: int = LOG_LINES, width: int = TAIL_WIDTH) -> list[str]:
+    """The last `lines` lines of a command's log, terminal escapes removed, each cut to `width` characters."""
     try:
-        return datetime.fromisoformat(out.read_text(encoding="utf-8", errors="replace").strip()).date()
+        with log_path.open("rb") as log:
+            log.seek(0, 2)
+            size = log.tell()
+            log.seek(max(0, size - 65536))
+            data = log.read()
+    except OSError:
+        return []
+    text = ANSI.sub("", data.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n"))
+    kept = [line for line in text.split("\n") if line.strip()][-lines:]
+    return [line if len(line) <= width else line[:width - 1] + "…" for line in kept]
+
+
+def _command_text(argv: list[str]) -> str:
+    """The argv as one line to show and copy; the program is named without its folder."""
+    return shlex.join([Path(argv[0]).name, *argv[1:]])
+
+
+def _command(argv: list[str], run_dir: Path, timeout: int, env: dict | None = None,
+             stdout_path: Path | None = None) -> tuple[int | None, dict]:
+    """Run one collection command with its own log file in run_dir/logs; (exit code or None, its step record).
+
+    The record is {cmd, code, seconds, tail}; the log is also appended to run.log after the command line.
+    """
+    logs = run_dir / "logs"
+    logs.mkdir(exist_ok=True)
+    log_path = logs / f"{sum(1 for _ in logs.iterdir()) + 1:02d}-{Path(argv[0]).stem}.log"
+    text = _command_text(argv)
+    started = time.monotonic()
+    try:
+        code = _spawn(argv, run_dir, log_path, timeout, env=env, stdout_path=stdout_path)
+    except OSError as error:  # the program could not be started at all
+        _log_line(log_path, f"실행하지 못했다: {error}")
+        code = -1
+    seconds = round(time.monotonic() - started, 2)
+    _log_line(run_dir / "run.log", f"$ {text}")
+    try:
+        with (run_dir / "run.log").open("ab") as log:
+            log.write(log_path.read_bytes())
+    except OSError:
+        pass
+    return code, {"cmd": text, "code": code, "seconds": seconds, "tail": _tail(log_path)}
+
+
+def _last_commit(git: str, src: Path, run_dir: Path) -> tuple[date | None, dict]:
+    out = run_dir / "git-log.txt"
+    code, record = _command([git, "-C", str(src), "log", "-1", "--format=%cI"], run_dir, 30, stdout_path=out)
+    if code != 0:
+        return None, record
+    try:
+        return datetime.fromisoformat(out.read_text(encoding="utf-8", errors="replace").strip()).date(), record
     except ValueError:
-        return None
+        return None, record
 
 
 def _is_skill_repo(src: Path) -> bool:
@@ -799,9 +863,167 @@ def _remove_tree(path: Path) -> bool:
     return not path.exists()
 
 
+def _skill_scan(root: Path, card: dict, src: Path, run_dir: Path, today: date, steps: list[dict]) -> dict:
+    """SkillSpector on the skill folders only: the root when it is a skill, else each folder holding skill folders."""
+    name = "보안 검사(SkillSpector)"
+    root_skill, parents = find_skill_parents(src)
+    skill_dirs = _skill_dirs(src)
+    if root_skill:
+        targets = [(src, False)]
+    elif src in parents:
+        # Skill folders right under the root are scanned one by one, as the root itself is never scanned whole;
+        # the other parents are found again without the root, which hid them.
+        singles = [folder for folder in skill_dirs if folder.parent == src]
+        others = {folder.parent for folder in skill_dirs} - {src}
+        others = {path for path in others if not any(top in path.parents for top in [*others, *singles])}
+        targets = [(path, True) for path in sorted(others)] + [(folder, False) for folder in singles]
+    else:
+        targets = [(path, True) for path in parents]
+    scan: dict = {"applies": "예" if targets or _is_skill_repo(src) or _card_needs_scan(card) else "아니오"}
+    if scan["applies"] == "아니오":
+        steps.append({"step": name, "result": "건너뜀", "note": NOT_SKILL_REPO})
+        return scan
+    if not targets:
+        steps.append({"step": name, "result": "건너뜀", "note": SCAN_ELSEWHERE})
+        return scan
+    found = _locate(root, "skillspector")
+    if found[0] is None:
+        steps.append({"step": name, "result": "건너뜀", "note": IN_REPO_SKILLSPECTOR if found[1] else NO_SKILLSPECTOR})
+        return scan
+    parts, commands, failed = [], [], []
+    for index, (target, recursive) in enumerate(targets, 1):
+        argv = [found[0], "scan", str(target), "--no-llm", "--format", "json"]
+        if recursive:
+            argv.append("--recursive")
+            count = sum(1 for folder in skill_dirs if target in folder.parents)
+            if count > MAX_SKILLS:
+                argv += ["--max-skills", str(count)]
+        # The report is read from standard output: SkillSpector refuses --output on some platforms (Windows).
+        report = run_dir / ("scan.json" if index == 1 else f"scan-{index}.json")
+        code, record = _command(argv, run_dir, SCAN_TIMEOUT, stdout_path=report,
+                                env={**os.environ, "PYTHONIOENCODING": "utf-8", "NO_COLOR": "1"})
+        commands.append(record)
+        where = target.relative_to(src).as_posix() if target != src else "."
+        if code is None:
+            failed.append(f"{where}: 시간 제한({SCAN_TIMEOUT}초)을 넘김")
+            continue
+        try:
+            parts.append(read_multi_scan(report))
+        except (OSError, ValueError):
+            failed.append(f"{where}: 결과 파일을 읽지 못했다(종료 코드 {code})")
+    if failed:
+        # Part of the skills went unscanned, so no counts are kept: a partial merge would look complete.
+        steps.append({"step": name, "result": "실패", "note": "; ".join(failed), "commands": commands})
+        return scan
+    scan.update(merge_skill_scans(parts), date=today)
+    coverage = f", 범위 {scan['coverage']}%" if "coverage" in scan else ""
+    folders = "" if root_skill else f", 검사한 폴더 {len(targets)}곳"
+    steps.append({"step": name, "result": "통과", "commands": commands,
+                  "note": f"권고 {scan['recommendation']}, 실행 코드 CRITICAL {scan['code_critical']}, "
+                          f"HIGH {scan['code_high']}{coverage}{folders}"
+                          + ("" if scan["complete"] == "예" else " (부분 검사)")})
+    return scan
+
+
+def _deps_scan(root: Path, src: Path, run_dir: Path, steps: list[dict]) -> dict:
+    """OSV-Scanner on the lockfiles. Exit 1 means vulnerabilities were found, 128 that there are no lockfiles."""
+    name = "의존성 검사(OSV-Scanner)"
+    unknown = {"applies": LICENSE_UNKNOWN}
+    found = _locate(root, "osv-scanner")
+    if found[0] is None:
+        note = "저장소 안의 osv-scanner는 쓰지 않는다. 저장소 밖에 설치한다." if found[1] else NO_OSV
+        steps.append({"step": name, "result": "건너뜀", "note": note})
+        return unknown
+    report = run_dir / "osv.json"
+    code, record = _command([found[0], "scan", "source", "-r", str(src), "--format", "json"], run_dir, OSV_TIMEOUT,
+                            stdout_path=report, env={**os.environ, "NO_COLOR": "1"})
+    step = {"step": name, "commands": [record]}
+    if code is None:
+        steps.append({**step, "result": "실패", "note": f"시간 제한({OSV_TIMEOUT}초)을 넘김"})
+        return unknown
+    if code == 127:
+        steps.append({**step, "result": "건너뜀", "note": "osv-scanner를 실행하지 못했다(종료 코드 127)"})
+        return unknown
+    if code == 128:
+        steps.append({**step, "result": "통과", "note": "lockfile이 없어 의존성 검사가 맞지 않는다"})
+        return {"applies": "아니오", "tool": "OSV-Scanner", "lockfiles": 0, "vulns": 0, "high": 0, "critical": 0,
+                "runtime_critical": 0, "top": []}
+    try:
+        if code not in (0, 1):
+            raise ValueError(code)
+        deps = read_osv(report, src=src)
+    except (OSError, ValueError):
+        steps.append({**step, "result": "실패", "note": f"결과 파일을 읽지 못했다(종료 코드 {code})"})
+        return unknown
+    if deps["applies"] == "아니오":
+        note = "lockfile이 없어 의존성 검사가 맞지 않는다"
+    else:
+        note = (f"lockfile {deps['lockfiles']}개, 취약점 묶음 {deps['vulns']}개(HIGH 이상 {deps['high']}, "
+                f"CRITICAL {deps['critical']}, 실행에 쓰는 의존성의 CRITICAL {deps['runtime_critical']})")
+    steps.append({**step, "result": "통과", "note": note})
+    return deps
+
+
+def _app_tags(path: Path) -> list[str]:
+    """Application Inspector's unique tags that say the code talks to a network, an AI service or a cloud service."""
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
+    meta = data.get("metaData") if isinstance(data, dict) else None
+    if not isinstance(meta, dict) or not isinstance(meta.get("uniqueTags", []), list):
+        raise ValueError("Application Inspector 결과 형식이 아님")
+    tags = {str(tag) for tag in meta.get("uniqueTags") or [] if str(tag).startswith(NET_TAG_PREFIXES)}
+    return sorted(tags)[:MAX_NET_TAGS]
+
+
+def _net_scan(root: Path, src: Path, run_dir: Path, steps: list[dict]) -> dict:
+    """The built-in data-out check, then Application Inspector's tags when it is installed (optional)."""
+    net = netcheck.scan_tree(src)
+    shown = [f"{label} {', '.join(net[key][:5])}" for key, label in
+             (("telemetry", "사용 통계"), ("model_hosts", "외부 모델 API"), ("hosts", "외부 주소")) if net[key]]
+    steps.append({"step": "외부 전송 확인(내장 점검)", "result": "통과",
+                  "note": f"파일 {net['files']}개, 신호 {net['signals']}개" + (f": {'; '.join(shown)}" if shown else "")})
+    net["tags"] = []
+    name = "기능 태그(Application Inspector)"
+    exe = None
+    for program in APPINSPECTOR_NAMES:
+        exe = _find_exe(root, program)
+        if exe:
+            break
+    if exe is None:
+        steps.append({"step": name, "result": "건너뜀", "note": NO_APPINSPECTOR})
+        return net
+    report = run_dir / "appinspector.json"
+    code, record = _command([exe, "analyze", "-s", str(src), "-f", "json", "-o", str(report), "-g",
+                             APPINSPECTOR_IGNORE], run_dir, APPINSPECTOR_TIMEOUT)
+    step = {"step": name, "commands": [record]}
+    if code is None:
+        steps.append({**step, "result": "실패", "note": f"시간 제한({APPINSPECTOR_TIMEOUT}초)을 넘김"})
+        return net
+    try:
+        if code != 0:
+            raise ValueError(code)
+        net["tags"] = _app_tags(report)
+    except (OSError, ValueError):
+        steps.append({**step, "result": "실패", "note": f"결과 파일을 읽지 못했다(종료 코드 {code})"})
+        return net
+    steps.append({**step, "result": "통과",
+                  "note": "네트워크, AI, 클라우드 태그 " + (", ".join(net["tags"][:8]) if net["tags"] else "없음")})
+    return net
+
+
 def _collect(root: Path, card: dict, run_dir: Path, today: date, steps: list[dict]) -> dict:
-    """Clone the card's GitHub repository, read its license and last commit, scan it if it is a skill repo. No LLM."""
-    log = run_dir / "run.log"
+    """Clone the card's GitHub repository and gather evidence: license, last commit, repository kind, a scan of its
+    skill folders, its dependencies and signs of data leaving the machine. No LLM; a failed tool never fails the job.
+
+    Every step gets `commands`: one {cmd, code, seconds, tail} record per program it ran.
+    """
+    try:
+        return _gather(root, card, run_dir, today, steps)
+    finally:
+        for step in steps:
+            step.setdefault("commands", [])
+
+
+def _gather(root: Path, card: dict, run_dir: Path, today: date, steps: list[dict]) -> dict:
     repo: dict = {}
     src = None
     git = None
@@ -814,22 +1036,22 @@ def _collect(root: Path, card: dict, run_dir: Path, today: date, steps: list[dic
                       "note": IN_REPO_GIT if found[1] else "git 명령을 찾지 못했다"})
     else:
         git = found[0]
-        _log_line(log, f"$ git -c credential.helper= clone --depth 1 {url}")
-        code = _spawn([git, "-c", "credential.helper=", "clone", "--depth", "1", "--quiet", url, str(run_dir / "src")],
-                      run_dir, log, CLONE_TIMEOUT, env={**os.environ, **GIT_ENV}, append=True)
+        code, record = _command([git, "-c", "credential.helper=", "clone", "--depth", "1", "--quiet", url,
+                                 str(run_dir / "src")], run_dir, CLONE_TIMEOUT, env={**os.environ, **GIT_ENV})
         if code == 0 and (run_dir / "src").is_dir():
             src = run_dir / "src"
-            steps.append({"step": "저장소 받기", "result": "통과", "note": url})
+            steps.append({"step": "저장소 받기", "result": "통과", "note": url, "commands": [record]})
         else:
             why = f"시간 제한({CLONE_TIMEOUT}초)을 넘김" if code is None else f"git이 오류로 끝남(종료 코드 {code})"
-            steps.append({"step": "저장소 받기", "result": "실패", "note": f"{url}: {why}"})
-    name = "보안 검사(SkillSpector)"
+            steps.append({"step": "저장소 받기", "result": "실패", "note": f"{url}: {why}", "commands": [record]})
     repo["collected"] = today
     if src is None:
         # Replace what an earlier run collected, with values no rule matches, so old evidence is not reused.
-        steps.append({"step": name, "result": "건너뜀", "note": "저장소를 받지 못해 검사하지 못했다"})
+        for name in ("보안 검사(SkillSpector)", "의존성 검사(OSV-Scanner)", "외부 전송 확인(내장 점검)"):
+            steps.append({"step": name, "result": "건너뜀", "note": "저장소를 받지 못해 검사하지 못했다"})
         return {"repo": {**repo, "license": LICENSE_UNKNOWN, "last_commit": LICENSE_UNKNOWN},
-                "scan": {"applies": LICENSE_UNKNOWN}}
+                "scan": {"applies": LICENSE_UNKNOWN}, "deps": {"applies": LICENSE_UNKNOWN},
+                "net": {"checked": LICENSE_UNKNOWN}}
     kind, file = _license(src)
     if kind is None:
         steps.append({"step": "라이선스", "result": "확인 못함", "note": "LICENSE, COPYING 파일이 없다"})
@@ -837,40 +1059,18 @@ def _collect(root: Path, card: dict, run_dir: Path, today: date, steps: list[dic
         repo["license"] = kind
         steps.append({"step": "라이선스", "result": "통과" if kind != LICENSE_UNKNOWN else "확인 못함",
                       "note": f"{kind} ({file})"})
-    last = _last_commit(git, src, run_dir)
+    last, record = _last_commit(git, src, run_dir)
     if last is None:
-        steps.append({"step": "마지막 커밋", "result": "확인 못함", "note": "git log를 읽지 못했다"})
+        steps.append({"step": "마지막 커밋", "result": "확인 못함", "note": "git log를 읽지 못했다", "commands": [record]})
     else:
         repo["last_commit"] = last
-        steps.append({"step": "마지막 커밋", "result": "통과", "note": last.isoformat()})
-    markers = _is_skill_repo(src)
-    scan: dict = {"applies": "예" if markers or _card_needs_scan(card) else "아니오"}
-    if scan["applies"] == "아니오":
-        steps.append({"step": name, "result": "건너뜀", "note": NOT_SKILL_REPO})
-    elif not markers:
-        steps.append({"step": name, "result": "건너뜀", "note": SCAN_ELSEWHERE})
-    elif (found := _locate(root, "skillspector"))[0] is None:
-        steps.append({"step": name, "result": "건너뜀", "note": IN_REPO_SKILLSPECTOR if found[1] else NO_SKILLSPECTOR})
-    else:
-        exe = found[0]
-        report = run_dir / "scan.json"
-        # The report is read from standard output: SkillSpector refuses --output on some platforms (Windows).
-        _log_line(log, "$ skillspector scan src --no-llm --format json > scan.json")
-        code = _spawn([exe, "scan", str(src), "--no-llm", "--format", "json"], run_dir, log, SCAN_TIMEOUT, append=True,
-                      env={**os.environ, "PYTHONIOENCODING": "utf-8", "NO_COLOR": "1"}, stdout_path=report)
-        if code is None:
-            steps.append({"step": name, "result": "실패", "note": f"시간 제한({SCAN_TIMEOUT}초)을 넘김"})
-        else:
-            try:
-                scan.update(read_scan(report), date=today)
-                coverage = f", 범위 {scan['coverage']}%" if "coverage" in scan else ""
-                steps.append({"step": name, "result": "통과",
-                              "note": f"권고 {scan['recommendation']}, 실행 코드 CRITICAL {scan['code_critical']}, "
-                                      f"HIGH {scan['code_high']}{coverage}"
-                                      + ("" if scan["complete"] == "예" else " (부분 검사)")})
-            except (OSError, ValueError):
-                steps.append({"step": name, "result": "실패", "note": f"결과 파일을 읽지 못했다(종료 코드 {code})"})
-    return {"repo": repo, "scan": scan}
+        steps.append({"step": "마지막 커밋", "result": "통과", "note": last.isoformat(), "commands": [record]})
+    repo["kind"], repo["skills"] = repo_kind(src)
+    steps.append({"step": "저장소 형태", "result": "통과", "note": f"{repo['kind']}, SKILL.md {repo['skills']}개"})
+    scan = _skill_scan(root, card, src, run_dir, today, steps)
+    deps = _deps_scan(root, src, run_dir, steps)
+    net = _net_scan(root, src, run_dir, steps)
+    return {"repo": repo, "scan": scan, "deps": deps, "net": net}
 
 
 def _set_answers(card_path: Path, answers: dict[str, str]) -> None:
@@ -1022,15 +1222,15 @@ def _hints(rules: dict, outcome: dict, evidence: dict, card: dict) -> dict[str, 
             continue
         rule = rule_of[item["id"]]
         absent = [field for field in item["failed"] if not _has(context, field)]
-        unknown = [field for field in item["failed"] if unreached and field not in absent
-                   and field.split(".")[0] in ("repo", "scan") and _value(context, field) == LICENSE_UNKNOWN]
+        unknown = [field for field in item["failed"] if field not in absent
+                   and field.split(".")[0] in ("repo", "scan", "deps", "net") and _value(context, field) == LICENSE_UNKNOWN]
         if rule["answer"] != "예" and not absent and not unknown:
             continue
         parts = []
         if absent:
             parts.append("없는 근거 " + ", ".join(absent))
         if unknown:
-            parts.append("저장소를 받지 못해 확인 못한 근거 " + ", ".join(unknown))
+            parts.append(("저장소를 받지 못해 확인 못한 근거 " if unreached else "확인 못한 근거 ") + ", ".join(unknown))
         failed = [field for field in item["failed"] if field not in absent and field not in unknown]
         if failed:
             parts.append("맞지 않은 근거 " + ", ".join(failed))
@@ -1039,6 +1239,20 @@ def _hints(rules: dict, outcome: dict, evidence: dict, card: dict) -> dict[str, 
     if "clean" in hints and scan.get("applies") == "예" and "complete" not in scan:
         hints["clean"].insert(0, "보안 검사가 필요한 항목인데 끝까지 한 검사 결과가 없다. "
                                  "다른 곳에서 한 보안 검사 결과가 있으면 근거 폼에 적는다.")
+    deps = evidence.get("deps") if isinstance(evidence.get("deps"), dict) else {}
+    if "clean" in hints and isinstance(deps.get("runtime_critical"), int) and deps["runtime_critical"] > 0:
+        top = ", ".join(str(item) for item in deps.get("top") or [])
+        hints["clean"].insert(0, f"의존성 검사에서 실행에 쓰는 의존성의 CRITICAL 취약점 {deps['runtime_critical']}건을 "
+                                 f"찾아 자동 규칙이 정하지 않는다({top}). lockfile은 설치할 버전과 다를 수 있으니 "
+                                 "고쳐진 버전인지 보고 근거 폼의 보안 공지에 적는다.")
+    net = evidence.get("net") if isinstance(evidence.get("net"), dict) else {}
+    if "data" in hints and net.get("checked") == "예" and (net.get("signals") or net.get("tags")):
+        found = [f"{label} {', '.join(str(v) for v in net.get(key) or [])}"
+                 for key, label in (("telemetry", "사용 통계"), ("model_hosts", "외부 모델 API"), ("hosts", "외부 주소"),
+                                    ("tags", "기능 태그"), ("opt_out", "끄는 방법"))
+                 if net.get(key)]
+        hints["data"].insert(0, "코드에서 밖으로 나가는 신호를 찾아 자동 규칙이 정하지 않는다: " + "; ".join(found)
+                                + ". 사내 자료가 실제로 나가는지 보고 근거 폼의 사내 자료 반출에 적는다.")
     if "clean" in hints and scan.get("complete") == "아니오":
         covered = f"범위 {scan['coverage']}%" if scan.get("coverage") is not None else "범위 모름"
         hints["clean"].insert(0, f"보안 검사가 끝까지 되지 않았다({covered}). 부분 검사의 지적은 판정에 쓰지 않는다. "

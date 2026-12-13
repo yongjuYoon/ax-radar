@@ -75,8 +75,8 @@ def load_rules(path: Path) -> dict:
     if not isinstance(data, dict):
         raise RulesError("규칙 파일은 맵이어야 합니다")
     version = data.get("version")
-    if isinstance(version, bool) or not isinstance(version, int):
-        raise RulesError("version은 정수여야 합니다")
+    if isinstance(version, bool) or not isinstance(version, (int, float, str)) or not str(version).strip():
+        raise RulesError("version은 숫자나 글(예: 1.1)이어야 합니다")
     rules = data.get("rules")
     if not isinstance(rules, list):
         raise RulesError("rules는 목록이어야 합니다")
@@ -191,6 +191,9 @@ def read_evidence(path: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+AUTO_SECTIONS = ("repo", "scan", "deps", "net")
+
+
 class _NoAliasDumper(yaml.SafeDumper):
     """Writes a value shared by two sections (the same date) twice instead of as a YAML anchor."""
 
@@ -205,9 +208,12 @@ def _dump(path: Path, data: dict) -> None:
 
 
 def write_evidence(path: Path, auto: dict) -> None:
-    """Replace the `repo` and `scan` mappings that `auto` supplies (no stale keys); `operator` is never touched."""
+    """Replace the `repo`, `scan`, `deps` and `net` mappings that `auto` supplies (no stale keys).
+
+    `operator` is never touched.
+    """
     data = read_evidence(path)
-    for key in ("repo", "scan"):
+    for key in AUTO_SECTIONS:
         if isinstance(auto.get(key), dict):
             data[key] = dict(auto[key])
     _dump(path, data)

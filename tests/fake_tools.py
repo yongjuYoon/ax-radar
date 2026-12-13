@@ -1,15 +1,24 @@
-"""Stand-ins for `git` and `skillspector` in the rule check. argv[1] names the tool; the rest are its arguments.
+"""Stand-ins for `git`, `skillspector`, `osv-scanner` and Application Inspector in the rule check.
 
-Behaviour comes from environment variables so a test can set it with monkeypatch:
+argv[1] names the tool; the rest are its arguments. Behaviour comes from environment variables so a test can set it
+with monkeypatch:
 FAKE_TOOLS_LOG (calls are appended, one JSON list per line; a clone also appends ["env", {...}] with the git
-variables it saw), FAKE_GIT (ok | fail | slow), FAKE_REPO (skill | skills | plugin | plain: what the clone holds),
+variables it saw), FAKE_GIT (ok | fail | slow), FAKE_REPO (what the clone holds: skill = SKILL.md at the root,
+skills = skills/a and skills/b, plugin = plugin.json and skills/c, multi = skills/a, skills/b and plugins/p/skills/c,
+many = 40 skills under skills/, rootdirs = a, b and skills/c, marketplace = marketplace.json and plugins/p/skills/c, emptyskills = an empty
+skills/a folder, plain = none), FAKE_NET (text of an app.js the clone also holds),
 FAKE_LICENSE (text of the LICENSE file; empty for none), FAKE_COMMIT (output of `git log -1 --format=%cI`),
 FAKE_STRAY (a path the clone also writes, to play a tool that changes files it should not), FAKE_SCAN (path of a
 JSON file written to standard output as is), FAKE_SCAN_MODE (ok | slow), FAKE_SCAN_EXIT (exit code after the report),
+FAKE_NOISE (a number of long lines SkillSpector writes to standard error first),
+FAKE_OSV (path of the OSV-Scanner JSON report; `{"results": []}` when unset), FAKE_OSV_EXIT (its exit code),
+FAKE_OSV_MODE (ok | nopkg: nothing on standard output and exit 128, as the real tool does without lockfiles),
+FAKE_APPINSPECTOR (path of the Application Inspector JSON report), FAKE_APPINSPECTOR_EXIT (its exit code),
 REAL_GIT (the real git; any other git command is passed to it).
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -17,6 +26,9 @@ from pathlib import Path
 
 GIT_VARIABLES = ("GIT_TERMINAL_PROMPT", "GCM_INTERACTIVE", "GIT_ASKPASS", "SSH_ASKPASS", "GIT_LFS_SKIP_SMUDGE")
 MIT = "MIT License\n\nCopyright (c) 2026\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\n"
+SKILLS = {"skill": [""], "skills": ["skills/a", "skills/b"], "plugin": ["skills/c"],
+          "multi": ["skills/a", "skills/b", "plugins/p/skills/c"], "many": [f"skills/s{i:02d}" for i in range(40)],
+          "marketplace": ["plugins/p/skills/c"], "rootdirs": ["a", "b", "skills/c"]}
 
 
 def record(entry):
@@ -43,13 +55,17 @@ if tool == "git" and "clone" in args:
     if license_text:
         (dest / "LICENSE").write_text(license_text, encoding="utf-8")
     kind = os.environ.get("FAKE_REPO", "skill")
-    if kind == "skill":
-        (dest / "SKILL.md").write_text("---\nname: x\n---\n", encoding="utf-8")
-    elif kind == "skills":
+    for rel in SKILLS.get(kind, []):
+        (dest / rel).mkdir(parents=True, exist_ok=True)
+        (dest / rel / "SKILL.md").write_text("---\nname: x\n---\n", encoding="utf-8")
+    if kind == "emptyskills":
         (dest / "skills" / "a").mkdir(parents=True)
-    elif kind == "plugin":
+    if kind in ("plugin", "marketplace"):
         (dest / ".claude-plugin").mkdir()
-        (dest / ".claude-plugin" / "plugin.json").write_text("{}", encoding="utf-8")
+        name = "plugin.json" if kind == "plugin" else "marketplace.json"
+        (dest / ".claude-plugin" / name).write_text("{}", encoding="utf-8")
+    if os.environ.get("FAKE_NET"):
+        (dest / "app.js").write_text(os.environ["FAKE_NET"], encoding="utf-8")
     (dest / ".git").mkdir()
     (dest / ".git" / "objects").mkdir()
     locked = dest / ".git" / "objects" / "pack.idx"
@@ -73,9 +89,27 @@ if tool == "skillspector" and args[:1] == ["scan"]:
         sys.exit(1)
     if os.environ.get("FAKE_SCAN_MODE") == "slow":
         time.sleep(60)
+    for index in range(int(os.environ.get("FAKE_NOISE", "0"))):
+        print(f"noise {index:03d} <b>\x1b[31mred\x1b[0m " + "y" * 500, file=sys.stderr)
     print("scanning...", file=sys.stderr)
     sys.stdout.buffer.write(report)
     sys.stdout.flush()
     sys.exit(int(os.environ.get("FAKE_SCAN_EXIT", "0")))
+if tool == "osv-scanner" and args[:2] == ["scan", "source"]:
+    record([tool, *args])
+    print("Scanning dir ...", file=sys.stderr)
+    if os.environ.get("FAKE_OSV_MODE") == "nopkg":
+        print("No package sources found, --help for usage information.", file=sys.stderr)
+        sys.exit(128)
+    path = os.environ.get("FAKE_OSV")
+    sys.stdout.buffer.write(Path(path).read_bytes() if path else b'{"results": []}')
+    sys.stdout.flush()
+    sys.exit(int(os.environ.get("FAKE_OSV_EXIT", "0")))
+if tool in ("ApplicationInspector.CLI", "appinspector") and args[:1] == ["analyze"]:
+    record([tool, *args])
+    print("[INF] Analyze command completed")
+    if os.environ.get("FAKE_APPINSPECTOR"):
+        shutil.copyfile(os.environ["FAKE_APPINSPECTOR"], args[args.index("-o") + 1])
+    sys.exit(int(os.environ.get("FAKE_APPINSPECTOR_EXIT", "0")))
 print(f"fake {tool}: unexpected arguments {args}", file=sys.stderr)
 sys.exit(2)

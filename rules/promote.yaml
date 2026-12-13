@@ -2,7 +2,9 @@
 # 지금 `모름`인 답만 바꾼다. `proof`는 규칙으로 정하지 않는다.
 # 조건(when)은 모두 맞아야 하고, 필드가 없으면 그 조건은 맞지 않는다(exists만 예외).
 # 연산: exists, eq, ne, gt, lt, within_days, older_than_days, in, matches
-version: 1
+# 운영자가 적은 근거(operator.*)로 정하는 규칙을 자동 근거로 정하는 규칙보다 앞에 둔다.
+# 자동 근거: repo(라이선스, 마지막 커밋, kind, skills), scan(SkillSpector), deps(OSV-Scanner), net(외부 전송 확인)
+version: 1.1
 rules:
   - id: clean-code-critical
     question: clean
@@ -68,6 +70,20 @@ rules:
       - {field: operator.advisories, op: eq, value: 없음}
     reason: 끝까지 한 보안 검사에서 실행 코드에 높은 지적이 없고 최근 1년 안에 갱신됐으며 보관·보안 공지가 없다
     missing: 끝까지 한 보안 검사 결과, 마지막 커밋 날짜, 보관 여부, 보안 공지 여부가 모두 필요하다
+  - id: clean-ok-scanned-auto
+    question: clean
+    answer: 예
+    when:
+      - {field: scan.applies, op: eq, value: 예}
+      - {field: scan.complete, op: eq, value: 예}
+      - {field: scan.code_critical, op: eq, value: 0}
+      - {field: scan.code_high, op: eq, value: 0}
+      - {field: repo.last_commit, op: within_days, value: 365}
+      - {field: operator.archived, op: eq, value: 아니오}
+      - {field: deps.applies, op: eq, value: 예}
+      - {field: deps.runtime_critical, op: eq, value: 0}
+    reason: 끝까지 한 보안 검사에서 실행 코드에 높은 지적이 없고 최근 1년 안에 갱신됐으며 보관되지 않았고 의존성 검사에서 실행에 쓰는 의존성의 CRITICAL 취약점이 없다
+    missing: 끝까지 한 보안 검사 결과, 마지막 커밋 날짜, 보관 여부, 의존성 검사(OSV-Scanner, lockfile 필요) 결과가 필요하다
   - id: clean-ok-operator-scan
     question: clean
     answer: 예
@@ -75,11 +91,28 @@ rules:
       - {field: operator.scan_recommendation, op: eq, value: SAFE}
       - {field: operator.scan_code_critical, op: eq, value: 0}
       - {field: operator.scan_code_high, op: eq, value: 0}
+      - {field: operator.scan_tool, op: exists}
+      - {field: operator.scan_date, op: within_days, value: 365}
       - {field: repo.last_commit, op: within_days, value: 365}
       - {field: operator.archived, op: eq, value: 아니오}
       - {field: operator.advisories, op: eq, value: 없음}
-    reason: 운영자가 적은 보안 검사가 SAFE이고 실행 코드 지적이 없으며 최근 1년 안에 갱신됐고 보관·보안 공지가 없다
-    missing: 운영자가 적은 보안 검사 결과(권고 SAFE, 지적 0), 마지막 커밋 날짜, 보관 여부, 보안 공지 여부가 필요하다
+    reason: 운영자가 적은 1년 안의 보안 검사가 SAFE이고 실행 코드 지적이 없으며 최근 1년 안에 갱신됐고 보관·보안 공지가 없다
+    missing: 운영자가 적은 보안 검사 결과(도구, 1년 안의 날짜, 권고 SAFE, 지적 0), 마지막 커밋 날짜, 보관 여부, 보안 공지 여부가 필요하다
+  - id: clean-ok-operator-scan-auto
+    question: clean
+    answer: 예
+    when:
+      - {field: operator.scan_recommendation, op: eq, value: SAFE}
+      - {field: operator.scan_code_critical, op: eq, value: 0}
+      - {field: operator.scan_code_high, op: eq, value: 0}
+      - {field: operator.scan_tool, op: exists}
+      - {field: operator.scan_date, op: within_days, value: 365}
+      - {field: repo.last_commit, op: within_days, value: 365}
+      - {field: operator.archived, op: eq, value: 아니오}
+      - {field: deps.applies, op: eq, value: 예}
+      - {field: deps.runtime_critical, op: eq, value: 0}
+    reason: 운영자가 적은 1년 안의 보안 검사가 SAFE이고 실행 코드 지적이 없으며 최근 1년 안에 갱신됐고 보관되지 않았고 의존성 검사에서 실행에 쓰는 의존성의 CRITICAL 취약점이 없다
+    missing: 운영자가 적은 보안 검사 결과(도구, 1년 안의 날짜, 권고 SAFE, 지적 0), 마지막 커밋 날짜, 보관 여부, 의존성 검사(OSV-Scanner, lockfile 필요) 결과가 필요하다
   - id: clean-ok-not-skill
     question: clean
     answer: 예
@@ -90,11 +123,22 @@ rules:
       - {field: operator.advisories, op: eq, value: 없음}
     reason: 스킬류가 아니고 최근 1년 안에 갱신됐으며 보관·보안 공지가 없다
     missing: 마지막 커밋 날짜, 보관 여부, 보안 공지 여부가 필요하다
+  - id: clean-ok-not-skill-auto
+    question: clean
+    answer: 예
+    when:
+      - {field: scan.applies, op: eq, value: 아니오}
+      - {field: repo.last_commit, op: within_days, value: 365}
+      - {field: operator.archived, op: eq, value: 아니오}
+      - {field: deps.applies, op: eq, value: 예}
+      - {field: deps.runtime_critical, op: eq, value: 0}
+    reason: 스킬류가 아니고 최근 1년 안에 갱신됐으며 보관되지 않았고 의존성 검사에서 실행에 쓰는 의존성의 CRITICAL 취약점이 없다
+    missing: 마지막 커밋 날짜, 보관 여부, 의존성 검사(OSV-Scanner, lockfile 필요) 결과가 필요하다
   - id: source-ok-license
     question: source
     answer: 예
     when:
-      - {field: repo.license, op: in, value: [MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, MPL-2.0]}
+      - {field: repo.license, op: in, value: [MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, MPL-2.0, 0BSD, Unlicense]}
     reason: 업무 사용을 막지 않는 라이선스다
     missing: 저장소의 라이선스 확인이 필요하다(근거 수집)
   - id: source-agpl
@@ -118,6 +162,15 @@ rules:
       - {field: operator.data_out, op: eq, value: 없음}
     reason: 사내 자료가 밖으로 가지 않는다
     missing: 운영자가 자료 반출 여부를 적어야 한다
+  - id: data-local-auto
+    question: data
+    answer: 예
+    when:
+      - {field: net.checked, op: eq, value: 예}
+      - {field: net.signals, op: eq, value: 0}
+      - {field: net.tags, op: eq, value: []}
+    reason: 코드에서 외부 주소, 사용 통계, 외부 모델 호출을 찾지 못했다
+    missing: 외부 전송 확인(근거 수집) 결과가 필요하다. 신호가 있으면 운영자가 자료 반출 여부를 적는다
   - id: usable-verified
     question: usable
     answer: 예

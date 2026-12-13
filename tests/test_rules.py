@@ -176,6 +176,15 @@ def test_write_evidence_replaces_stale_scan(tmp_path):
     assert data["operator"] == {"archived": "아니오"}
 
 
+CLEAN_OK = [("repo.last_commit", "within_days", 365), ("operator.archived", "eq", "아니오")]
+OPERATOR_ADVISORIES = [("operator.advisories", "eq", "없음")]
+AUTO_ADVISORIES = [("deps.applies", "eq", "예"), ("deps.runtime_critical", "eq", 0)]
+SCANNED = [("scan.applies", "eq", "예"), ("scan.complete", "eq", "예"), ("scan.code_critical", "eq", 0),
+           ("scan.code_high", "eq", 0)]
+OPERATOR_SCANNED = [("operator.scan_recommendation", "eq", "SAFE"), ("operator.scan_code_critical", "eq", 0),
+                    ("operator.scan_code_high", "eq", 0), ("operator.scan_tool", "exists", None),
+                    ("operator.scan_date", "within_days", 365)]
+NOT_SKILL = [("scan.applies", "eq", "아니오")]
 EXPECTED_RULES = [
     ("clean-code-critical", "clean", "아니오", [("scan.complete", "eq", "예"), ("scan.code_critical", "gt", 0)]),
     ("clean-code-high", "clean", "아니오", [("scan.complete", "eq", "예"), ("scan.code_high", "gt", 0)]),
@@ -184,22 +193,19 @@ EXPECTED_RULES = [
     ("clean-archived", "clean", "아니오", [("operator.archived", "eq", "예")]),
     ("clean-advisories", "clean", "아니오", [("operator.advisories", "eq", "있음")]),
     ("clean-stale", "clean", "아니오", [("repo.last_commit", "older_than_days", 365)]),
-    ("clean-ok-scanned", "clean", "예", [
-        ("scan.applies", "eq", "예"), ("scan.complete", "eq", "예"), ("scan.code_critical", "eq", 0),
-        ("scan.code_high", "eq", 0), ("repo.last_commit", "within_days", 365), ("operator.archived", "eq", "아니오"),
-        ("operator.advisories", "eq", "없음")]),
-    ("clean-ok-operator-scan", "clean", "예", [
-        ("operator.scan_recommendation", "eq", "SAFE"), ("operator.scan_code_critical", "eq", 0),
-        ("operator.scan_code_high", "eq", 0), ("repo.last_commit", "within_days", 365),
-        ("operator.archived", "eq", "아니오"), ("operator.advisories", "eq", "없음")]),
-    ("clean-ok-not-skill", "clean", "예", [
-        ("scan.applies", "eq", "아니오"), ("repo.last_commit", "within_days", 365),
-        ("operator.archived", "eq", "아니오"), ("operator.advisories", "eq", "없음")]),
+    ("clean-ok-scanned", "clean", "예", SCANNED + CLEAN_OK + OPERATOR_ADVISORIES),
+    ("clean-ok-scanned-auto", "clean", "예", SCANNED + CLEAN_OK + AUTO_ADVISORIES),
+    ("clean-ok-operator-scan", "clean", "예", OPERATOR_SCANNED + CLEAN_OK + OPERATOR_ADVISORIES),
+    ("clean-ok-operator-scan-auto", "clean", "예", OPERATOR_SCANNED + CLEAN_OK + AUTO_ADVISORIES),
+    ("clean-ok-not-skill", "clean", "예", NOT_SKILL + CLEAN_OK + OPERATOR_ADVISORIES),
+    ("clean-ok-not-skill-auto", "clean", "예", NOT_SKILL + CLEAN_OK + AUTO_ADVISORIES),
     ("source-ok-license", "source", "예", [
-        ("repo.license", "in", ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MPL-2.0"])]),
+        ("repo.license", "in", ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MPL-2.0", "0BSD",
+                                "Unlicense"])]),
     ("source-agpl", "source", "아니오", [("repo.license", "matches", "^AGPL")]),
     ("data-out", "data", "아니오", [("operator.data_out", "eq", "있음")]),
     ("data-local", "data", "예", [("operator.data_out", "eq", "없음")]),
+    ("data-local-auto", "data", "예", [("net.checked", "eq", "예"), ("net.signals", "eq", 0), ("net.tags", "eq", [])]),
     ("usable-verified", "usable", "예", [("card.trial.verified", "exists", None)]),
 ]
 
@@ -221,12 +227,8 @@ def test_agpl_matches_spdx_ids():
 
 def test_repo_rules_file_has_the_spec_rules():
     data = load_rules(ROOT / "rules" / "promote.yaml")
-    assert data["version"] == 1
-    assert [r["id"] for r in data["rules"]] == [
-        "clean-code-critical", "clean-code-high", "clean-operator-scan-critical", "clean-operator-scan-high",
-        "clean-archived", "clean-advisories", "clean-stale", "clean-ok-scanned", "clean-ok-operator-scan",
-        "clean-ok-not-skill", "source-ok-license", "source-agpl", "data-out", "data-local",
-        "usable-verified"]
+    assert data["version"] == 1.1
+    assert [r["id"] for r in data["rules"]] == [rid for rid, *_ in EXPECTED_RULES]
     assert all(r["reason"] and r["missing"] for r in data["rules"])
 
 
@@ -268,3 +270,71 @@ def test_a_partial_scan_neither_clears_nor_disqualifies():
                 "scan": {"applies": "예", "complete": "아니오", "code_critical": 2, "code_high": 3},
                 "operator": {"archived": "아니오", "advisories": "없음"}}
     assert "clean" not in evaluate(data, evidence, {"criteria": {"clean": "모름"}}, today=TODAY)["answers"]
+
+
+# --- v1.1 ---
+
+def repo_rules():
+    return load_rules(ROOT / "rules" / "promote.yaml")
+
+
+def answers_of(evidence, **criteria):
+    card = {"criteria": {"usable": "예", "fit": "예", "data": "예", "source": "예", "clean": "예", "proof": "모름",
+                         **criteria}}
+    return {q: a for q, (a, _, _) in evaluate(repo_rules(), evidence, card, today=TODAY)["answers"].items()}
+
+
+@pytest.mark.parametrize("version", [1, 1.1, "1.1"])
+def test_version_may_be_a_number_or_text(tmp_path, version):
+    assert load_rules(dump(tmp_path, {"version": version, "rules": [rule()]}))["version"] == version
+
+
+@pytest.mark.parametrize("version", [True, None, "", [1]])
+def test_bad_versions_are_refused(tmp_path, version):
+    with pytest.raises(RulesError, match="version"):
+        load_rules(dump(tmp_path, {"version": version, "rules": [rule()]}))
+
+
+BASE = {"repo": {"last_commit": date(2026, 12, 1)}, "operator": {"archived": "아니오"},
+        "scan": {"applies": "예", "complete": "예", "code_critical": 0, "code_high": 0}}
+
+
+def test_dependencies_stand_in_for_advisories():
+    ok = {**BASE, "deps": {"applies": "예", "runtime_critical": 0}}
+    assert answers_of(ok, clean="모름") == {"clean": "예"}
+    assert answers_of({**BASE, "deps": {"applies": "예", "runtime_critical": 2}}, clean="모름") == {}
+    assert answers_of({**BASE, "deps": {"applies": "아니오", "runtime_critical": 0}}, clean="모름") == {}
+    not_skill = {**ok, "scan": {"applies": "아니오"}}
+    assert answers_of(not_skill, clean="모름") == {"clean": "예"}
+
+
+def test_operator_advisories_still_disqualify_before_dependencies():
+    evidence = {**BASE, "operator": {"archived": "아니오", "advisories": "있음"},
+                "deps": {"applies": "예", "runtime_critical": 0}}
+    assert answers_of(evidence, clean="모름") == {"clean": "아니오"}
+
+
+def operator_scan(**extra):
+    values = {"archived": "아니오", "advisories": "없음", "scan_recommendation": "SAFE", "scan_code_critical": 0,
+              "scan_code_high": 0, "scan_tool": "SkillSpector 2.13.8", "scan_date": date(2026, 6, 1), **extra}
+    return {"repo": {"last_commit": date(2026, 12, 1)}, "operator": {k: v for k, v in values.items() if v is not None}}
+
+
+def test_operator_scan_needs_a_tool_and_a_recent_date():
+    assert answers_of(operator_scan(), clean="모름") == {"clean": "예"}
+    assert answers_of(operator_scan(scan_tool=None), clean="모름") == {}
+    assert answers_of(operator_scan(scan_date=date(2025, 6, 1)), clean="모름") == {}
+
+
+def test_data_is_local_only_without_signals_or_tags():
+    quiet = {"net": {"checked": "예", "signals": 0, "tags": []}}
+    assert answers_of(quiet, data="모름") == {"data": "예"}
+    assert answers_of({"net": {"checked": "예", "signals": 1, "tags": []}}, data="모름") == {}
+    assert answers_of({"net": {"checked": "예", "signals": 0, "tags": ["OS.Network.Connection.Http"]}}, data="모름") == {}
+    assert answers_of({"net": {"checked": "확인 못함"}}, data="모름") == {}
+    assert answers_of({**quiet, "operator": {"data_out": "있음"}}, data="모름") == {"data": "아니오"}
+
+
+@pytest.mark.parametrize("lic", ["0BSD", "Unlicense"])
+def test_0bsd_and_unlicense_are_allowed(lic):
+    assert answers_of({"repo": {"license": lic}}, source="모름") == {"source": "예"}
