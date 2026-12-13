@@ -31,6 +31,7 @@
 | 경로 | 나가는 것 | 사내 구역 조치 | 확인 방법 |
 | --- | --- | --- | --- |
 | `collect`의 피드와 GitHub API 요청(밖으로 접속하는 곳 1) | 공개 피드 주소, 검색어, 토큰(있을 때) | 기본 차단. `AX_RADAR_ALLOW_NETWORK=1`은 공개 자료 읽기 허용이라 켤 수 있다. 토큰은 두지 않는다 | 변수 없이 `ax-radar collect`를 돌려 `오류: 외부 접속이 꺼져 있음`이 나오는지, `tests/test_network_guard.py` |
+| 자동 확인과 `check-all`의 GitHub API 요청(같은 `fetch_url`, 밖으로 접속하는 곳 1) | 공개 저장소의 소유자와 이름(`api.github.com/repos/<소유자>/<이름>`과 그 보안 공지 목록). 토큰과 인증 머리글은 보내지 않는다 | 기본 차단(`AX_RADAR_ALLOW_NETWORK=1`일 때만). 로그인 없는 한도는 시간당 60회이고, 403/429를 받으면 그 실행의 나머지 요청을 멈춘다. 토큰 변수는 두지 않는다 | `tests/test_admin.py`(가짜 GitHub, `Authorization` 머리글이 없는지) |
 | `git push` | 저장소 내용 전체 | 공개 원격의 푸시 주소를 막는다 | `ax-radar egress-check` |
 | `git pull` | 받을 커밋을 고르는 참조 정보 | 허용(받기). 사내 미러를 쓰면 이것도 없다 | 원격 주소를 눈으로 본다 |
 | GitHub Actions | 공개 구역에서만 돈다 | 해당 없음 | |
@@ -106,14 +107,14 @@
 
 ## 하지 말 것
 
-- `GITHUB_TOKEN`(`GH_TOKEN`도 같다)을 두지 않는다. `AX_RADAR_ALLOW_NETWORK=1`은 공개 피드만 읽으므로 사내에서도 켤 수 있다. `ax-radar egress-check`는 이것을 `[허용] 공개 자료 읽기 허용 변수`로 알리고 열린 경로로 세지 않는다.
+- `GITHUB_TOKEN`(`GH_TOKEN`도 같다)을 두지 않는다. `AX_RADAR_ALLOW_NETWORK=1`은 공개 피드와 GitHub API(공개 저장소의 보관 여부와 보안 공지. 보내는 것은 소유자와 이름뿐이고 토큰은 쓰지 않는다)만 읽으므로 사내에서도 켤 수 있다. `ax-radar egress-check`는 이것을 `[허용] 공개 자료 읽기 허용 변수`로 알리고 열린 경로로 세지 않는다.
 - `.claude/settings.json`에 `env`와 `permissions`를 더하지 않는다. `hooks`는 `SessionStart` 훅 하나(`tools/session_start.sh`를 돌린다)만 둔다.
 - 공개 원격의 푸시 주소를 되살리지 않는다.
 - 사내 정보를 분류, 카드, 판정, 커밋 메시지에 쓰지 않는다. 공개 구역으로 돌아가지 않더라도 이 저장소는 공개 저장소의 복제본이다.
 
 ## 운영자 화면과 에이전트 실행
 
-`ax-radar admin`은 `127.0.0.1`에만 열리고, 열쇠가 맞지 않는 요청은 403이다. 화면 자체는 밖으로 접속하지 않는다. 프로세스를 띄우는 곳은 이 저장소에서 `ax_radar/admin.py` 하나다. "자동 확인(규칙)" 단추는 공개 GitHub 저장소를 `git clone`하고 `SKILL.md` 폴더에 SkillSpector `--no-llm`, lockfile에 OSV-Scanner, 소스에 내장 점검과 Application Inspector(설치돼 있을 때)를 돌려 `rules/promote.yaml`의 규칙으로 답을 정한다. 모델은 쓰지 않는다. `ax-radar check-all`은 같은 일을 GitHub 카드 전부에 하고(수집은 병렬, 적용은 한 장씩) 같은 보호를 쓴다. 밖으로 접속하는 곳은 넷(`fetch_url`, `git clone`, SkillSpector, OSV-Scanner)이고, 자동 확인이 `fetch_url`로 GitHub API(`api.github.com`)에서 공개 저장소의 보관 여부와 보안 공지도 읽는다(`AX_RADAR_ALLOW_NETWORK=1`일 때만, 보내는 것은 저장소 소유자와 이름뿐, 토큰 없음. 새 출구는 없다), Application Inspector와 내장 점검은 밖으로 보내지 않는다. 이 도구들은 `ax-radar egress-check`가 보는 것(환경 변수, git 원격)이 아니라서 egress-check는 바뀌지 않았다. `--agent`를 줬을 때만 "에이전트로 확인" 단추가 따로 보이고, 그 단추가 운영자가 준 명령을 저장소 폴더에서 실행한다. 실행된 에이전트는 모델에 프롬프트를 보낸다. 구역은 지시의 글만 바꿀 뿐이라 어느 구역에서도 에이전트의 웹 접속을 막는 것은 없다. 사내 구역의 조건은 다음과 같다.
+`ax-radar admin`은 `127.0.0.1`에만 열리고, 열쇠가 맞지 않는 요청은 403이다. 화면 자체는 밖으로 접속하지 않는다. 프로세스를 띄우는 곳은 이 저장소에서 `ax_radar/admin.py` 하나다. "자동 확인(규칙)" 단추는 공개 GitHub 저장소를 `git clone`하고 `SKILL.md` 폴더에 SkillSpector `--no-llm`, lockfile에 OSV-Scanner, 소스에 내장 점검과 Application Inspector(설치돼 있을 때)를 돌려 `rules/promote.yaml`의 규칙으로 답을 정한다. 모델은 쓰지 않는다. `ax-radar check-all`은 같은 일을 GitHub 카드 전부에 하고(수집은 병렬, 적용은 한 장씩) 같은 보호를 쓴다. 밖으로 접속하는 곳은 넷(`fetch_url`, `git clone`, SkillSpector, OSV-Scanner)이다. 자동 확인은 `fetch_url`로 GitHub API(`api.github.com`)에서 공개 저장소의 보관 여부와 보안 공지도 읽는다. `AX_RADAR_ALLOW_NETWORK=1`일 때만 읽고, 보내는 것은 저장소 소유자와 이름뿐이며 토큰은 쓰지 않는다. 새 출구는 없다. Application Inspector와 내장 점검은 밖으로 보내지 않는다. 이 도구들은 `ax-radar egress-check`가 보는 것(환경 변수, git 원격)이 아니라서 egress-check는 바뀌지 않았다. `--agent`를 줬을 때만 "에이전트로 확인" 단추가 따로 보이고, 그 단추가 운영자가 준 명령을 저장소 폴더에서 실행한다. 실행된 에이전트는 모델에 프롬프트를 보낸다. 구역은 지시의 글만 바꿀 뿐이라 어느 구역에서도 에이전트의 웹 접속을 막는 것은 없다. 사내 구역의 조건은 다음과 같다.
 
 - `--agent`는 선택이고 기본값은 없다. 쓰려면 조직이 승인한 에이전트 명령을 준다.
 - "사내 데이터를 밖으로 보내지 않는다. 공개 자료를 읽으러 웹에 접속하는 것은 된다"는 에이전트에게 주는 지시일 뿐 차단이 아니다. 지시는 구역이 사내일 때 이 규칙을 알리고, 구역 값은 `axradar.zone`(없으면 사내)에서 읽는다. 에이전트는 운영자의 설정과 환경으로 실행되므로 사내에서 쓸 수 있는 통제는 조직이 승인한 에이전트를 `--agent`로 고르는 것 하나뿐이다.
