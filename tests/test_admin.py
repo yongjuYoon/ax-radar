@@ -2313,3 +2313,10 @@ def test_admin_refuses_a_job_while_check_all_holds_the_lock(repo, skill, tools, 
     assert lock.exists() or "작업 끝" in app.request("GET", response.getheader("Location"))[2]
     finish(app, response.getheader("Location"))
     assert not lock.exists()
+
+
+def test_merged_completeness_follows_each_part_complete():
+    bare = {"tool": "SkillSpector", "recommendation": "SAFE", "code_critical": 0, "code_high": 0, "complete": "예"}
+    merged = admin.merge_skill_scans([dict(bare), dict(bare)])
+    assert merged["complete"] == "예" and "coverage" not in merged
+    assert admin.merge_skill_scans([part(files=10), part(coverage=79.0, files=10, complete="아니오")])["complete"] == "아니오"

@@ -594,8 +594,8 @@ def read_multi_scan(path: Path) -> dict:
 def merge_skill_scans(parts: list[dict]) -> dict:
     """One scan from several: the worst recommendation, summed counts, coverage weighted by file count.
 
-    The merged scan is complete only when every part is complete and reports both its coverage and a file count;
-    one part that is not leaves the whole incomplete. A single part is returned as it is.
+    The merged scan is complete exactly when every part is complete (the same rule a single part follows); coverage
+    is averaged only over parts that report both coverage and a file count. A single part is returned as it is.
     """
     if not parts:
         raise ValueError("합칠 검사 결과가 없음")
@@ -616,9 +616,7 @@ def merge_skill_scans(parts: list[dict]) -> dict:
         weight = sum(int(part["files"]) for part in covered)
         coverage = round(sum(part["coverage"] * int(part["files"]) for part in covered) / weight, 2)
         out["coverage"] = coverage
-    # A part without coverage or files, or one that did not finish, leaves the whole scan incomplete.
-    every = len(covered) == len(parts) and all(part.get("complete") == "예" for part in parts)
-    out["complete"] = "예" if every else "아니오"
+    out["complete"] = "예" if all(part.get("complete") == "예" for part in parts) else "아니오"
     out["files"] = sum(int(part.get("files") or 0) for part in parts)
     return out
 
