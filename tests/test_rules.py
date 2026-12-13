@@ -178,7 +178,7 @@ def test_write_evidence_replaces_stale_scan(tmp_path):
 
 CLEAN_OK = [("repo.last_commit", "within_days", 365), ("operator.archived", "eq", "아니오")]
 OPERATOR_ADVISORIES = [("operator.advisories", "eq", "없음")]
-AUTO_ADVISORIES = [("deps.applies", "eq", "예"), ("deps.runtime_critical", "eq", 0)]
+AUTO_ADVISORIES = [("deps.applies", "eq", "예"), ("deps.runtime_critical", "eq", 0), ("deps.unscored", "eq", 0)]
 SCANNED = [("scan.applies", "eq", "예"), ("scan.complete", "eq", "예"), ("scan.code_critical", "eq", 0),
            ("scan.code_high", "eq", 0)]
 OPERATOR_SCANNED = [("operator.scan_recommendation", "eq", "SAFE"), ("operator.scan_code_critical", "eq", 0),
@@ -301,8 +301,10 @@ BASE = {"repo": {"last_commit": date(2026, 12, 1)}, "operator": {"archived": "�
 
 
 def test_dependencies_stand_in_for_advisories():
-    ok = {**BASE, "deps": {"applies": "예", "runtime_critical": 0}}
+    ok = {**BASE, "deps": {"applies": "예", "runtime_critical": 0, "unscored": 0}}
     assert answers_of(ok, clean="모름") == {"clean": "예"}
+    assert answers_of({**BASE, "deps": {"applies": "예", "runtime_critical": 0, "unscored": 1}}, clean="모름") == {}
+    assert answers_of({**BASE, "deps": {"applies": "예", "runtime_critical": 0}}, clean="모름") == {}
     assert answers_of({**BASE, "deps": {"applies": "예", "runtime_critical": 2}}, clean="모름") == {}
     assert answers_of({**BASE, "deps": {"applies": "아니오", "runtime_critical": 0}}, clean="모름") == {}
     not_skill = {**ok, "scan": {"applies": "아니오"}}

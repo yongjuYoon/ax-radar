@@ -1591,7 +1591,8 @@ def part(recommendation="SAFE", code_critical=0, coverage=100.0, files=10, compl
 def test_merge_skill_scans_worst_sum_weighted(tmp_path):
     merged = admin.merge_skill_scans([part("SAFE", 0, 100.0, 30, score=5), part("DO_NOT_INSTALL", 2, 60.0, 10, "아니오", score=90)])
     assert merged["recommendation"] == "DO_NOT_INSTALL" and merged["code_critical"] == 2 and merged["code_high"] == 2
-    assert merged["files"] == 40 and merged["coverage"] == 90.0 and merged["complete"] == "예" and merged["score"] == 90
+    assert merged["files"] == 40 and merged["coverage"] == 90.0 and merged["complete"] == "아니오" and merged["score"] == 90
+    assert admin.merge_skill_scans([part(files=30), part(coverage=90.0, files=10)])["complete"] == "예"
     low = admin.merge_skill_scans([part(coverage=50.0, files=10, complete="아니오"), part(coverage=100.0, files=1)])
     assert low["complete"] == "아니오"
     assert admin.merge_skill_scans([part("SAFE")]) == part("SAFE")
@@ -2210,3 +2211,105 @@ def test_check_all_command(fleet, tools, capsys):
     assert "합계" in out[-1]
     assert main(["--root", str(fleet), "check-all", "--jobs", "0"], now=NOW) == 1
     assert "--jobs" in capsys.readouterr().err
+
+
+# --- final fix wave ---
+def test_merged_scan_is_incomplete_when_a_part_has_no_coverage_or_files():
+    bare = {"tool": "SkillSpector", "recommendation": "SAFE", "code_critical": 0, "code_high": 0, "complete": "아니오"}
+    merged = admin.merge_skill_scans([part("SAFE", 0, 100.0, 10), bare])
+    assert merged["complete"] == "아니오" and merged["coverage"] == 100.0
+    no_files = admin.merge_skill_scans([part("SAFE", 0, 100.0, 10), part("SAFE", 0, 5.0, 0, "아니오")])
+    assert no_files["complete"] == "아니오"
+    assert admin.merge_skill_scans([part(coverage=100.0, files=10), part(coverage=90.0, files=10, complete="아니오")])[
+        "complete"] == "아니오"
+    evidence = {"repo": {"last_commit": date(2026, 12, 1)}, "operator": {"archived": "아니오", "advisories": "없음"},
+                "deps": {"applies": "예", "runtime_critical": 0, "unscored": 0},
+                "scan": {**{k: v for k, v in merged.items()}, "applies": "예", "code_high": 0}}
+    card = {"criteria": {"usable": "예", "fit": "예", "data": "예", "source": "예", "clean": "모름", "proof": "모름"}}
+    rules = load_rules(ROOT / "rules" / "promote.yaml")
+    assert "clean" not in admin.evaluate(rules, evidence, card, today=date(2026, 12, 12))["answers"]
+
+
+def test_read_osv_counts_unscored_runtime_groups_apart(tmp_path):
+    report = osv_report(tmp_path, [
+        ("package-lock.json", [("a", "1.0", "", False), ("b", "2.0", "n/a", False), ("c", "3.0", "", True)]),
+        ("examples/package-lock.json", [("d", "4.0", "", False)]),
+    ])
+    path = tmp_path / "osv.json"
+    path.write_text(json.dumps(report), encoding="utf-8")
+    got = admin.read_osv(path, src=tmp_path)
+    assert got["unscored"] == 2 and got["runtime_critical"] == 0
+
+
+def test_runtime_skip_path_matches_whole_parts_only(tmp_path):
+    report = osv_report(tmp_path, [
+        ("testimonials/package-lock.json", [("a", "1.0", "9.8", False)]),
+        ("examples-app/package-lock.json", [("b", "1.0", "9.8", False)]),
+        ("benchmarks/package-lock.json", [("c", "1.0", "9.8", False)]),
+        ("fixtures/package-lock.json", [("d", "1.0", "9.8", False)]),
+        ("doc/package-lock.json", [("e", "1.0", "9.8", False)]),
+    ])
+    path = tmp_path / "osv.json"
+    path.write_text(json.dumps(report), encoding="utf-8")
+    assert admin.read_osv(path, src=tmp_path)["runtime_critical"] == 3  # testimonials, examples-app, doc
+
+
+def test_check_all_refuses_more_than_sixteen_jobs(fleet, tools, capsys):
+    with pytest.raises(ValueError, match="16"):
+        check_all(fleet, jobs=17)
+    assert main(["--root", str(fleet), "check-all", "--jobs", "17"], now=NOW) == 1
+    assert "--jobs" in capsys.readouterr().err
+
+
+def test_check_all_takes_the_run_lock_and_refuses_when_held(fleet, tools, capsys):
+    tools()
+    lock = fleet / "admin-runs" / ".lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    lock.write_text("admin\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="다른 작업"):
+        check_all(fleet, only=["trial"])
+    assert main(["--root", str(fleet), "check-all", "--only", "trial"], now=NOW) == 1
+    assert "다른 작업" in capsys.readouterr().err
+    assert not list((fleet / "admin-runs").glob("check-all-*"))
+    lock.unlink()
+    summary, _ = check_all(fleet, only=["trial"])
+    assert summary["total"]["ok"] == 1 and not lock.exists()
+
+
+def test_a_stale_run_lock_is_taken_over(fleet, tools):
+    tools()
+    lock = fleet / "admin-runs" / ".lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    lock.write_text("old\n", encoding="utf-8")
+    old = time.time() - 7 * 3600
+    os.utime(lock, (old, old))
+    summary, _ = check_all(fleet, only=["trial"])
+    assert summary["total"]["ok"] == 1 and not lock.exists()
+
+
+def test_check_all_releases_the_lock_after_an_error(fleet, tools, monkeypatch):
+    tools()
+    monkeypatch.setattr(admin, "_check_targets", lambda root, only: (_ for _ in ()).throw(ValueError("boom")))
+    with pytest.raises(ValueError, match="boom"):
+        check_all(fleet)
+    assert not (fleet / "admin-runs" / ".lock").exists()
+
+
+def test_admin_refuses_a_job_while_check_all_holds_the_lock(repo, skill, tools, running):
+    tools()
+    app = running()
+    origin = {"Origin": f"http://127.0.0.1:{app.port}"}
+    lock = repo / "admin-runs" / ".lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    lock.write_text("check-all\n", encoding="utf-8")
+    form = {"k": KEY, "week": "2026-W50", "file": "skill.md", "mode": "rules"}
+    status, _, body = app.request("POST", "/promote", form, origin)
+    assert status == 409 and "check-all" in body
+    evidence_form = {"k": KEY, "week": "2026-W50", "file": "skill.md", "archived": "아니오"}
+    assert app.request("POST", "/evidence", evidence_form, origin)[0] == 409
+    lock.unlink()
+    status, response, _ = app.request("POST", "/promote", form, origin)
+    assert status == 303
+    assert lock.exists() or "작업 끝" in app.request("GET", response.getheader("Location"))[2]
+    finish(app, response.getheader("Location"))
+    assert not lock.exists()

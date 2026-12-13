@@ -6,6 +6,7 @@ import html
 import concurrent.futures
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -591,9 +592,15 @@ def read_multi_scan(path: Path) -> dict:
 
 
 def merge_skill_scans(parts: list[dict]) -> dict:
-    """One scan from several: the worst recommendation, summed counts, coverage weighted by file count."""
+    """One scan from several: the worst recommendation, summed counts, coverage weighted by file count.
+
+    The merged scan is complete only when every part is complete and reports both its coverage and a file count;
+    one part that is not leaves the whole incomplete. A single part is returned as it is.
+    """
     if not parts:
         raise ValueError("합칠 검사 결과가 없음")
+    if len(parts) == 1:
+        return dict(parts[0])
     rank = {name: index for index, name in enumerate(RECOMMENDATION_ORDER)}
     worst = max((str(part.get("recommendation") or "") for part in parts),
                 key=lambda name: rank.get(name, 1) if name else -1)
@@ -603,24 +610,21 @@ def merge_skill_scans(parts: list[dict]) -> dict:
     scores = [part["score"] for part in parts if _number(part.get("score")) is not None]
     if scores:
         out["score"] = max(scores)
-    covered = [part for part in parts if _number(part.get("coverage")) is not None]
+    covered = [part for part in parts if _number(part.get("coverage")) is not None and int(part.get("files") or 0)]
     coverage = None
     if covered:
-        weight = sum(int(part.get("files") or 0) for part in covered)
-        if weight:
-            coverage = sum(part["coverage"] * int(part.get("files") or 0) for part in covered) / weight
-        else:
-            coverage = sum(part["coverage"] for part in covered) / len(covered)
-        coverage = round(coverage, 2)
+        weight = sum(int(part["files"]) for part in covered)
+        coverage = round(sum(part["coverage"] * int(part["files"]) for part in covered) / weight, 2)
         out["coverage"] = coverage
-    every = all(part.get("complete") == "예" for part in parts)
-    out["complete"] = "예" if every or (coverage is not None and coverage >= COMPLETE_COVERAGE) else "아니오"
+    # A part without coverage or files, or one that did not finish, leaves the whole scan incomplete.
+    every = len(covered) == len(parts) and all(part.get("complete") == "예" for part in parts)
+    out["complete"] = "예" if every else "아니오"
     out["files"] = sum(int(part.get("files") or 0) for part in parts)
     return out
 
 
 SKIP_SKILL_DIRS = {".git", "node_modules"}
-RUNTIME_SKIP_PATH = re.compile(r"^(test|bench|example|docs?$)", re.IGNORECASE)
+RUNTIME_SKIP_PATH = re.compile(r"^(?:tests?|bench|benchmarks|examples?|docs|fixtures)$", re.IGNORECASE)
 
 
 def _skill_dirs(src: Path) -> list[Path]:
@@ -671,7 +675,7 @@ def read_osv(path: Path, src: Path | None = None) -> dict:
     if not isinstance(data, dict) or not isinstance(data.get("results", []), list):
         raise ValueError("OSV-Scanner 결과 형식이 아님")
     results = [item for item in data.get("results") or [] if isinstance(item, dict)]
-    vulns = high = critical = runtime = 0
+    vulns = high = critical = runtime = unscored = 0
     scored: dict[str, float] = {}
     for item in results:
         source = item.get("source") if isinstance(item.get("source"), dict) else {}
@@ -688,17 +692,20 @@ def read_osv(path: Path, src: Path | None = None) -> dict:
             label = f"{info.get('name') or '?'}@{info.get('version') or '?'}"
             for group in package.get("groups") or []:
                 try:
-                    score = float((group or {}).get("max_severity") or 0)
+                    score, rated = float((group or {}).get("max_severity")), True
+                    if not math.isfinite(score):
+                        raise ValueError(score)
                 except (TypeError, ValueError):
-                    score = 0.0
+                    score, rated = 0.0, False
                 vulns += 1
+                unscored += not rated and not dev and not skipped
                 high += score >= 7.0
                 critical += score >= 9.0
                 runtime += score >= 9.0 and not dev and not skipped
                 scored[label] = max(scored.get(label, 0.0), score)
     top = sorted(scored, key=lambda label: (-scored[label], label))[:5]
     return {"applies": "예" if results else "아니오", "tool": "OSV-Scanner", "lockfiles": len(results), "vulns": vulns,
-            "high": high, "critical": critical, "runtime_critical": runtime,
+            "high": high, "critical": critical, "runtime_critical": runtime, "unscored": unscored,
             "top": [f"{label} ({scored[label]:g})" for label in top]}
 
 
@@ -949,7 +956,7 @@ def _deps_scan(root: Path, src: Path, run_dir: Path, steps: list[dict]) -> dict:
     if code == 128:
         steps.append({**step, "result": "통과", "note": "lockfile이 없어 의존성 검사가 맞지 않는다"})
         return {"applies": "아니오", "tool": "OSV-Scanner", "lockfiles": 0, "vulns": 0, "high": 0, "critical": 0,
-                "runtime_critical": 0, "top": []}
+                "runtime_critical": 0, "unscored": 0, "top": []}
     try:
         if code not in (0, 1):
             raise ValueError(code)
@@ -961,7 +968,8 @@ def _deps_scan(root: Path, src: Path, run_dir: Path, steps: list[dict]) -> dict:
         note = "lockfile이 없어 의존성 검사가 맞지 않는다"
     else:
         note = (f"lockfile {deps['lockfiles']}개, 취약점 묶음 {deps['vulns']}개(HIGH 이상 {deps['high']}, "
-                f"CRITICAL {deps['critical']}, 실행에 쓰는 의존성의 CRITICAL {deps['runtime_critical']})")
+                f"CRITICAL {deps['critical']}, 실행에 쓰는 의존성의 CRITICAL {deps['runtime_critical']}, "
+                f"실행에 쓰는 의존성의 점수 없는 묶음 {deps['unscored']})")
     steps.append({**step, "result": "통과", "note": note})
     return deps
 
@@ -1250,7 +1258,10 @@ def _hints(rules: dict, outcome: dict, evidence: dict, card: dict) -> dict[str, 
         hints["clean"].insert(0, f"의존성 검사에서 실행에 쓰는 의존성의 CRITICAL 취약점 {deps['runtime_critical']}건을 "
                                  f"찾아 자동 규칙이 정하지 않는다({top}). lockfile은 설치할 버전과 다를 수 있으니 "
                                  "고쳐진 버전인지 보고 근거 폼의 보안 공지에 적는다.")
-    net = evidence.get("net") if isinstance(evidence.get("net"), dict) else {}
+    if "clean" in hints and isinstance(deps.get("unscored"), int) and deps["unscored"] > 0:
+        hints["clean"].insert(0, f"의존성 검사에서 실행에 쓰는 의존성의 점수 없는 취약점 {deps['unscored']}건을 찾아 "
+                                 "자동 규칙이 정하지 않는다. 심각도를 보고 근거 폼의 보안 공지에 적는다.")
+    net =evidence.get("net") if isinstance(evidence.get("net"), dict) else {}
     if "data" in hints and net.get("checked") == "예" and (net.get("signals") or net.get("tags")):
         found = [f"{label} {', '.join(str(v) for v in net.get(key) or [])}"
                  for key, label in (("telemetry", "사용 통계"), ("model_hosts", "외부 모델 API"), ("model_sdks", "모델 SDK"),
@@ -1388,12 +1399,54 @@ def run_rules(root: Path, card_path: Path, rules: dict, run_dir: Path, now: date
 # ---- check-all: the rule check over every GitHub card ----
 
 MAX_JOBS = 8
+MAX_EXPLICIT_JOBS = 16  # an explicit --jobs may go above the default cap, but not past this
+RUN_LOCK = "admin-runs/.lock"  # shared by check-all and the operator page's jobs
+LOCK_STALE_SECONDS = 6 * 3600
+LOCK_BUSY = ("다른 작업이 돌고 있음: 운영자 화면의 작업이나 다른 ax-radar check-all이 admin-runs/.lock을 쥐고 있다. "
+             "끝난 뒤 다시 한다(6시간이 지난 잠금은 넘겨받는다)")
 RUNS_LOG = "data/runs.jsonl"  # judge appends here; it is the one file outside issues/ that applying may change
 
 
 def default_jobs() -> int:
     """Collections at once by default: one less than the CPUs, at least 1 and at most MAX_JOBS."""
     return min(MAX_JOBS, max(1, (os.cpu_count() or 1) - 1))
+
+
+def take_run_lock(root: Path, owner: str) -> Path | None:
+    """Create admin-runs/.lock exclusively and return its path, or None while another run holds it.
+
+    A lock older than LOCK_STALE_SECONDS is taken over (its run is taken to have died without releasing it).
+    """
+    path = Path(root) / RUN_LOCK
+    for _ in range(3):
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with open(path, "x", encoding="utf-8") as handle:
+                handle.write(f"{owner} {datetime.now().astimezone().isoformat()}\n")
+            return path
+        except FileNotFoundError:
+            continue  # admin-runs/ was removed by a run releasing its lock: make it again
+        except FileExistsError:
+            try:
+                age = time.time() - path.stat().st_mtime
+            except OSError:
+                continue  # released in the meantime
+            if age < LOCK_STALE_SECONDS:
+                return None
+            try:
+                path.unlink()
+            except OSError:
+                pass
+    return None
+
+
+def release_run_lock(path: Path | None) -> None:
+    if path is not None:
+        try:
+            path.unlink()
+            path.parent.rmdir()  # leave no admin-runs/ behind when the lock was all it held
+        except OSError:
+            pass
 
 
 def _is_ai_research(root: Path, title: str) -> bool:
@@ -1514,10 +1567,21 @@ def run_check_all(root: Path, jobs: int, now: datetime | None, out=print, only: 
     admin-runs/check-all-<stamp>/; applying runs one card at a time here. A change outside issues/, radar.yaml and
     RADAR.md during collection fails every collected card (any could have made it); a failure or an outside change
     while applying fails and restores only that card. `out` gets one Korean line per card and a total; the summary
-    is written to summary.json in the run folder and returned.
+    is written to summary.json in the run folder and returned. The run holds admin-runs/.lock, so it refuses to
+    start (ValueError) while an operator page job or another check-all runs.
     """
-    if jobs < 1:
-        raise ValueError("--jobs는 1 이상이어야 함")
+    if not 1 <= jobs <= MAX_EXPLICIT_JOBS:
+        raise ValueError(f"--jobs는 1에서 {MAX_EXPLICIT_JOBS} 사이여야 함")
+    lock = take_run_lock(root, "check-all")
+    if lock is None:
+        raise ValueError(LOCK_BUSY)
+    try:
+        return _check_all(root, jobs, now, out, only)
+    finally:
+        release_run_lock(lock)
+
+
+def _check_all(root: Path, jobs: int, now: datetime | None, out, only: list[str] | None) -> dict:
     started = time.monotonic()
     root = root.resolve()
     now = now or datetime.now().astimezone()
@@ -1598,9 +1662,10 @@ def run_check_all(root: Path, jobs: int, now: datetime | None, out=print, only: 
 class Jobs:
     """One job at a time; each runs in its own thread."""
 
-    def __init__(self) -> None:
+    def __init__(self, root: Path | None = None) -> None:
         self.lock = threading.Lock()
         self.items: list[dict] = []
+        self.root = root  # when given, a job also holds admin-runs/.lock so check-all cannot run beside it
 
     def running(self) -> dict | None:
         return next((job for job in self.items if job["status"] == "running"), None)
@@ -1621,6 +1686,9 @@ class Jobs:
                 fields = prepare()
             except ValueError as error:
                 return None, str(error).splitlines()[0] if str(error) else "잘못된 요청"
+            run_lock = take_run_lock(self.root, "admin") if self.root is not None else None
+            if self.root is not None and run_lock is None:
+                return None, "locked"
             names = fields.pop("stage_names", STAGES)
             job = {**fields, "id": f"{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}", "status": "running",
                    "result": None, "started": time.time(),
@@ -1642,6 +1710,8 @@ class Jobs:
             except Exception as error:
                 lines = str(error).strip().splitlines()
                 result = _fail("", [], lines[0] if lines else type(error).__name__)
+            finally:
+                release_run_lock(run_lock)
             stages = job["stages"][:-1]
             if not result["ok"] and not any(s["status"] == "fail" for s in stages):
                 first = next((i for i, s in enumerate(stages) if s["status"] in ("wait", "run")), 0)
@@ -2046,6 +2116,7 @@ EVIDENCE_ROWS = (("repo", "license", "라이선스"), ("repo", "last_commit", "�
                  ("scan", "docs_high", "문서 HIGH 이상"), ("scan", "coverage", "검사 범위(%)"),
                  ("scan", "complete", "끝까지 검사함"),
                  ("deps", "applies", "의존성 검사 대상"), ("deps", "runtime_critical", "실행 의존성 CRITICAL"),
+                 ("deps", "unscored", "실행 의존성 점수 없음"),
                  ("deps", "top", "의존성 주요 취약점"), ("net", "checked", "외부 전송 점검"),
                  ("net", "signals", "외부 전송 신호"), ("net", "truncated", "외부 전송 점검 중단"), ("net", "telemetry", "사용 통계 도구"),
                  ("net", "model_hosts", "외부 모델 API"), ("net", "model_sdks", "모델 SDK"), ("net", "hosts", "외부 주소"), ("net", "tags", "기능 태그"),
@@ -2601,7 +2672,7 @@ def _all_cards(root: Path) -> list[dict]:
 def make_admin_server(root: Path, key: str, agent_argv: list[str], zone: str, now: datetime | None = None,
                       port: int = 0):
     """Bind 127.0.0.1 only; the caller runs `serve_forever`."""
-    jobs = Jobs()
+    jobs = Jobs(root)
 
     def authorized(given: str) -> bool:
         return secrets.compare_digest(given.encode("utf-8"), key.encode("utf-8"))
@@ -2649,7 +2720,11 @@ def make_admin_server(root: Path, key: str, agent_argv: list[str], zone: str, no
 
         job, problem = jobs.start(prepare, work)
         if job is None:
-            return (409, TEXT, "다른 작업이 돌고 있음\n", ()) if problem == "busy" else (400, TEXT, problem + "\n", ())
+            if problem == "busy":
+                return 409, TEXT, "다른 작업이 돌고 있음\n", ()
+            if problem == "locked":
+                return 409, TEXT, LOCK_BUSY + "\n", ()
+            return 400, TEXT, problem + "\n", ()
         return 303, TEXT, "", (("Location", f"/job/{job['id']}?k={quote(key)}"),)
 
     def proof(form) -> tuple[int, str, str, tuple]:
@@ -2665,6 +2740,9 @@ def make_admin_server(root: Path, key: str, agent_argv: list[str], zone: str, no
         with jobs.lock:
             if jobs.running() is not None:
                 return 409, TEXT, "다른 작업이 돌고 있음\n", ()
+            run_lock = take_run_lock(root, "admin")
+            if run_lock is None:
+                return 409, TEXT, LOCK_BUSY + "\n", ()
             saved = _guarded(root)
             try:
                 entry = _entry(root, _read_card(path)["title"])
@@ -2678,6 +2756,8 @@ def make_admin_server(root: Path, key: str, agent_argv: list[str], zone: str, no
                 lines = str(error).splitlines()
                 shown = lines[0] if lines and isinstance(error, ValueError) else "예상하지 못한 오류"
                 return 400, TEXT, f"오류: {shown}\n", ()
+            finally:
+                release_run_lock(run_lock)
         return 303, TEXT, "", (("Location", f"/?k={quote(key)}#proof"),)
 
     def evidence(form) -> tuple[int, str, str, tuple]:
@@ -2694,6 +2774,9 @@ def make_admin_server(root: Path, key: str, agent_argv: list[str], zone: str, no
         with jobs.lock:
             if jobs.running() is not None:
                 return 409, TEXT, "다른 작업이 돌고 있음\n", ()
+            run_lock = take_run_lock(root, "admin")
+            if run_lock is None:
+                return 409, TEXT, LOCK_BUSY + "\n", ()
             try:
                 entry = _entry(root, _read_card(path)["title"])
                 if entry is None or entry["verdict"] != "연구" or entry["judged_by"] != "AI":
@@ -2702,6 +2785,8 @@ def make_admin_server(root: Path, key: str, agent_argv: list[str], zone: str, no
             except Exception as error:
                 lines = str(error).splitlines()
                 return 400, TEXT, f"오류: {lines[0] if lines and isinstance(error, ValueError) else '근거 파일을 쓰지 못함'}\n", ()
+            finally:
+                release_run_lock(run_lock)
         if form.get("then", [""])[0] == "rules":
             return promote({**form, "mode": ["rules"]})
         return 303, TEXT, "", (("Location", f"/?k={quote(key)}#promote"),)
