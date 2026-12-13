@@ -73,13 +73,13 @@ description: Use when the operator page's 자동 확인 hands you one research-v
 
 - `repo`: 받은 저장소에서 읽은 `license`, `last_commit`, `collected`, `repo.kind`(`marketplace`, `plugin`, `skills`, `none`), `repo.skills`(`SKILL.md` 수).
 - `scan`: SkillSpector 결과. `applies`(보안 검사가 필요한가), `complete`(끝까지 했는가), `coverage`(검사 범위 %), `code_critical`, `code_high`, `recommendation` 등.
-- `deps`: OSV-Scanner 결과. `applies`(lockfile이 있으면 `예`), `lockfiles`, `vulns`, `high`, `critical`, `runtime_critical`(실행에 쓰는 의존성의 9.0 이상), `top`.
-- `net`: 내장 점검과 Application Inspector 결과. `checked`, `files`, `telemetry`, `model_hosts`, `model_sdks`, `hosts`, `opt_out`, `signals`(telemetry, model_hosts, model_sdks, hosts 수의 합), `truncated`, `doc_mentions`(문서에만 나온 이름, 신호가 아니다), `tags`.
+- `deps`: OSV-Scanner 결과. `applies`(lockfile이 있으면 `예`), `lockfiles`, `vulns`, `high`, `critical`, `runtime_critical`(실행에 쓰는 의존성의 9.0 이상), `unscored`(실행에 쓰는 의존성에서 점수가 없는 취약점 묶음 수), `top`.
+- `net`: 내장 점검과 Application Inspector 결과. `checked`, `files`, `telemetry`, `model_hosts`, `model_sdks`, `hosts`, `opt_out`, `signals`(telemetry, model_hosts, model_sdks, hosts 수의 합), `truncated`, `doc_mentions`(문서에만 나온 이름, 신호가 아니다. `SKILL.md`, `commands/`·`agents/`·`hooks/`·`prompts/`의 마크다운, `SKILL.md`가 있는 폴더의 마크다운은 문서가 아니라 코드로 센다), `tags`.
 - `operator`: 운영자가 화면에서 적은 값. `archived`, `advisories`, `data_out`, `source_link`와 다른 곳에서 한 검사 결과 `scan_tool`, `scan_date`, `scan_recommendation`, `scan_code_critical`, `scan_code_high`.
 
 `scan.applies`는 받은 저장소에 `SKILL.md` 폴더가 있거나, 루트에 `skills/`나 `.claude-plugin/plugin.json`이 있거나, 카드의 제목, 요약, 태그에 MCP, 스킬(skill), 플러그인(plugin)이 있거나, 카드의 `install`이 `필요`이면 `예`다. SkillSpector는 `SKILL.md` 폴더만 `--no-llm`으로 검사하고(부모 폴더마다 `--recursive`, 결과는 합친다), 시간 제한은 1800초다. `SKILL.md` 폴더 없이 카드만 해당하면 검사를 건너뛰고 `clean`은 `모름`으로 남는다. SkillSpector가 상태를 `complete`로 알리거나 검사 범위가 80% 이상이면 `scan.complete`가 `예`이고, 그 밖의 부분 검사는 `아니오`라서 지적 수를 세지 않는다(규칙이 `scan.complete = 예`를 요구한다). 이때는 운영자가 다른 곳에서 끝까지 한 검사 결과를 `operator.scan_*`에 적을 수 있다. 저장소 안(예: `.venv`)에 설치한 도구와 git은 쓰지 않는다(`uv tool install skillspector`처럼 저장소 밖에 설치한다).
 
-v1.1의 바뀐 점: `clean`의 ok 규칙마다 `-auto`판이 있어 운영자의 `advisories: 없음` 대신 `deps.applies: 예`와 `deps.runtime_critical: 0`을 본다. 의존성 취약점만으로 자동 `아니오`는 주지 않는다. `data-local-auto`는 `net.checked: 예`, `net.truncated: 아니오`, `net.signals: 0`, `net.tags: []`이면 `data`를 `예`로 한다. 신호가 있으면 `data`는 `모름`으로 남는다. 자동 `data` `예`는 정적 신호로 한 추정이고, 운영자의 `data_out` 답이 최종이다. 운영자 규칙(`data-out`, `data-local`)이 앞에 온다. 에이전트로 확인할 때도 근거 파일에 `net` 신호(사용 통계, 외부 모델 API, 모델 SDK, 외부 주소)가 있으면 질문 3에서 그 신호가 실제로 사내 자료를 내보내는지 1차 출처로 본다.
+v1.1의 바뀐 점: `clean`의 ok 규칙마다 `-auto`판이 있어 운영자의 `advisories: 없음` 대신 `deps.applies: 예`, `deps.runtime_critical: 0`, `deps.unscored: 0`을 본다. 의존성 취약점만으로 자동 `아니오`는 주지 않는다. `data-local-auto`는 `net.checked: 예`, `net.truncated: 아니오`, `net.signals: 0`, `net.tags: []`이면 `data`를 `예`로 한다. 신호가 있으면 `data`는 `모름`으로 남는다. 자동 `data` `예`는 정적 신호로 한 추정이고, 운영자의 `data_out` 답이 최종이다. 운영자 규칙(`data-out`, `data-local`)이 앞에 온다. 에이전트로 확인할 때도 근거 파일에 `net` 신호(사용 통계, 외부 모델 API, 모델 SDK, 외부 주소)가 있으면 질문 3에서 그 신호가 실제로 사내 자료를 내보내는지 1차 출처로 본다.
 
 규칙이 답을 바꾸면 화면이 그 질문의 "판정과 근거" 줄을 맞은 규칙의 `reason`으로 다시 쓴다. 카드 머리말의 `reason`은 고치지 않으므로 `reason`을 사람이 고쳐야 한다. 결과 화면도 그렇게 안내한다.
 

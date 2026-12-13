@@ -28,7 +28,7 @@ python3 -m pytest -q   # Windows: python -m pytest -q
 - `ax-radar site`: 읽는 화면을 `site/index.html` 한 파일로 쓴다(git이 무시한다).
 - `ax-radar serve`: 같은 화면을 HTTP로 내준다. 기본 `127.0.0.1:8000`이고 읽기 전용이다.
 - `ax-radar admin`: 운영자 화면. `127.0.0.1`에만 열리고 시작할 때 열쇠 주소(`?k=`)를 출력한다. 연구 카드의 자동 확인은 기본으로 `rules/promote.yaml`의 규칙으로 한다. `--agent`(선택)를 주면 그 에이전트가 `skills/radar-promote/SKILL.md`를 따라 한 장을 확인한다.
-- `ax-radar check-all`: GitHub 카드 전부의 근거를 병렬로 모은다(`--jobs`, `--only`). AI가 판정한 연구 카드만 규칙으로 답을 정하고 나머지는 근거 파일만 쓴다. 요약은 `admin-runs/check-all-<시각>/summary.json`.
+- `ax-radar check-all`: GitHub 카드 전부의 근거를 병렬로 모은다(`--jobs`, `--only`). AI가 판정한 연구 카드만 규칙으로 답을 정하고 나머지는 근거 파일만 쓴다. 요약은 `admin-runs/check-all-<시각>/summary.json`. 운영자 화면의 작업과 잠금 파일 `admin-runs/.lock`을 같이 쓰므로 그 작업이 도는 동안에는 시작하지 않는다.
 - `ax-radar egress-check`: 이 복제본에서 밖으로 나가는 경로가 막혀 있는지 본다. 부모 폴더로 올라가며 저장소를 찾고, `원격 저장소 푸시` 줄이 `git 저장소가 아님`이면 확인된 것이 아니다.
 
 ## 규칙
