@@ -142,7 +142,7 @@ def test_get_with_key_shows_entries_and_steps(running):
     status, response, body = running().request("GET", f"/?k={KEY}")
     assert status == 200
     assert "Tiny Tool" in body and "연구" in body and "시범" in body
-    assert CHECK_TODO["clean"] in body
+    assert "보관 처리되지 않음" in body  # the conditions of question 5, as a list
     assert "자동 확인" in body
     csp = response.getheader("Content-Security-Policy")
     assert "form-action 'self'" in csp and "script-src 'unsafe-inline'" in csp and "default-src 'none'" in csp
@@ -176,11 +176,11 @@ def test_promote_through_the_page(running, repo):
     for _ in range(200):
         status, _, body = app.request("GET", location)
         assert status == 200
-        if "작업 끝" in body:
+        if 'class="outcome' in body:
             break
         assert 'http-equiv="refresh" content="2"' in body
         time.sleep(0.05)
-    assert "작업 끝" in body and "실행함" in body and "연구" in body and "시범" in body
+    assert 'class="outcome' in body and "실행함" in body and "연구" in body and "시범" in body
     assert "5/5" in body and "결과 복사" in body
     assert 'http-equiv="refresh"' not in body
     assert verdict_of(repo, "Tiny Tool") == "시범"
@@ -586,7 +586,7 @@ def test_checklist_result_is_neutral_without_script():
 def test_nav_labels(running):
     _, _, body = running().request("GET", f"/?k={KEY}")
     nav = body.split('<nav', 1)[1].split("</nav>", 1)[0]
-    for label in ("연구 → 시범", "시범 → 채택", "그 밖", "작업 기록"):
+    for label in ("연구 → 시범", "시범 → 채택", "참고·보류", "작업 기록"):
         assert label in nav
 
 
@@ -643,7 +643,7 @@ def test_job_page_steps(tmp_path):
     assert states == ["완료", "실패", "건너뜀", "건너뜀", "완료"]
     assert "5/5" in page and 'http-equiv="refresh"' not in page
     assert 'class="guide"' in page
-    assert '<table class="result-table">' in page
+    assert  'class="result-table stack"' in page
     assert "결과 복사" in page and "처음 화면으로" in page and "같은 항목 다시 확인" in page
     assert 'name="file" value="tiny.md"' in page
 
@@ -652,7 +652,7 @@ def finish(app, location):
     for _ in range(400):
         status, _, body = app.request("GET", location)
         assert status == 200
-        if "작업 끝" in body:
+        if 'class="outcome' in body:
             return body
         time.sleep(0.05)
     raise AssertionError("job did not finish")
@@ -671,7 +671,7 @@ def recheck_forms(body):
 
 def test_recheck_is_not_offered_after_a_promotion(running):
     body = start_job(running("ok"))
-    assert "성공" in body
+    assert "작업이 끝났다" in body or "판정이" in body
     assert recheck_forms(body) == []
     assert re.search(r'<button[^>]*disabled[^>]*>같은 항목 다시 확인</button>', body)
     assert "#proof" in body
@@ -966,7 +966,7 @@ def test_without_an_agent_only_the_rule_check_is_offered(repo):
     app = Running(repo, [])
     try:
         _, _, body = app.request("GET", f"/?k={KEY}")
-        assert "자동 확인(규칙)" in body and 'name="mode" value="rules"' in body
+        assert "자동 확인" in body and 'name="mode" value="rules"' in body
         assert "에이전트로 확인" not in body and 'value="agent"' not in body
         form = {"k": KEY, "week": "2026-W50", "file": "tiny.md", "mode": "agent"}
         origin = {"Origin": f"http://127.0.0.1:{app.port}"}
@@ -981,7 +981,7 @@ def test_without_an_agent_only_the_rule_check_is_offered(repo):
 
 def test_with_an_agent_both_checks_are_offered(running):
     _, _, body = running().request("GET", f"/?k={KEY}")
-    assert "자동 확인(규칙)" in body and "에이전트로 확인" in body
+    assert "자동 확인" in body and "에이전트로 확인" in body
     assert 'name="mode" value="rules"' in body and 'name="mode" value="agent"' in body
 
 
@@ -1295,7 +1295,7 @@ def test_evidence_then_rules_saves_and_starts_the_rule_check(repo, skill, tools,
     status, response, _ = app.request("POST", "/evidence", form, origin)
     assert status == 303 and response.getheader("Location").startswith("/job/")
     body = finish(app, response.getheader("Location"))
-    assert "자동 확인(규칙)" in body and verdict_of(repo, "Skill Tool") == "시범"
+    assert "자동 확인" in body and verdict_of(repo, "Skill Tool") == "시범"
 
 
 def test_a_comment_line_inside_criteria_does_not_end_the_block(tmp_path):
@@ -1981,7 +1981,7 @@ def test_the_agent_flow_shows_its_command_and_log_tail_the_same_way(tmp_path):
 
 def test_job_page_and_copy_text_are_unchanged_without_commands():
     page = admin.render_job(job_with([{"step": "s", "result": "통과", "note": "n"}]), KEY)
-    assert 'class="step-detail"' not in page and "<table>" in page
+    assert 'class="step-detail"' not in page and "<table" in page
 
 
 def badge_page(evidence):
@@ -2047,7 +2047,7 @@ def test_a_fence_in_a_command_does_not_break_the_code_block():
 
 def test_model_sdks_are_a_row_in_the_evidence_table():
     page = badge_page({"net": {"checked": "예", "signals": 1, "model_sdks": ["openai"]}})
-    assert re.search(r"모델 SDK[^<]*<span class=\"from\">자동</span></td><td>openai</td>", page)
+    assert re.search(r"모델 SDK[^<]*<span class=\"from\">자동</span></td><td><ul><li>openai</li></ul></td>", page)
 
 
 def test_step_note_and_data_hint_name_model_sdks(repo, skill, tools, tmp_path):
@@ -2343,7 +2343,7 @@ def test_admin_refuses_a_job_while_check_all_holds_the_lock(repo, skill, tools, 
     lock.unlink()
     status, response, _ = app.request("POST", "/promote", form, origin)
     assert status == 303
-    assert lock.exists() or "작업 끝" in app.request("GET", response.getheader("Location"))[2]
+    assert lock.exists() or 'class="outcome' in app.request("GET", response.getheader("Location"))[2]
     finish(app, response.getheader("Location"))
     assert not lock.exists()
 
@@ -2416,7 +2416,7 @@ def test_job_page_survives_an_unreadable_radar_file(repo, skill, tools, running)
     finish(app, location)
     (repo / "radar.yaml").write_text("", encoding="utf-8")  # what a reader sees mid-write without atomic replace
     status, _, body = app.request("GET", location)
-    assert status == 200 and "작업 끝" in body
+    assert status == 200 and 'class="outcome' in body
 
 
 def test_guarded_snapshot_skips_write_temp_files(repo):
@@ -2765,11 +2765,11 @@ def test_automatic_values_show_with_their_source_and_date():
                          "meta_date": date(2026, 12, 11)}}
     form = evidence_form(evidence)
     archived = field_of(form, "archived")
-    assert "자동으로 읽은 값" in archived and "아니오" in archived and "GitHub API" in archived and "2026-12-11" in archived
+    assert "읽은 결과" in archived and "아니오" in archived and "GitHub API" in archived and "2026-12-11" in archived
     advisories = field_of(form, "advisories")
-    assert "자동으로 읽은 값" in advisories and "0건" in advisories
-    assert "자동으로 읽은 값" not in field_of(evidence_form({}), "archived")
-    assert "자동으로 읽은 값" not in field_of(form, "source_link")
+    assert "읽은 결과" in advisories and "0건" in advisories
+    assert "읽은 결과" not in field_of(evidence_form({}), "archived")
+    assert "읽은 결과" not in field_of(form, "source_link")
 
 
 def test_meta_error_gives_a_manual_check_order():
@@ -2784,7 +2784,7 @@ def test_scan_review_field_is_renamed_and_explained():
     form = evidence_form({})
     assert "보안 검토(사람)" in form and "보안 지적 검토" not in form
     review = field_of(form, "scan_reviewed")
-    assert "scan.top" in review and "의존성" in review and "외부 전송" in review and "기능 태그" in review
+    assert "실행 코드 주요 지적" in review and "의존성" in review and "외부 전송" in review and "분석기가 찾은 표시" in review
     assert "예" in review and "아니오" in review
     assert "이 PC 밖에서" in form  # the other-scan group is only for a scan done elsewhere
     assert admin.OPERATOR_LABELS["scan_reviewed"] == "보안 검토(사람)"
@@ -2843,7 +2843,7 @@ def test_data_out_automatic_value_is_for_reference_only():
                 "net": {"checked": "예", "signals": 2, "telemetry": ["posthog"], "truncated": "아니오", "tags": []}}
     form = evidence_form(evidence)
     data = field_of(form, "data_out")
-    assert "자동으로 읽은 값" in data and "적지 않으면 이 값을 쓴다" not in data and "참고" in data
+    assert "읽은 결과" in data and "적지 않으면 이 값을 쓴다" not in data and "참고" in data
     assert "적지 않으면 이 값을 쓴다" in field_of(form, "archived")
 
 
@@ -3029,3 +3029,235 @@ def test_review_field_guide_leads_with_the_unseen_files_when_the_scan_is_partial
     assert guide.index("검사기가 다 보지 못한 파일") < guide.index("어디서 보나")
     complete = {**PARTIAL_EVIDENCE, "scan": {**PARTIAL_EVIDENCE["scan"], "complete": "예"}}
     assert "검사기가 다 보지 못한 파일" not in admin._field_guide("scan_reviewed", GH, complete)
+
+
+# --- v0.6.2 Task 3: the text shape of the operator page ---
+
+SCAN_HINT = ("보안 검사 지적 2건을 사람이 읽고 근거 폼의 '보안 검토(사람)'에 적는다(scan.top): HIGH analysis-evasion "
+             "graphify/SKILL.md:642 \u2014 Incomplete referenced artifact analysis; HIGH Tool Misuse a/b.py:3 \u2014 Run. "
+             "정적 검사의 오탐일 수 있어 자동 규칙이 아니오로 정하지 않는다. 문제없다고 보면 예로 적는다.")
+RULE_HINT_A = "clean-operator-scan-critical(아니오): 없는 근거 operator.scan_code_critical - 다른 곳에서 한 보안 검사 결과가 있으면 적는다"
+RULE_HINT_B = ("clean-ok-scanned(예): 없는 근거 scan.complete, deps.applies; 맞지 않은 근거 scan.code_high - "
+               "끝까지 한 보안 검사 결과가 모두 필요하다")
+DATA_HINT = ("코드에서 밖으로 나가는 신호를 찾아 자동 규칙이 정하지 않는다: 외부 주소 a.example.com, b.example.com; "
+             "기능 태그 AI.Library.GenerativeAI, CloudServices.Code.CI.TravisCI. 사내 자료가 실제로 나가는지 보고 적는다.")
+CHECKED = [{"id": "clean-ok-scanned", "question": "clean", "answer": "예", "matched": False,
+            "failed": ["scan.complete", "deps.applies"]},
+           {"id": "data-ok", "question": "data", "answer": "예", "matched": True, "failed": []}]
+
+
+def report_job(missing=None, checked=None, steps=None, **kwargs):
+    job = reading_job(missing=missing, **kwargs)
+    job["result"]["rules"]["checked"] = CHECKED if checked is None else checked
+    job["result"]["steps"] = steps or []
+    return job
+
+
+def folds(page):
+    """summary text -> inner html, for every <details class="fold ..."> of the page (nesting is followed)."""
+    found, tokens = {}, list(re.finditer(r"<details\b[^>]*>|</details>", page))
+    for i, token in enumerate(tokens):
+        head = re.match(r'<details class="fold[^"]*"[^>]*>', token.group(0))
+        if not head:
+            continue
+        depth = 0
+        for end in tokens[i:]:
+            depth += 1 if end.group(0).startswith("<details") else -1
+            if depth == 0:
+                inner = page[token.end():end.start()]
+                summary = re.match(r"<summary>(.*?)</summary>", inner, re.S)
+                found[re.sub(r"<[^>]+>", "", summary.group(1))] = inner[summary.end():]
+                break
+    return found
+
+
+def fold_named(page, name):
+    found = [body for title, body in folds(page).items() if name in title]
+    assert found, f"{name} 접기가 없다: {list(folds(page))}"
+    return found[0]
+
+
+def test_missing_evidence_is_one_list_item_per_rule_and_per_finding_inside_a_fold():
+    page = admin.render_job(report_job({"clean": [SCAN_HINT, RULE_HINT_A, RULE_HINT_B], "data": [DATA_HINT]}), KEY, True)
+    assert ".;" not in page and "; clean-" not in page and "; HIGH" not in page
+    assert re.search(r'<details class="fold[^"]*"><summary>부족한 근거와 얻는 방법', page)  # closed by default
+    assert not re.search(r'<details class="fold[^"]*" open><summary>부족한 근거', page)
+    block = fold_named(page, "부족한 근거와 얻는 방법")
+    assert re.findall(r"<h5>(.*?)</h5>", block) == ["질문 3 자료 반출", "질문 5 결격 사유"]
+    items = re.findall(r"<li>(.*?)</li>", block, re.S)
+    assert sum("clean-operator-scan-critical" in i for i in items) == 1
+    assert sum("clean-ok-scanned" in i for i in items) == 1
+    assert sum("Incomplete referenced artifact analysis" in i for i in items) == 1  # one finding, one item
+    assert sum("Tool Misuse" in i for i in items) == 1
+    assert "스킬 검사를 끝까지 했나" in block and "scan.complete" not in block.replace("<code>", "")  # plain names first
+    assert "(scan.top)" not in block and "다른 곳에서 한 보안 검사 결과가 있으면 적는다" in block
+    assert "분석기가 찾은 표시 2개" in block and "AI.Library.GenerativeAI" not in block  # tags are counted, not listed
+
+
+def test_no_missing_fold_when_nothing_is_missing():
+    assert "부족한 근거와 얻는 방법" not in admin.render_job(report_job({}), KEY, True)
+
+
+def test_rule_table_is_folded_with_a_count_and_plain_question_and_condition_names():
+    page = admin.render_job(report_job({"clean": [RULE_HINT_B]}), KEY, True)
+    titles = [t for t in folds(page) if "규칙 자세히" in t]
+    assert titles and "맞은 규칙 1개 / 본 규칙 2개" in titles[0]
+    body = fold_named(page, "규칙 자세히")
+    assert "<table" in body and "결격 사유" in body and "자료 반출" in body
+    assert ">clean<" not in body and "scan.complete" not in body
+    assert "스킬 검사를 끝까지 했나" in body and "의존성 검사 대상인가" in body
+    assert 'data-label="질문"' in body and 'class="rule-id"' in body  # narrow screens: "이름: 값" rows
+
+
+@pytest.mark.parametrize("name", ["단계별 결과", "근거 수집 항목", "근거", "개발자용 실행 기록"])
+def test_everything_below_the_reading_is_folded(name):
+    steps = [{"step": "저장소 받기", "result": "실행함", "note": "n", "commands": [command()]}]
+    page = admin.render_job(report_job({"clean": [RULE_HINT_B]}, steps=steps), KEY, True)
+    assert any(t == name or t.startswith(name) for t in folds(page)), list(folds(page))
+    assert "단계별 명령과 출력" not in page
+    assert re.search(r'<details class="fold[^"]*"><summary>' + name, page)  # closed
+
+
+def test_command_output_sits_inside_the_developer_record_fold():
+    steps = [{"step": "저장소 받기", "result": "실행함", "note": "n", "commands": [command()]}]
+    page = admin.render_job(report_job(steps=steps), KEY, True)
+    body = fold_named(page, "개발자용 실행 기록")
+    assert 'class="step-detail"' in body and 'role="log"' in body
+
+
+def test_a_list_of_nine_shows_eight_and_an_other_one_fold_but_eight_has_no_fold():
+    nine = [f"t{n}" for n in range(9)]
+    table = admin._evidence_table({"net": {"tags": nine}})
+    assert all(f"<li>t{n}</li>" in table for n in range(9))
+    assert table.count("<li>") == 9 and "외 1개" in table
+    assert re.search(r"<details[^>]*><summary>외 1개</summary>.*<li>t8</li>", table, re.S)
+    assert "<li>t7</li>" in table.split("외 1개")[0]
+    eight = admin._evidence_table({"net": {"tags": nine[:8]}})
+    assert "외 " not in eight and "<details" not in eight
+
+
+def test_evidence_values_that_are_identifiers_get_a_plain_name_first():
+    table = admin._evidence_table({"repo": {"kind": "none"}, "scan": {"recommendation": "DO_NOT_INSTALL"},
+                                   "deps": {"unscored": 3}})
+    assert "스킬 폴더가 없는 저장소(none)" in table and "설치하지 말 것(DO_NOT_INSTALL)" in table
+    assert "위험도가 아직 매겨지지 않은" in table and "점수 없" not in table
+
+
+def test_the_outcome_band_says_one_thing_in_plain_words():
+    page = admin.render_job(report_job(), KEY, True)
+    band = re.search(r'<p class="outcome[^"]*">(.*?)</p>', page, re.S).group(1)
+    assert "작업이 끝났다. 판정은 그대로 연구다." in band and "작업 끝" not in band and "성공" not in band
+    moved = admin.render_job(report_job(after="시범"), KEY, False)
+    assert "판정이 연구에서 시범으로 바뀌었다." in re.search(r'<p class="outcome[^"]*">(.*?)</p>', moved, re.S).group(1)
+    failed = admin.render_job(report_job(ok=False), KEY)
+    assert "작업이 실패했다" in re.search(r'<p class="outcome[^"]*">(.*?)</p>', failed, re.S).group(1)
+
+
+def home_page(criteria, evidence=None, verdict="연구", judged_by="AI"):
+    entry = {"name": "Skill Tool", "verdict": verdict, "judged_by": judged_by, "week": "2026-W50", "what": "w", "reason": "r",
+             "criteria": criteria, "url": "https://github.com/o/r"}
+    cards = [{"week": "2026-W50", "file": "skill.md", "title": "Skill Tool", "one_liner": "o", "url": "https://github.com/o/r",
+              "body": ""}]
+    return admin.render_admin([entry], cards, KEY, [], "", None, {("2026-W50", "skill.md"): evidence or {}})
+
+
+ALL_YES = {"usable": "예", "fit": "예", "data": "예", "source": "예", "clean": "예", "proof": "모름"}
+
+
+def test_a_research_row_names_the_questions_that_are_not_yes():
+    page = home_page({**ALL_YES, "clean": "모름"})
+    assert re.search(r'<span class="row-left">남은 질문: 결격 사유</span>', page)
+    page = home_page({**ALL_YES, "data": "모름", "source": "아니오", "clean": "모름"})
+    assert "남은 질문: 자료 반출, 출처와 이용 조건, 결격 사유" in page
+    assert "남은 질문:" not in home_page(ALL_YES, verdict="시범")
+
+
+def test_an_expanded_research_row_opens_with_the_three_line_way_to_a_trial():
+    page = home_page({**ALL_YES, "clean": "모름"})
+    body = page.split('<div class="item-body">')[1]
+    assert body.index("시범으로 올리는 법") < body.index("카드 요약")
+    guide = re.search(r'<div class="wide howto">(.*?)</div>', body, re.S).group(1)
+    assert guide.count("<li>") == 3 and "'저장하고 규칙으로 확인'" in html.unescape(guide) and "자동으로 시범" in guide
+    assert "시범으로 올리는 법" not in home_page(ALL_YES, verdict="시범")
+
+
+def test_the_skill_badge_does_not_shrink_and_the_title_does():
+    css = admin.STYLE
+    assert re.search(r"\.skill-badge \{[^}]*flex-shrink: 0[^}]*white-space: nowrap", css, re.S)
+    assert re.search(r"\.row-title \{[^}]*text-overflow: ellipsis", css, re.S)
+    page = badge_page({"repo": {"kind": "skills", "skills": 3}})
+    assert '<span class="row-title">Skill Tool</span><span class="skill-badge">' in page
+
+
+def test_menu_and_lead_say_it_in_plain_words():
+    page = home_page({**ALL_YES, "clean": "모름"})
+    nav = page.split("<nav", 1)[1].split("</nav>", 1)[0]
+    assert "참고·보류" in nav and "그 밖" not in nav
+    leads = " ".join(re.findall(r'<p class="lead">(.*?)</p>', page, re.S))
+    assert "promote.yaml" not in leads and "admin-runs" not in leads.replace("(admin-runs 폴더)", "")
+    assert "이 컴퓨터에서만 열린다(주소 127.0.0.1)" in nav
+
+
+def test_the_jobs_list_says_what_the_job_did_in_plain_words():
+    job = {**report_job(), "started": 0, "status": "done", "before": "연구"}
+    entry = {"name": "Skill Tool", "verdict": "연구", "judged_by": "AI", "week": "2026-W50", "what": "w", "reason": "r",
+             "criteria": ALL_YES, "url": "u"}
+    page = admin.render_admin([entry], [], KEY, [job])
+    jobs = page.split('<section id="jobs"')[1]
+    assert "끝남(판정 변화 없음)" in jobs and "성공" not in jobs and "화면을 닫으면" in jobs
+    assert "(admin-runs" in jobs
+
+
+def test_next_step_reads_as_a_sentence_with_a_list_of_conditions():
+    page = home_page({**ALL_YES, "clean": "모름"})
+    assert "지금 모름, 예로" not in page
+    block = re.search(r'<ol class="todo">(.*?)</ol>', page, re.S).group(1)
+    assert "질문 5" in block and "'예'가 되려면" in block
+    assert "<ul>" in block and "<li>보관 처리되지 않음</li>" in block
+
+
+def test_todo_lines_split_where_to_look_from_where_to_write():
+    todos = admin._question_todos("usable", {}, GH, "/?k=x#promote")
+    assert "어디서 보나" in todos[0] and "어디에 적나" not in todos[0]
+    assert "어디에 적나: 카드 머리말(trial 블록)" in todos[1] and "어디서 보나: 카드 머리말" not in todos[1]
+    fit = admin._question_todos("fit", {}, GH, "/?k=x#promote")
+    assert "직군 업무 설명(CONTEXT.md)" in fit[0] and "어디서 보나: 카드의 '이런 분께' 절" in html.unescape(fit[0])
+    assert "어디에 적나: 카드 머리말(criteria)" in fit[1]
+    data = admin._question_todos("data", {}, GH, "/?k=x#promote")
+    assert "어디에 적나" in data[1] and "어디서 보나: <a" not in data[1].split("어디에 적나")[0].split("</span>")[-1]
+    clean = admin._question_todos("clean", SOME_EVIDENCE, GH, "/?k=x#promote")
+    assert not any("어디서 보나: <a href=\"/?k=x#promote\">근거 폼" in t for t in clean)
+    assert not any("scan.top" in t or "deps.top" in t for t in clean)
+
+
+def test_field_guide_shows_what_to_write_and_folds_where_and_what_to_look_at():
+    form = evidence_form({})
+    for name in ("archived", "advisories", "data_out", "source_link", "scan_reviewed"):
+        field = field_of(form, name)
+        assert "무엇을 적나" in field.split("<details")[0], name
+        fold = re.search(r'<details class="fold[^"]*"><summary>자세한 확인 방법</summary>(.*?)</details>', field, re.S)
+        assert fold and "어디서 보나" in fold.group(1) and "무엇을 보나" in fold.group(1), name
+        assert "어디서 보나" not in field.split("<details")[0] and "무엇을 보나" not in field.split("<details")[0]
+
+
+def test_data_out_reading_is_split_and_the_analyser_tags_are_folded():
+    evidence = {"repo": {"collected": date(2026, 12, 11)},
+                "net": {"checked": "예", "signals": 2, "hosts": ["a.example.com"], "truncated": "아니오",
+                        "tags": ["AI.Library.GenerativeAI", "CloudServices.Code.CI.TravisCI"]}}
+    data = field_of(evidence_form(evidence), "data_out")
+    assert "읽은 결과" in data and "규칙에서의 쓰임" in data and "참고용이다" in data.split("규칙에서의 쓰임")[1]
+    outside = re.sub(r"<details.*?</details>", "", data, flags=re.S)
+    assert "AI.Library.GenerativeAI" not in outside
+    fold = re.search(r"<details[^>]*><summary>분석기가 찾은 표시 2개 보기</summary>(.*?)</details>", data, re.S)
+    assert fold and "AI.Library.GenerativeAI" in fold.group(1) and "CloudServices.Code.CI.TravisCI" in fold.group(1)
+
+
+def test_the_stylesheet_keeps_wide_values_inside_their_cells():
+    css = admin.STYLE
+    assert re.search(r"\.wizard > \*[^{]*\{[^}]*min-width: 0", css) and re.search(r"\.evidence-grid > \*[^{]*\{[^}]*min-width: 0", css)
+    assert re.search(r"\.evidence-table td:last-child[^{]*\{[^}]*min-width: 0[^}]*overflow-wrap: anywhere", css, re.S) or \
+        re.search(r"\.evidence-table td:last-child[^{]*\{[^}]*overflow-wrap: anywhere[^}]*min-width: 0", css, re.S)
+    assert "attr(data-label)" in css  # tables turn into "name: value" lines on a narrow screen
+    assert re.search(r"\.rule-id \{[^}]*white-space: nowrap", css)
+    for selector in (".note", ".todo", ".facts", "td"):  # one size for the helper text
+        assert re.search(re.escape(selector) + r"[^{}]*\{[^}]*font-size: var\(--text-aux\)", css), selector

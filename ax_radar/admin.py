@@ -1104,7 +1104,7 @@ def _deps_scan(root: Path, src: Path, run_dir: Path, steps: list[dict]) -> dict:
     else:
         note = (f"lockfile {deps['lockfiles']}개, 취약점 묶음 {deps['vulns']}개(HIGH 이상 {deps['high']}, "
                 f"CRITICAL {deps['critical']}, 실행에 쓰는 의존성의 CRITICAL {deps['runtime_critical']}, "
-                f"실행에 쓰는 의존성의 점수 없는 묶음 {deps['unscored']})")
+                f"실행에 쓰는 의존성의 위험도가 아직 매겨지지 않은 묶음 {deps['unscored']})")
     steps.append({**step, "result": "실행함", "note": note})
     return deps
 
@@ -1154,7 +1154,7 @@ def _net_scan(root: Path, src: Path, run_dir: Path, steps: list[dict]) -> dict:
         steps.append({**step, "result": "실패", "note": why})
         return net
     steps.append({**step, "result": "실행함",
-                  "note": "네트워크, AI, 클라우드 태그 " + (", ".join(net["tags"][:8]) if net["tags"] else "없음")})
+                  "note": f"분석기가 찾은 표시 {len(net['tags'])}개(목록은 근거 표에 있다)" if net["tags"] else "분석기가 찾은 표시 없음"})
     return net
 
 
@@ -1474,7 +1474,7 @@ def _hints(rules: dict, outcome: dict, evidence: dict, card: dict) -> dict[str, 
                                  f"찾아 자동 규칙이 정하지 않는다({top}). lockfile은 설치할 버전과 다를 수 있으니 "
                                  "고쳐진 버전인지 보고 근거 폼의 보안 공지에 적는다.")
     if "clean" in hints and isinstance(deps.get("unscored"), int) and deps["unscored"] > 0:
-        hints["clean"].insert(0, f"의존성 검사에서 실행에 쓰는 의존성의 점수 없는 취약점 {deps['unscored']}건을 찾아 "
+        hints["clean"].insert(0, f"의존성 검사에서 실행에 쓰는 의존성의 위험도가 아직 매겨지지 않은 취약점 {deps['unscored']}건을 찾아 "
                                  "자동 규칙이 정하지 않는다. 심각도를 보고 근거 폼의 보안 공지에 적는다.")
     net =evidence.get("net") if isinstance(evidence.get("net"), dict) else {}
     if "data" in hints and net.get("checked") == "예" and (net.get("signals") or net.get("tags")):
@@ -2054,7 +2054,7 @@ button, input { font: inherit; color: inherit; }
   font-size: 0.75rem; font-weight: 700; line-height: 1.375rem; text-align: center; font-variant-numeric: tabular-nums;
 }
 .side-foot { margin-top: auto; padding: 0.875rem 0.625rem 0; border-top: 1px solid rgba(255, 255, 255, 0.14); color: var(--hero-sub); font-size: 0.8125rem; }
-.side-foot code { color: #ffffff; background: rgba(255, 255, 255, 0.12); }
+.side-foot code { color: #ffffff; background: rgba(255, 255, 255, 0.12); overflow-wrap: anywhere; }
 .content { width: 100%; max-width: 72rem; margin: 0 auto; padding: 1.75rem 2rem 4rem; }
 main > section + section { margin-top: 3rem; }
 .js main > section[data-route] { margin-top: 0; }
@@ -2087,21 +2087,30 @@ h2 { font-size: 1.625rem; font-weight: 800; letter-spacing: -0.02em; }
 .row:hover { background: var(--hover); }
 .row:hover::before, .item[open] > .row::before { opacity: 1; }
 .item[open] > .row { background: var(--accent-soft); }
-.row-name { overflow: hidden; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
-.row-line { overflow: hidden; color: var(--sub); font-size: 0.9375rem; text-overflow: ellipsis; white-space: nowrap; }
+.row-name { display: flex; align-items: center; gap: 0.5rem; min-width: 0; font-weight: 700; }
+.row-title { display: -webkit-box; min-width: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere;
+  text-overflow: ellipsis; }
+.row-sum { display: grid; min-width: 0; }
+.row-line { overflow: hidden; color: var(--sub); font-size: var(--text-aux); text-overflow: ellipsis; white-space: nowrap; }
+.row-left { overflow: hidden; color: var(--warn-ink); font-size: var(--text-aux); font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .row-meta { color: var(--muted); font-size: 0.8125rem; white-space: nowrap; }
-.skill-badge { margin-left: 0.5rem; padding: 0.0625rem 0.5rem; border-radius: 999px; border: 1px solid var(--accent); color: var(--accent);
+.skill-badge { flex-shrink: 0; padding: 0.0625rem 0.5rem; border-radius: 999px; border: 1px solid var(--accent); color: var(--accent);
   font-size: 0.75rem; font-weight: 700; white-space: nowrap; }
 .row-go { width: 0.5rem; height: 0.5rem; border-right: 2px solid var(--line-strong); border-bottom: 2px solid var(--line-strong); transform: rotate(45deg); }
 .item[open] .row-go { transform: rotate(225deg); }
+.item-body > * { min-width: 0; }
 .item-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.25rem 2rem; padding: 1rem 1.5rem 1.5rem; border-top: 1px solid var(--line); }
 .item-body > .wide { grid-column: 1 / -1; }
 .item-body h4 { margin: 0 0 0.375rem; color: var(--muted); font-size: 0.8125rem; font-weight: 800; }
-.facts { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 0.25rem 0.75rem; padding: 0.75rem 1rem; border-radius: 12px; background: var(--page); font-size: 0.9375rem; }
+.facts { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 0.25rem 0.75rem; padding: 0.75rem 1rem; border-radius: 12px; background: var(--page); font-size: var(--text-aux); }
 .facts dt { color: var(--muted); font-weight: 700; }
-.todo { padding-left: 1.25rem; font-size: 0.9375rem; }
+.todo { padding-left: 1.25rem; font-size: var(--text-aux); }
+.todo ul { margin-top: 0.25rem; padding-left: 1.125rem; }
 .todo li + li { margin-top: 0.375rem; }
-.note { color: var(--muted); font-size: 0.9375rem; }
+.note { color: var(--muted); font-size: var(--text-aux); }
+.howto { padding: 0.75rem 1rem; border-radius: 12px; border: 1px solid var(--accent-line); background: var(--accent-soft); }
+.howto h4 { color: var(--ink); font-size: var(--text-aux); }
+.howto ol { padding-left: 1.25rem; font-size: var(--text-aux); }
 .primary {
   display: inline-flex; align-items: center; justify-content: center; min-height: 2.625rem; padding: 0.25rem 1.25rem; border-radius: 10px;
   border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink); font-weight: 700; text-decoration: none; cursor: pointer;
@@ -2123,7 +2132,7 @@ h2 { font-size: 1.625rem; font-weight: 800; letter-spacing: -0.02em; }
 .check:hover { background: var(--hover); }
 .check input { width: 1.0625rem; height: 1.0625rem; margin: 0.25rem 0 0; accent-color: var(--accent); }
 .check small { color: var(--muted); }
-.proof-out { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: center; margin: 0.75rem 0 0; padding: 0.625rem 0.875rem; border-radius: 12px; background: var(--page); font-size: 0.9375rem; }
+.proof-out { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: center; margin: 0.75rem 0 0; padding: 0.625rem 0.875rem; border-radius: 12px; background: var(--page); font-size: var(--text-aux); }
 .verdict-out { padding: 0.0625rem 0.625rem; border-radius: 8px; font-weight: 800; background: var(--fail-bg); color: var(--fail-ink); }
 .verdict-out.yes { background: var(--ok-bg); color: var(--ok-ink); }
 .proof label.memo { display: block; margin-top: 0.75rem; font-size: 0.875rem; font-weight: 700; color: var(--sub); }
@@ -2138,6 +2147,7 @@ h2 { font-size: 1.625rem; font-weight: 800; letter-spacing: -0.02em; }
 .job-head h2 { margin-top: 0.125rem; }
 .job-head .goal { display: flex; flex-wrap: wrap; gap: 0.375rem; align-items: center; margin-top: 0.5rem; }
 .wizard { display: grid; grid-template-columns: 17rem minmax(0, 1fr); gap: 1.25rem; align-items: start; margin-top: 1.25rem; }
+.wizard > * { min-width: 0; }
 .rail-box { padding: 1rem 0.875rem; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow-1); }
 .rail-count { display: flex; align-items: baseline; gap: 0.375rem; margin: 0 0.25rem; color: var(--sub); font-size: 0.875rem; }
 .rail-count b { color: var(--ink); font-size: 1.5rem; font-weight: 800; font-variant-numeric: tabular-nums; }
@@ -2164,7 +2174,8 @@ h2 { font-size: 1.625rem; font-weight: 800; letter-spacing: -0.02em; }
 .s-skip { opacity: 0.6; }
 .s-skip::before { content: "–"; }
 .step-partial { padding: 0 0.5rem; border-radius: 999px; background: var(--warn-bg); color: var(--warn-ink); font-weight: 700; white-space: nowrap; }
-.panel { display: grid; gap: 1rem; padding: 1.25rem 1.5rem 1.5rem; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow-1); min-width: 0; }
+.panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; padding: 1.25rem 1.5rem 1.5rem; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow-1); min-width: 0; }
+.panel > * { min-width: 0; }
 .panel h3 { font-size: 1.25rem; font-weight: 800; }
 .panel h4 { margin: 0 0 0.375rem; color: var(--muted); font-size: 0.8125rem; font-weight: 800; }
 .busy { position: relative; overflow: hidden; height: 6px; border-radius: 3px; background: var(--line); }
@@ -2180,19 +2191,28 @@ h2 { font-size: 1.625rem; font-weight: 800; letter-spacing: -0.02em; }
 .guide { padding: 0.75rem 1rem; border-radius: 12px; border-left: 3px solid var(--warn-mark); background: var(--warn-bg); color: var(--ink); }
 .guide h4 { color: var(--warn-ink); }
 .guide ul { padding-left: 1.25rem; }
-.outcome { display: flex; flex-wrap: wrap; gap: 0.375rem 0.75rem; align-items: center; padding: 0.75rem 1rem; border-radius: 12px; font-weight: 700; }
+.outcome { display: flex; flex-wrap: wrap; gap: 0.375rem 0.75rem; align-items: center; margin: 0; padding: 0.75rem 1rem; border-radius: 12px; font-weight: 700; }
+.outcome .outcome-note { flex-basis: 100%; font-size: var(--text-aux); font-weight: 400; }
 .outcome.yes { background: var(--ok-bg); color: var(--ok-ink); }
 .outcome.no { background: var(--fail-bg); color: var(--fail-ink); }
-table { width: 100%; border-collapse: collapse; font-size: 0.9375rem; }
-th, td { padding: 0.4375rem 0.625rem; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
+table { width: 100%; border-collapse: collapse; font-size: var(--text-aux); }
+th, td { padding: 0.4375rem 0.625rem; border-top: 1px solid var(--line); text-align: left; vertical-align: top; font-size: var(--text-aux); }
 th { color: var(--muted); font-size: 0.8125rem; font-weight: 800; border-top: 0; }
 .lists { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
-.lists ul { padding-left: 1.125rem; font-size: 0.9375rem; }
+.lists ul { padding-left: 1.125rem; font-size: var(--text-aux); }
 .jobs td a { font-weight: 700; }
 
 /* evidence for the rule check */
 .evidence-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem 2rem; }
-.evidence-table td:first-child { color: var(--muted); font-weight: 700; white-space: nowrap; width: 10rem; }
+.evidence-grid > * { min-width: 0; }
+.evidence-table { table-layout: fixed; }
+.evidence-table td:first-child { width: 10rem; color: var(--muted); font-weight: 700; overflow-wrap: anywhere; }
+.evidence-table td:last-child { min-width: 0; overflow-wrap: anywhere; }
+.evidence-table ul { padding-left: 1.125rem; }
+.item-more { margin-top: 0.25rem; }
+.item-more > summary { width: fit-content; color: var(--link); font-weight: 700; cursor: pointer; }
+.rule-id { white-space: nowrap; }
+.rule-table td ul { padding-left: 1.125rem; }
 .evidence-table .from { color: var(--muted); font-size: 0.75rem; font-weight: 700; }
 .evidence-form { display: grid; gap: 0.5rem; }
 .evidence-form label { display: grid; gap: 0.125rem; font-size: 0.875rem; font-weight: 700; color: var(--sub); }
@@ -2299,7 +2319,6 @@ th { color: var(--muted); font-size: 0.8125rem; font-weight: 800; border-top: 0;
   .row .badge { grid-area: badge; }
   .row-name { grid-area: name; }
   .row-go { grid-area: go; }
-  .row-line { grid-area: line; white-space: normal; font-size: 0.875rem; }
   .row-meta { display: none; }
   .item-body { padding: 0.875rem 1rem 1.25rem; }
   .facts { grid-template-columns: minmax(0, 1fr); gap: 0; }
@@ -2307,6 +2326,17 @@ th { color: var(--muted); font-size: 0.8125rem; font-weight: 800; border-top: 0;
   .panel, .job-head, .read-result { padding: 1rem; }
   .checks .check { grid-template-columns: minmax(0, 1fr); }
   .check-text, .check-numbers { grid-column: 1; }
+  .row-title { -webkit-line-clamp: 3; }
+  .row-sum { grid-area: line; }
+  .row-sum .row-line { white-space: normal; }
+  .row-left { white-space: normal; }
+  .stack, .stack tbody, .stack tr, .stack td, .evidence-table, .evidence-table tbody, .evidence-table tr, .evidence-table td { display: block; width: auto !important; }
+  .stack tr.head { display: none; }
+  .stack tr { padding: 0.5rem 0; border-top: 1px solid var(--line); }
+  .stack td { padding: 0.125rem 0; border: 0; }
+  .stack td::before { content: attr(data-label) ": "; color: var(--muted); font-weight: 700; }
+  .evidence-table tr { padding: 0.375rem 0; border-top: 1px solid var(--line); }
+  .evidence-table td { padding: 0; border: 0; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .busy i { animation: slide 1.4s ease-in-out infinite; }
@@ -2378,7 +2408,19 @@ SCRIPT = """\
 })();
 """ + COPY_SCRIPT
 
-NAV = (("promote", "연구 → 시범"), ("proof", "시범 → 채택"), ("other", "그 밖"), ("jobs", "작업 기록"))
+NAV = (("promote", "연구 → 시범"), ("proof", "시범 → 채택"), ("other", "참고·보류"), ("jobs", "작업 기록"))
+# The short name of each question: the home list says which are still open ("남은 질문: 결격 사유"), the job page titles them.
+SHORT_QUESTION = {"usable": "쓸 수 있는 물건", "fit": "업무에 쓸 곳", "data": "자료 반출", "source": "출처와 이용 조건",
+                  "clean": "결격 사유", "proof": "써 본 결과"}
+# Names for rule fields the shared table (safety.PLAIN) does not cover.
+FIELD_PLAIN = {"card.trial.verified": "카드에 적힌 실제로 돌려 본 기록", "net.checked": "외부 전송 점검을 했나",
+               "net.signals": "외부 전송 신호 수", "net.tags": "분석기가 찾은 표시", "net.truncated": "외부 전송 점검이 중간에 멈췄나"}
+# What a question needs to become 예, as a list (the card's one-sentence form is not a list).
+NEEDED_ITEMS = {"clean": ("최근 1년 안에 갱신됨", "보관 처리되지 않음", "공개된 보안 공지가 없거나 이미 고쳐짐",
+                          "스킬, 플러그인, MCP 서버라면 보안 검사 결과를 읽음"),
+                "fit": ("직군 업무 설명(CONTEXT.md)의 업무 가운데 쓸 곳 하나를 구체적으로 적음",)}
+MORE_AFTER = 8  # a list value shows this many items; the rest sit in an "외 N개" fold
+IDENTIFIER_VALUES = {("repo", "kind"), ("scan", "recommendation"), ("operator", "scan_recommendation")}
 MARK = ('<svg class="mark" viewBox="0 0 28 28" aria-hidden="true" focusable="false">'
         '<path d="M3 22a11 11 0 0 1 22 0" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>'
         '<path d="M8.5 22a5.5 5.5 0 0 1 11 0" fill="none" stroke="#ffffff" stroke-opacity="0.65" stroke-width="2.2" '
@@ -2393,7 +2435,7 @@ STAGE_DOES = (
 STAGE_GUIDE = (
     "- `ax-radar admin --agent \"<명령>\"`으로 준 명령이 PATH에 있는지 터미널에서 확인한다.\n"
     "- 저장소 안의 실행 파일은 에이전트로 쓰지 않는다. 저장소 밖의 명령을 고른 뒤 운영자 화면을 다시 켠다.",
-    "- 아래 실행 기록에서 에이전트가 멈춘 곳을 본다.\n"
+    "- 아래 개발자용 실행 기록에서 에이전트가 멈춘 곳을 본다.\n"
     "- 시간 제한을 넘겼으면 에이전트를 터미널에서 직접 돌려 무엇이 오래 걸리는지 본다.\n"
     "- 판정 파일(issues/, radar.yaml, RADAR.md)은 되돌렸다.",
     "- 카드 밖에서 바뀐 파일은 되돌리지 않았다. `git status`로 보고 `git checkout -- <경로>`로 되돌린다.\n"
@@ -2406,13 +2448,13 @@ STAGE_GUIDE = (
 RULE_STAGE_DOES = (
     "카드와 판정 파일과 규칙 파일을 읽고, 되돌릴 수 있게 지금 파일을 담아 둔다.",
     "GitHub 저장소를 받아 라이선스와 마지막 커밋을 읽고, 스킬류면 SkillSpector로 검사해 근거 파일에 쓴다. LLM은 쓰지 않는다.",
-    f"{RULES_FILE}의 규칙을 위에서부터 보고, 지금 모름인 답만 처음 맞는 규칙의 답으로 정한다.",
+    f"규칙 파일({RULES_FILE})의 규칙을 위에서부터 보고, 지금 모름인 답만 처음 맞는 규칙의 답으로 정한다.",
     "그 주의 판정을 다시 계산하고 radar.yaml, RADAR.md, 주간 브리핑을 다시 만든다.",
     "맞은 규칙, 바뀐 답, 판정 변화, 질문마다 부족한 근거를 정리한다.",
 )
 RULE_STAGE_GUIDE = (
-    f"- 카드가 issues/<주차>/cards/ 아래에 있는지, {RULES_FILE}에 오류가 없는지 본다.",
-    "- 아래 실행 기록에서 멈춘 곳을 본다.\n"
+    f"- 카드가 issues/<주차>/cards/ 아래에 있는지, 규칙 파일({RULES_FILE})에 오류가 없는지 본다.",
+    "- 아래 개발자용 실행 기록에서 멈춘 곳을 본다.\n"
     "- 판정 파일(issues/, radar.yaml, RADAR.md)과 근거 파일은 되돌렸다.",
     f"- 카드 양식(`skills/radar-card/SKILL.md`)과 {RULES_FILE}를 본다.\n"
     "- 판정 파일(issues/, radar.yaml, RADAR.md)과 근거 파일은 되돌렸다.",
@@ -2431,13 +2473,13 @@ EVIDENCE_ROWS = (("repo", "license", "라이선스"), ("repo", "last_commit", "�
                  ("scan", "docs_high", "문서 HIGH 이상"), ("scan", "top", "실행 코드 주요 지적"), ("scan", "coverage", "검사 범위(%)"),
                  ("scan", "complete", "끝까지 검사함"), ("scan", "partial_files", safety.plain("scan.partial_files")),
                  ("deps", "applies", "의존성 검사 대상"), ("deps", "runtime_critical", "실행 의존성 CRITICAL"),
-                 ("deps", "unscored", "실행 의존성 점수 없음"),
+                 ("deps", "unscored", safety.plain("deps.unscored")),
                  ("deps", "top", "의존성 주요 취약점"), ("net", "checked", "외부 전송 점검"),
                  ("net", "signals", "외부 전송 신호"), ("net", "truncated", "외부 전송 점검 중단"), ("net", "telemetry", "사용 통계 도구"),
                  ("net", "model_hosts", "외부 모델 API"), ("net", "model_sdks", "모델 SDK"), ("net", "hosts", "외부 주소"), ("net", "tags", "기능 태그"),
                  ("operator", "archived", "보관 여부"), ("operator", "advisories", "보안 공지"),
                  ("operator", "data_out", "자료 반출"), ("operator", "source_link", "출처"),
-                 ("operator", "scan_tool", "다른 곳에서 한 검사"), ("operator", "scan_date", "그 검사를 한 날"),
+                 ("operator", "scan_tool", "다른 곳에서 한 보안 검사"), ("operator", "scan_date", "그 검사를 한 날"),
                  ("operator", "scan_recommendation", "그 검사의 권고"),
                  ("operator", "scan_code_critical", "그 검사의 실행 코드 CRITICAL"),
                  ("operator", "scan_code_high", "그 검사의 실행 코드 HIGH"),
@@ -2463,7 +2505,7 @@ def _page(title: str, current: str, main: list[str], counts: dict[str, int] | No
     side = ['<nav class="side" aria-label="운영자 화면 구역">',
             f'<div class="brand">{MARK}<h1>AX 레이더<span>운영자 화면</span></h1></div>',
             '<ul class="nav-list">', *nav, "</ul>",
-            f'<div class="side-foot"><p>이 컴퓨터(127.0.0.1)에서만 열린다.</p>{foot}</div>', "</nav>"]
+            f'<div class="side-foot"><p>이 컴퓨터에서만 열린다(주소 127.0.0.1).</p>{foot}</div>', "</nav>"]
     return ("<!DOCTYPE html>\n<html lang=\"ko\"><head><meta charset=\"utf-8\">" + meta
             + '<meta name="viewport" content="width=device-width, initial-scale=1">'
             + f"<title>{_e(title)}</title><style>{STYLE}</style></head><body>\n"
@@ -2482,6 +2524,12 @@ def _hidden(key: str, week: str, file: str) -> str:
 
 def _code(text: str) -> str:
     return _code_block(text.split("\n"))
+
+
+def fold(title: str, *body: str, open_: bool = False) -> str:
+    """A closed (or open) fold in the reader page's shape; `body` is html, `title` plain text."""
+    return (f'<details class="fold"{" open" if open_ else ""}><summary>{_e(title)}</summary>'
+            f'<div class="fold-body">{"".join(body)}</div></details>')
 
 
 def _section_text(body: str, heading: str) -> str:
@@ -2525,12 +2573,24 @@ def _proof_form(key: str, card: dict) -> list[str]:
             '<span class="note">서버가 같은 규칙으로 다시 계산해 카드에 적는다.</span></div></form>']
 
 
-def _evidence_value(value: object) -> str:
+def _evidence_value(value: object, part: str = "", field: str = "") -> str:
+    """One evidence value: a list as list items (the first MORE_AFTER, the rest in an "외 N개" fold), an identifier
+    with its plain name first."""
     if isinstance(value, (list, tuple)):
-        return _e(", ".join(str(item) for item in value) or "없음")
+        items = [str(item) for item in value]
+        if not items:
+            return "없음"
+        rest = items[MORE_AFTER:]
+        out = "<ul>" + "".join(f"<li>{_e(item)}</li>" for item in items[:MORE_AFTER]) + "</ul>"
+        if rest:
+            out += (f'<details class="item-more"><summary>외 {len(rest)}개</summary><ul>'
+                    + "".join(f"<li>{_e(item)}</li>" for item in rest) + "</ul></details>")
+        return out
     text = value.isoformat() if isinstance(value, date) else str(value)
     if text.startswith(("http://", "https://")):
         return f'<a href="{_e(text)}" target="_blank" rel="noopener noreferrer">{_e(text)}</a>'
+    if (part, field) in IDENTIFIER_VALUES and safety.plain(text) != text:
+        return _e(f"{safety.plain(text)}({text})")
     return _e(text)
 
 
@@ -2541,9 +2601,9 @@ def _evidence_table(evidence: dict) -> str:
         if section.get(field) is not None:
             source = "운영자" if part == "operator" else "자동"
             rows.append(f'<tr><td>{_e(label)} <span class="from">{source}</span></td>'
-                        f"<td>{_evidence_value(section[field])}</td></tr>")
+                        f"<td>{_evidence_value(section[field], part, field)}</td></tr>")
     if not rows:
-        return '<p class="note">아직 근거가 없다. 자동 확인(규칙)이 모으고, 운영자가 오른쪽 폼에 적는다.</p>'
+        return '<p class="note">아직 근거가 없다. 자동 확인이 모으고, 운영자가 오른쪽 근거 폼에 적는다.</p>'
     return '<table class="evidence-table">' + "".join(rows) + "</table>"
 
 
@@ -2559,7 +2619,7 @@ def github_links(url: str) -> dict[str, str] | None:
             "license": f"{repo}/blob/HEAD/LICENSE"}
 
 
-def _where(url: str, names: tuple[str, ...] = (), place: str = "", form: str = "") -> str:
+def _where(url: str, names: tuple[str, ...] = (), place: str = "") -> str:
     """The "어디서 보나" part: links from the card URL, text only when it is not a GitHub repository."""
     links = github_links(url)
     parts = []
@@ -2570,6 +2630,12 @@ def _where(url: str, names: tuple[str, ...] = (), place: str = "", form: str = "
         parts.append(_e(f"카드 주소({url})의 공식 페이지" if url else "카드의 1차 출처"))
     if place:
         parts.append(_e(place))
+    return " · ".join(parts)
+
+
+def _write_where(place: str = "", form: str = "") -> str:
+    """The "어디에 적나" part: a place in the card, or the evidence form."""
+    parts = [_e(place)] if place else []
     if form:
         parts.append(f'<a href="{_e(form)}">근거 폼</a>')
     return " · ".join(parts)
@@ -2595,6 +2661,12 @@ def _auto_value(field: str, evidence: dict) -> str:
     return ""
 
 
+def _auto_tags(field: str, evidence: dict) -> list[str]:
+    """The analyser's marks behind the data-out reading; they sit in a fold, not in the sentence."""
+    net = evidence.get("net") if isinstance(evidence.get("net"), dict) else {}
+    return safety.net_row(net, {})["tags"] if field == "data_out" and net.get("checked") == "예" else []
+
+
 # (field, where: link names, where: other places, what to look at, what to write) for each operator field.
 FIELD_GUIDE = {
     "archived": (("repo",), "", "저장소 이름 위의 노란 띠 \"This repository has been archived\". 보관은 만든 쪽이 더 이상 "
@@ -2611,8 +2683,8 @@ FIELD_GUIDE = {
     "source_link": (("repo", "security", "license"), "", "위 칸을 적을 때 실제로 연 페이지.",
                     "그 페이지의 주소 하나(https://로 시작). 나중에 다른 사람이 같은 곳을 다시 볼 수 있게 남긴다."),
     "scan_reviewed": (("repo", "security"), "왼쪽 근거 표",
-                      "실행 코드 주요 지적(scan.top), 의존성 주요 취약점(deps.top), 외부 전송 신호와 기능 태그(net). "
-                      "스킬 검사기가 볼 것이 없는 저장소(저장소 형태 none)면 의존성, 외부 전송, 기능 태그만 읽는다.",
+                      f"{safety.plain('scan.top')}, {safety.plain('deps.top')}, 외부 전송 신호와 분석기가 찾은 표시. "
+                      f"보안 검사기가 볼 것이 없는 저장소({safety.plain('none')})면 의존성, 외부 전송, 분석기가 찾은 표시만 읽는다.",
                       "예: 다 읽었고 실제 문제가 없다(정적 검사의 오탐이거나 개발할 때만 쓰는 부품이다). 아니오: 실제 "
                       "문제가 있다(결격 사유가 된다). 다 읽지 못했으면 적지 않음으로 둔다. 판단 이유는 검토 메모에 한 줄로 남긴다."),
 }
@@ -2621,17 +2693,22 @@ FIELD_GUIDE = {
 def _field_guide(field: str, url: str, evidence: dict) -> str:
     names, place, what, write = FIELD_GUIDE[field]
     scan = _parts(evidence)[1] if isinstance(evidence, dict) else {}
-    lines = ([f'<p class="partial"><b>스킬 검사가 일부만 봤다:</b> 먼저 직접 읽을 것: {_e(_unseen(scan))}. 그 파일과 근거 자세히의 '
-              f"{_e(safety.plain('scan.top'))}도 함께 읽고 실제 문제가 없으면 예를 적는다. 이 PC 밖에서 끝까지 한 스킬 검사 결과가 "
+    lines = ([f'<p class="partial"><b>보안 검사가 일부만 봤다:</b> 먼저 직접 읽을 것: {_e(_unseen(scan))}. 그 파일과 근거 자세히의 '
+              f"{_e(safety.plain('scan.top'))}도 함께 읽고 실제 문제가 없으면 예를 적는다. 이 PC 밖에서 끝까지 한 보안 검사 결과가 "
               "있으면 '다른 곳에서 한 보안 검사' 칸에 적는 길도 있다.</p>"]
              if field == "scan_reviewed" and _is_partial(scan) else [])
-    lines += [f"<p><b>어디서 보나:</b> {_where(url, names, place)}</p>", f"<p><b>무엇을 보나:</b> {_e(what)}</p>",
-             f"<p><b>무엇을 적나:</b> {_e(write)}</p>"]
+    lines += [f"<p><b>무엇을 적나:</b> {_e(write)}</p>",
+              fold("자세한 확인 방법", f"<p><b>어디서 보나:</b> {_where(url, names, place)}</p>",
+                   f"<p><b>무엇을 보나:</b> {_e(what)}</p>")]
     auto = _auto_value(field, evidence)
     if auto:
         use = ("참고용이다. 규칙은 밖으로 나가는 신호가 하나도 없을 때만 자동으로 정하고, 신호가 있으면 이 칸에 적은 "
                "값으로만 정한다." if field == "data_out" else "맞는지 확인만 하면 된다. 적지 않으면 이 값을 쓴다.")
-        lines.append(f'<p class="auto"><b>자동으로 읽은 값:</b> {_e(auto)}. {use}</p>')
+        tags = _auto_tags(field, evidence)
+        lines.append(f'<div class="auto"><p><b>읽은 결과:</b> {_e(auto)}</p>'
+                     + (fold(f"분석기가 찾은 표시 {len(tags)}개 보기", '<ul class="tag-list">' + "".join(
+                         f"<li>{_e(tag)}</li>" for tag in tags) + "</ul>") if tags else "")
+                     + f"<p><b>규칙에서의 쓰임:</b> {_e(use)}</p></div>")
     return '<div class="field-guide">' + "".join(lines) + "</div>"
 
 
@@ -2679,7 +2756,7 @@ def _evidence_form(key: str, card: dict, evidence: dict, rules_ok: bool) -> list
             field("data_out", select("data_out")),
             field("source_link", text("source_link", "url", 'maxlength="500" placeholder="https://"')),
             '<fieldset class="scan-entry"><legend>다른 곳에서 한 보안 검사(있으면)</legend>',
-            '<p class="note">스킬 검사(SkillSpector)를 이 PC 밖에서 했을 때만 적는다. 이 화면의 자동 확인이 검사했으면 '
+            '<p class="note">보안 검사(SkillSpector)를 이 PC 밖에서 했을 때만 적는다. 이 화면의 자동 확인이 검사했으면 '
             "비워 둔다.</p>",
             text("scan_tool", "text", 'maxlength="80" placeholder="예: SkillSpector 2.13.8"'),
             text("scan_date", "date", ""), select("scan_recommendation"),
@@ -2698,19 +2775,26 @@ def _evidence_form(key: str, card: dict, evidence: dict, rules_ok: bool) -> list
 def _rule_actions(key: str, card: dict, agent: bool, rules_state: dict | None) -> list[str]:
     out = ['<div class="actions">']
     if rules_state and rules_state.get("error"):
-        out.append('<button type="button" class="primary" disabled>자동 확인(규칙)</button>'
+        out.append('<button type="button" class="primary" disabled>자동 확인</button>'
                    '<span class="note">규칙 파일 오류로 쓸 수 없다.</span>')
     else:
         out.append(f'<form method="post" action="/promote">{_hidden(key, card["week"], card["file"])}'
                    '<input type="hidden" name="mode" value="rules">'
-                   '<button type="submit" class="primary">자동 확인(규칙)</button></form>')
+                   '<button type="submit" class="primary">자동 확인</button></form>')
     if agent:
         out.append(f'<form method="post" action="/promote">{_hidden(key, card["week"], card["file"])}'
                    '<input type="hidden" name="mode" value="agent">'
                    '<button type="submit" class="secondary">에이전트로 확인</button></form>')
-    note = (f"규칙은 근거를 모으고 {RULES_FILE}로 남은 질문을 정한다. 저장소 받기와 보안 검사에 몇 분 걸릴 수 있다."
+    note = ("규칙은 근거를 모으고 남은 질문을 정한다. 저장소 받기와 보안 검사에 몇 분 걸릴 수 있다."
             + (" 에이전트는 20분까지 걸릴 수 있다." if agent else ""))
     return out + [f'<span class="note">{_e(note)}</span></div>']
+
+
+HOWTO = ('<div class="wide howto"><h4>시범으로 올리는 법</h4><ol>'
+         "<li>'자동 확인'을 누른다. 근거를 모으고 규칙으로 남은 질문을 정한다.</li>"
+         "<li>작업 페이지 '결과 읽기'의 할 일을 한다.</li>"
+         "<li>근거 폼에 적고 '저장하고 규칙으로 확인'을 누른다.</li></ol>"
+         '<p class="note">다섯 질문이 모두 예가 되면 판정은 자동으로 시범이 된다.</p></div>')
 
 
 def _row(entry: dict, card: dict | None, key: str, busy: bool, agent: bool = False, rules_state: dict | None = None,
@@ -2721,16 +2805,21 @@ def _row(entry: dict, card: dict | None, key: str, busy: bool, agent: bool = Fal
     url = (card or {}).get("url") or entry.get("url", "")
     source = (f'<a href="{_e(url)}" target="_blank" rel="noopener noreferrer">{_e(url)}</a>' if url.startswith(("http://", "https://")) else _e(url) or "없음")
     skill = '<span class="skill-badge">스킬로 바로 사용</span>' if skill_repo(evidence) else ""
+    human = entry["judged_by"] == "사람" or not entry["criteria"]
+    left = [SHORT_QUESTION[c["id"]] for c in CRITERIA[:5] if entry["criteria"].get(c["id"]) != "예"]
+    left_line = (f'<span class="row-left">남은 질문: {_e(", ".join(left))}</span>'
+                 if verdict == "연구" and not human and left else "")
     out = [f'<details class="item v-{_e(verdict)}"><summary class="row">{_badge(verdict)}'
-           f'<span class="row-name">{_e(entry["name"])}{skill}</span><span class="row-line">{_e(line)}</span>'
+           f'<span class="row-name"><span class="row-title">{_e(entry["name"])}</span>{skill}</span>'
+           f'<span class="row-sum"><span class="row-line">{_e(line)}</span>{left_line}</span>'
            f'<span class="row-meta">{_e(week)}</span><span class="row-go" aria-hidden="true"></span></summary>',
-           '<div class="item-body">', '<div><h4>카드 요약</h4><dl class="facts">',
+           '<div class="item-body">', *([HOWTO] if verdict == "연구" and not human else []),
+           '<div><h4>카드 요약</h4><dl class="facts">',
            f'<dt>제목</dt><dd>{_e(entry["name"])}</dd>',
            f"<dt>판정</dt><dd>{_badge(verdict)} <span class=\"note\">{_e(entry['judged_by'])} 판정</span></dd>",
            f"<dt>주차</dt><dd>{_e(week)}</dd>", f"<dt>한 줄 요약</dt><dd>{_e(line)}</dd>",
            f"<dt>판정 이유</dt><dd>{_e(entry.get('reason', ''))}</dd>", f"<dt>출처</dt><dd>{source}</dd>", "</dl></div>",
            "<div>"]
-    human = entry["judged_by"] == "사람" or not entry["criteria"]
     plan = None if human else next_steps(entry["criteria"])
     if human:
         out.append('<h4>다음 단계</h4><p class="note">사람이 정한 판정이라 자동 확인하지 않는다.</p>')
@@ -2751,8 +2840,11 @@ def _row(entry: dict, card: dict | None, key: str, busy: bool, agent: bool = Fal
             out.append('<p class="note">더 올릴 단계가 없다.</p>')
         if plan["steps"]:
             out.append('<ol class="todo">')
-            out += [f'<li>질문 {s["number"]} {_e(s["question"])}: 지금 {_e(s["current"])}, {_e(s["needed"])}로. '
-                    f'{_e(s["todo"])}</li>' for s in plan["steps"]]
+            for step in plan["steps"]:
+                needed = NEEDED_ITEMS.get(step["id"]) or (step["todo"],)
+                out.append(f'<li><b>질문 {step["number"]} \'{_e(step["question"])}\'</b>의 답이 지금 \'{_e(step["current"])}\'이다. '
+                           f"\'{_e(step['needed'])}\'가 되려면 아래를 모두 확인해야 한다.<ul>"
+                           + "".join(f"<li>{_e(item)}</li>" for item in needed) + "</ul></li>")
             out.append("</ol>")
         if plan["now"] == "연구":
             if card is None:
@@ -2765,7 +2857,7 @@ def _row(entry: dict, card: dict | None, key: str, busy: bool, agent: bool = Fal
     if not human and plan["now"] == "연구" and card is not None:
         rules_ok = not (rules_state or {}).get("error")
         out += ['<div class="wide evidence-grid">', f"<div><h4>근거 ({_e(card['week'])}/evidence/"
-                f"{_e(Path(card['file']).stem)}.yaml)</h4>{_evidence_table(evidence or {})}</div>", "<div><h4>운영자가 적는 근거</h4>"]
+                f"{_e(Path(card['file']).stem)}.yaml)</h4>{_evidence_table(evidence or {})}</div>", "<div><h4>근거 폼</h4><p class=\"note\">운영자가 적는 근거다.</p>"]
         out += (['<p class="note">다른 작업이 도는 동안은 적을 수 없다.</p>'] if busy
                 else _evidence_form(key, card, evidence or {}, rules_ok))
         out += ["</div>", "</div>"]
@@ -2797,7 +2889,7 @@ def render_admin(entries: list[dict], cards: list[dict], key: str, jobs: list[di
     groups = {"promote": [e for e in entries if e["verdict"] == "연구"],
               "proof": [e for e in entries if e["verdict"] == "시범"],
               "other": [e for e in entries if e["verdict"] not in ("연구", "시범")]}
-    leads = {"promote": f"AI가 판정한 연구 항목은 자동 확인(규칙)으로 근거를 모으고 {RULES_FILE}의 규칙으로 남은 질문을 정한다. "
+    leads = {"promote": "AI가 판정한 연구 항목은 자동 확인으로 근거를 모으고 규칙으로 남은 질문을 정한다. "
                         "판정은 서버가 다시 계산한다.",
              "proof": "업무에 써 본 뒤 체크리스트를 고른다. 고른 항목으로 효과 있음과 효과 없음이 정해지고 카드에 남는다.",
              "other": "채택, 참고, 보류 항목이다. 자동으로 올릴 단계가 없거나 막힌 이유가 있다."}
@@ -2809,7 +2901,7 @@ def render_admin(entries: list[dict], cards: list[dict], key: str, jobs: list[di
         main += [f'<section id="{section}" data-route>', f"<h2>{_e(label)}</h2>", f'<p class="lead">{_e(leads[section])}</p>']
         if section == "promote" and rules_state and rules_state.get("error"):
             main.append(f'<div class="error-box"><h4>규칙 파일 오류 ({_e(RULES_FILE)})</h4><p>{_e(rules_state["error"])}</p>'
-                        '<p class="note">파일을 고칠 때까지 자동 확인(규칙)을 쓸 수 없다. 고친 뒤 이 화면을 새로 고친다.</p></div>')
+                        '<p class="note">파일을 고칠 때까지 자동 확인을 쓸 수 없다. 고친 뒤 이 화면을 새로 고친다.</p></div>')
         if not group:
             main.append('<p class="empty">해당하는 항목이 없다.</p>')
         verdicts = ("채택", "참고", "보류") if section == "other" else (group[0]["verdict"],) if group else ()
@@ -2827,12 +2919,14 @@ def render_admin(entries: list[dict], cards: list[dict], key: str, jobs: list[di
             main.append("</div>")
         main.append("</section>")
     main += ['<section id="jobs" data-route>', "<h2>작업 기록</h2>",
-             '<p class="lead">이 화면을 켠 뒤의 자동 확인이다. 화면을 끄면 목록은 비지만 실행 기록은 admin-runs/에 남는다.</p>']
+             '<p class="lead">이 화면을 켠 뒤 돌린 자동 확인만 보인다. 화면을 닫으면 이 목록은 비지만 기록 파일은 컴퓨터에 남는다(admin-runs 폴더).</p>']
     if jobs:
         main.append('<div class="rows"><table class="jobs"><tr><th>항목</th><th>상태</th><th>판정</th><th>시작</th></tr>')
         for job in reversed(jobs):
             result = job["result"]
-            state = ("run", "확인 중") if job["status"] == "running" else ("ok", "성공") if result["ok"] else ("fail", "실패")
+            moved = bool(result and result.get("after") and result["after"] != (result.get("before") or job.get("before")))
+            state = (("run", "확인 중") if job["status"] == "running"
+                     else ("ok", "끝남(판정 바뀜)" if moved else "끝남(판정 변화 없음)") if result["ok"] else ("fail", "실패"))
             verdicts = f"{job.get('before') or (result or {}).get('before', '')} → {(result or {}).get('after') or '그대로'}"
             started = time.strftime("%H:%M:%S", time.localtime(job["started"])) if job.get("started") else ""
             main.append(f'<tr><td>{_job_link(job, key)}</td><td><span class="state s-{state[0]}">{state[1]}</span></td>'
@@ -2929,7 +3023,9 @@ def _result_text(job: dict, stages: list[dict], steps: list[dict]) -> str:
         lines += [f"- 정한 답: {f['question']} {f['answer']} ({f['id']}: {f['reason']})" for f in rules["fired"]]
         lines.append("맞은 규칙: " + (", ".join(c["id"] for c in rules["checked"] if c["matched"]) or "없음"))
         for question, hints in rules["missing"].items():
-            lines.append(f"- 부족한 근거({question}): " + "; ".join(hints))
+            lines.append(f"- 부족한 근거({_question_name(question)}):")
+            for hint in hints:
+                lines += _hint_lines(hint)
     for todo in result.get("todo") or []:
         lines.append(f"할 일: {todo}")
     for warning in result.get("warnings") or []:
@@ -2937,34 +3033,110 @@ def _result_text(job: dict, stages: list[dict], steps: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def _rule_report(result: dict) -> list[str]:
-    """The rule part of a rule job's result: rules checked, answers set, missing evidence, warnings, evidence."""
-    rules = result["rules"]
-    out = [f'<div><h4>규칙 판정 · <code>{_e(rules["label"])}</code></h4>'
-           '<table class="rule-table"><tr><th>규칙</th><th>질문</th><th>답</th><th>결과</th><th>안 맞은 조건</th></tr>']
-    for item in rules["checked"]:
+def _question_name(question: str) -> str:
+    """"질문 5 결격 사유" for a question id; the id itself when it is not one of the six."""
+    ids = [c["id"] for c in CRITERIA]
+    return f"질문 {ids.index(question) + 1} {SHORT_QUESTION[question]}" if question in ids else question
+
+
+def _field_name(field: str) -> str:
+    return FIELD_PLAIN.get(field) or safety.plain(field)
+
+
+RULE_HINT = re.compile(r"([\w-]+)\((예|아니오)\): (.*?)(?: - (.*))?", re.S)  # what rules._hints writes for one rule
+HINT_PARTS = ("저장소를 받지 못해 확인 못한 근거 ", "확인 못한 근거 ", "없는 근거 ", "맞지 않은 근거 ")
+FINDINGS_HINT = re.compile(r"(보안 검사 지적 \d+건을 .*?)\(scan\.top\)(?:: (.*?))?\. (정적 검사의 오탐일 수 있어 .*)", re.S)
+SIGNALS_HINT = re.compile(r"(코드에서 밖으로 나가는 신호를 찾아 자동 규칙이 정하지 않는다): (.*?)\. (사내 자료가 실제로 .*)", re.S)
+
+
+def _item(text: str, *more: str) -> str:
+    return f"<li>{_e(text)}" + "".join(f'<span class="more">{line}</span>' for line in more) + "</li>"
+
+
+def _hint_item(hint: str) -> str:
+    """One hint of a question as one list item: a rule line gives its missing text and, small, the evidence names;
+    a sentence that carries findings or signals gives the sentence and one item per finding."""
+    found = RULE_HINT.fullmatch(hint)
+    if found:
+        rule, answer, parts, text = found.groups()
+        small = [f"규칙 <code>{_e(rule)}</code>({_e(answer)})"]
+        for part in parts.split("; "):
+            label = next((l for l in HINT_PARTS if part.startswith(l)), "")
+            names = [_field_name(f) for f in part[len(label):].split(", ")]
+            small.append(f"{_e(label.strip() or '근거')}: {_e(' / '.join(names))}")
+        return _item(text or "필요한 근거가 모자라다", " · ".join(small))
+    found = FINDINGS_HINT.fullmatch(hint)
+    if found:
+        head, findings, tail = found.groups()
+        return (f"<li>{_e(head)}.<span class=\"more\">{_e(safety.plain('scan.top'))}</span><ul>"
+                + "".join(f"<li>{_e(f)}</li>" for f in (findings or "").split("; ") if f) + f"</ul>"
+                f'<span class="more">{_e(tail)}</span></li>')
+    found = SIGNALS_HINT.fullmatch(hint)
+    if found:
+        head, signals, tail = found.groups()
+        shown = [f"분석기가 찾은 표시 {len(sig[len('기능 태그 '):].split(', '))}개" if sig.startswith("기능 태그 ") else sig
+                 for sig in signals.split("; ")]
+        return (f"<li>{_e(head)}.<ul>" + "".join(f"<li>{_e(sig)}</li>" for sig in shown) + "</ul>"
+                f'<span class="more">{_e(tail)}</span></li>')
+    return _item(hint.replace("(scan.top)", ""))
+
+
+def _hint_lines(hint: str) -> list[str]:
+    """One hint as plain text lines for the copyable result: no "; " run, one line per rule and per finding."""
+    found = RULE_HINT.fullmatch(hint)
+    if found:
+        rule, answer, parts, text = found.groups()
+        return [f"  · {text or '필요한 근거가 모자라다'} ({rule}({answer}): {' / '.join(parts.split('; '))})"]
+    found = FINDINGS_HINT.fullmatch(hint) or SIGNALS_HINT.fullmatch(hint)
+    if found:
+        head, items, tail = found.groups()
+        return [f"  · {head}.", *[f"    - {item}" for item in (items or "").split("; ") if item], f"    {tail}"]
+    return [f"  · {hint}"]
+
+
+def _missing_block(missing: dict) -> str:
+    ids = [c["id"] for c in CRITERIA if c["id"] in missing] + [q for q in missing if q not in SHORT_QUESTION]
+    body = "".join(f'<h5>{_e(_question_name(q))}</h5><ul class="missing">' + "".join(_hint_item(h) for h in missing[q]) + "</ul>"
+                   for q in ids)
+    return fold(f"부족한 근거와 얻는 방법({len(ids)}개 질문)", body,
+                '<p class="note">운영자 근거는 처음 화면의 항목을 펼쳐 적는다.</p>')
+
+
+def _rule_table(rules: dict) -> str:
+    checked = rules["checked"]
+    hits = sum(bool(item["matched"]) for item in checked)
+    rows = ['<table class="rule-table stack"><tr class="head"><th>규칙</th><th>질문</th><th>답</th><th>결과</th><th>안 맞은 조건</th></tr>']
+    for item in checked:
         state = '<span class="hit">맞음</span>' if item["matched"] else '<span class="miss">안 맞음</span>'
-        failed = ", ".join(item["failed"])
-        out.append(f'<tr><td><code>{_e(item["id"])}</code></td><td>{_e(item["question"])}</td><td>{_e(item["answer"])}</td>'
-                   f"<td>{state}</td><td>{_e(failed)}</td></tr>")
-    if not rules["checked"]:
-        out.append('<tr><td colspan="5" class="note">모름인 질문이 없어 본 규칙이 없다.</td></tr>')
-    out.append("</table></div>")
+        failed = ("<ul>" + "".join(f"<li>{_e(_field_name(f))}</li>" for f in item["failed"]) + "</ul>") if item["failed"] else "없음"
+        rows.append(f'<tr><td data-label="규칙"><code class="rule-id">{_e(item["id"])}</code></td>'
+                    f'<td data-label="질문">{_e(_question_name(item["question"]))}</td><td data-label="답">{_e(item["answer"])}</td>'
+                    f'<td data-label="결과">{state}</td><td data-label="안 맞은 조건">{failed}</td></tr>')
+    if not checked:
+        rows.append('<tr><td colspan="5" class="note">모름인 질문이 없어 본 규칙이 없다.</td></tr>')
+    rows.append("</table>")
+    return fold(f"규칙 자세히 · 맞은 규칙 {hits}개 / 본 규칙 {len(checked)}개",
+                f'<p class="note">규칙 파일: <code>{_e(rules["label"])}</code></p>', "".join(rows))
+
+
+def _rule_report(result: dict) -> list[str]:
+    """The rule part of a rule job's result: answers set, missing evidence, rules checked, warnings, evidence."""
+    rules = result["rules"]
+    out = []
     if rules["fired"]:
         out.append("<div><h4>규칙이 정한 답</h4><ul class=\"todo\">" + "".join(
-            f"<li>{_e(f['question'])}: {_e(f['answer'])} <code>{_e(f['id'])}</code> · {_e(f['reason'])}</li>"
+            f"<li>{_e(_question_name(f['question']))}: {_e(f['answer'])} <code>{_e(f['id'])}</code> · {_e(f['reason'])}</li>"
             for f in rules["fired"]) + "</ul></div>")
     if rules["missing"]:
-        out.append('<div class="guide"><h4>부족한 근거와 얻는 방법</h4><ul>' + "".join(
-            f"<li>{_e(question)}: {_e('; '.join(hints))}</li>" for question, hints in rules["missing"].items())
-            + '</ul><p class="note">운영자 근거는 처음 화면의 항목을 펼쳐 적는다.</p></div>')
+        out.append(_missing_block(rules["missing"]))
+    out.append(_rule_table(rules))
     if result.get("todo"):
         out.append('<div class="guide"><h4>사람이 할 일</h4><ul>'
                    + "".join(f"<li>{_e(t)}</li>" for t in result["todo"]) + "</ul></div>")
     if result.get("warnings"):
         out.append('<div class="guide"><h4>경고(판정에는 쓰지 않음)</h4><ul>'
                    + "".join(f"<li>{_e(w)}</li>" for w in result["warnings"]) + "</ul></div>")
-    out.append(f"<div><h4>근거</h4>{_evidence_table(result.get('evidence') or {})}</div>")
+    out.append(fold("근거", _evidence_table(result.get("evidence") or {})))
     return out
 
 
@@ -3013,7 +3185,7 @@ def _clean_gaps(evidence: dict) -> list[tuple[str, str]]:
         gaps.append(("review", "사람이 아직 보안 검토를 하지 않았다. " + " ".join(causes)))
     if (scan.get("applies") == "예" and scan.get("complete") != "예" and repo.get("kind") not in (None, "none")
             and not operator.get("scan_tool")):
-        gaps.append(("scan", "스킬 검사를 끝까지 하지 못했다." + (_unseen_sentence(scan, "은 사람이 읽어야 한다")
+        gaps.append(("scan", "보안 검사를 끝까지 하지 못했다." + (_unseen_sentence(scan, "은 사람이 읽어야 한다")
                                                           if _is_partial(scan) else "")))
     return gaps
 
@@ -3051,21 +3223,23 @@ def _open_reason(question: str, evidence: dict, hints: list[str]) -> str:
     return _plain_hint(hints) or criterion["unknown"]
 
 
-def _todo(text: str, url: str, names: tuple[str, ...] = (), place: str = "", form: str = "") -> str:
-    where = _where(url, names, place, form)
-    return f"<li>{_e(text)}" + (f'<span class="where">어디서 보나: {where}</span>' if where else "") + "</li>"
+def _todo(text: str, url: str, names: tuple[str, ...] = (), place: str = "", write: str = "", form: str = "") -> str:
+    """One to-do with a small line for where to look ("어디서 보나") and one for where to write ("어디에 적나")."""
+    where, writes = _where(url, names, place), _write_where(write, form)
+    return (f"<li>{_e(text)}" + (f'<span class="where">어디서 보나: {where}</span>' if where else "")
+            + (f'<span class="where">어디에 적나: {writes}</span>' if writes else "") + "</li>")
 
 
 def _partial_todo(scan: dict, elsewhere: bool, url: str, form: str) -> str:
     """The to-do for a skill scan that saw only a part: read what it did not see, say yes if nothing is wrong, and only
     then the other route (a scan finished elsewhere)."""
     review = safety.plain("operator.scan_reviewed")
-    text = (f"스킬 검사기가 일부만 봤다. 직접 읽을 것: {_unseen(scan)}. 근거 자세히의 {safety.plain('scan.top')}도 함께 "
+    text = (f"보안 검사기가 일부만 봤다. 직접 읽을 것: {_unseen(scan)}. 근거 자세히의 {safety.plain('scan.top')}도 함께 "
             f"본다. 실제 문제가 없으면 근거 폼의 '{review}'에 예, 실제 문제면 아니오를 적는다.")
     if elsewhere:
-        text += (f" 그 대신 이 PC 밖에서 끝까지 한 스킬 검사 결과가 있으면 근거 폼의 "
+        text += (f" 그 대신 이 PC 밖에서 끝까지 한 보안 검사 결과가 있으면 근거 폼의 "
                  "'다른 곳에서 한 보안 검사'에 적어도 된다.")
-    return _todo(text, url, ("repo", "security"), form=form)
+    return _todo(text, url, ("repo", "security"), write="", form=form)
 
 
 def _question_todos(question: str, evidence: dict | None, url: str, form: str) -> list[str]:
@@ -3074,14 +3248,14 @@ def _question_todos(question: str, evidence: dict | None, url: str, form: str) -
         return [_todo("카드의 '시작하는 법'과 '바로 써 보기' 명령을 승인된 PC에서 직접 돌려 본다. 내려받은 스크립트를 "
                       "바로 실행하는 명령은 쓰지 않는다.", url, ("repo",)),
                 _todo("돌려서 됐으면 카드 머리말의 trial.verified에 돌린 날짜와 결과를 적고 다시 판정한다. 돌려 보지 "
-                      "않은 것은 적지 않는다.", url, place="카드 머리말(trial 블록)"),
-                _todo("에이전트에게 맡기려면 운영자 화면을 ax-radar admin --agent \"<명령>\"으로 켜고 '에이전트로 확인'을 "
-                      "누른다.", url, place="운영자 화면을 켠 터미널")]
+                      "않은 것은 적지 않는다.", url, write="카드 머리말(trial 블록)"),
+                _todo("에이전트에게 맡기려면 운영자 화면을 켠 터미널에서 ax-radar admin --agent \"<명령>\"으로 다시 켜고 "
+                      "'에이전트로 확인'을 누른다.", url)]
     if question == "fit":
-        return [_todo("카드의 '이런 분께' 절을 읽고 CONTEXT.md의 직군 업무와 견준다.", url,
-                      place="카드의 '이런 분께' 절 · CONTEXT.md"),
+        return [_todo("카드의 '이런 분께' 절을 읽고 직군 업무 설명(CONTEXT.md)과 견준다.", url,
+                      place="카드의 '이런 분께' 절 · 직군 업무 설명(CONTEXT.md)"),
                 _todo("구체적인 업무 하나를 댈 수 있으면 카드의 fit 답을 예로, 댈 수 없으면 아니오로 고치고 판정 이유를 "
-                      "함께 적는다. 그다음 ax-radar judge --week <주차>로 다시 판정한다.", url, place="카드 머리말(criteria)")]
+                      "함께 적는다. 그다음 ax-radar judge --week <주차>로 다시 판정한다.", url, write="카드 머리말(criteria)")]
     if question == "data":
         return [_todo("README에서 사용 통계(telemetry)와 외부 서비스 접속 설명을 찾고, 근거 자세히의 외부 전송 줄을 읽는다.",
                       url, ("repo",)),
@@ -3115,15 +3289,15 @@ def _question_todos(question: str, evidence: dict | None, url: str, form: str) -
             todos.append(_todo("저장소 첫 화면에서 마지막 커밋 날짜를 본다. 자동 확인을 다시 하면 근거 수집이 읽는다.", url,
                                ("repo",)))
         elif kind == "review":
-            todos.append(_todo("근거 자세히와 처음 화면의 근거 표에서 스킬 검사 지적(scan.top), 의존성 주요 취약점(deps.top), "
-                               "외부 전송 신호와 기능 태그를 읽는다. 실제 문제가 없으면 근거 폼의 '보안 검토(사람)'에 예, "
+            todos.append(_todo(f"근거 자세히와 처음 화면의 근거 표에서 {safety.plain('scan.top')}, {safety.plain('deps.top')}, "
+                               "외부 전송 신호와 분석기가 찾은 표시를 읽는다. 실제 문제가 없으면 근거 폼의 '보안 검토(사람)'에 예, "
                                "실제 문제면 아니오를 적는다.", url, ("repo", "security"), form=form))
         elif kind == "scan":
-            todos.append(_todo("이 PC 밖에서 끝까지 한 스킬 검사 결과가 있으면 근거 폼의 '다른 곳에서 한 보안 검사'에 적는다.",
+            todos.append(_todo("이 PC 밖에서 끝까지 한 보안 검사 결과가 있으면 근거 폼의 '다른 곳에서 한 보안 검사'에 적는다.",
                                url, ("repo",), form=form))
     if not todos:
         todos.append(_todo(CHECK_TODO["clean"] + ". 본 것을 근거 폼에 적는다.", url, ("repo", "security"), form=form))
-    return todos + [_todo("근거 폼에 적었으면 '저장하고 규칙으로 확인'을 눌러 다시 확인한다.", url, form=form)]
+    return todos + [_todo("근거 폼에 적었으면 '저장하고 규칙으로 확인'을 눌러 다시 확인한다.", url, write="", form=form)]
 
 
 def _evidence_detail(evidence: dict, url: str, note: str = "") -> str:
@@ -3198,11 +3372,25 @@ def _result_reading(job: dict, key: str) -> list[str]:
         out.append(_evidence_detail(evidence, url))
     elif evidence:
         collected = _parts(evidence)[0].get("collected")
-        out.append(_evidence_detail(evidence, url, "근거 파일은 자동 확인(규칙)이 모은 것이다"
+        out.append(_evidence_detail(evidence, url, "근거 파일은 자동 확인이 모은 것이다"
                                     + (f"(수집한 날 {collected})" if collected else "")
                                     + ". 에이전트가 확인한 것은 들어 있지 않다."))
     out.append("</section>")
     return out
+
+
+def _batchim(word: str) -> bool:
+    return bool(word) and "가" <= word[-1] <= "힣" and (ord(word[-1]) - 0xAC00) % 28 != 0
+
+
+def _outcome_line(ok: bool, before: str, after: str) -> str:
+    """The result band in one plain sentence."""
+    if not ok:
+        return "작업이 실패했다."
+    if before and after and before != after:
+        return f"판정이 {before}에서 {after}{'으로' if _batchim(after) else '로'} 바뀌었다."
+    verdict = before or after
+    return f"작업이 끝났다. 판정은 그대로 {verdict}{'이다' if _batchim(verdict) else '다'}." if verdict else "작업이 끝났다."
 
 
 def render_job(job: dict, key: str, recheck: bool | None = None) -> str:
@@ -3225,7 +3413,7 @@ def render_job(job: dict, key: str, recheck: bool | None = None) -> str:
         now = statuses.index("fail") if "fail" in statuses else len(stages) - 1
     steps = result["steps"] if result else _read_steps(Path(job["run_dir"]) / "steps.json") if job.get("run_dir") else []
     before = job.get("before") or (result or {}).get("before", "")
-    main = [f'<header class="job-head"><p class="eyebrow">{"자동 확인(규칙)" if by_rules else "에이전트로 확인"}</p>',
+    main = [f'<header class="job-head"><p class="eyebrow">{"자동 확인" if by_rules else "에이전트로 확인"}</p>',
             f"<h2>{_e(job['title'])}</h2>",
             f'<p class="goal">지금 {_badge(before) if before else ""} <span class="arrow">→</span> 목표 '
             f'{_badge(job.get("target") or "시범")}</p></header>', *([] if running else _result_reading(job, key)),
@@ -3252,42 +3440,43 @@ def render_job(job: dict, key: str, recheck: bool | None = None) -> str:
                        if by_rules else "20분까지 걸릴 수 있다.</p>"))
     else:
         ok = result["ok"]
-        main.append(f'<p class="outcome {"yes" if ok else "no"}">작업 끝 · {"성공" if ok else "실패"}: {_e(result["message"])}'
-                    f' <span>판정 {_e(result["before"] or before)} → {_e(result["after"] or "바뀌지 않음")}</span></p>')
+        main.append(f'<p class="outcome {"yes" if ok else "no"}">{_e(_outcome_line(ok, result["before"] or before, result["after"]))}'
+                    f'<span class="outcome-note">{_e(result["message"])}</span></p>')
         if stage["status"] == "fail":
             main.append(f'<div class="guide"><h4>무엇을 하면 되나</h4>{render_text(guide[now])}</div>')
-    if not by_rules:
-        main.append(_agent_details(job.get("command") or "", _log_tail(job.get("run_dir"))))
     if not running:
-        main.append('<div><h4>단계별 결과</h4><table class="result-table"><tr><th>단계</th><th>상태</th><th>걸린 시간</th></tr>')
-        main += [f'<tr><td>{_e(s["name"])}</td><td><span class="state s-{s["status"]}">{STATE_TEXT[s["status"]]}</span></td>'
-                 f"<td>{_e(_stage_time(s))}</td></tr>" for s in stages]
-        main.append("</table></div>")
-        main.append('<div class="lists">')
-        for title, values, empty in (("바뀐 답", result.get("answers"), "없다"),
-                                     ("되돌린 파일", result.get("restored"), "없다"),
-                                     ("목록에만 적은 파일", result.get("outside"), "없다")):
-            items = "".join(f"<li>{_e(v)}</li>" for v in values or [])
-            main.append(f"<div><h4>{title}</h4>" + (f"<ul>{items}</ul>" if items else f'<p class="note">{empty}</p>') + "</div>")
-        main.append("</div>")
+        if result.get("answers") or result.get("restored") or result.get("outside"):
+            main.append('<div class="lists">')
+            for title, values, empty in (("바뀐 답", result.get("answers"), "없다"),
+                                         ("되돌린 파일", result.get("restored"), "없다"),
+                                         ("목록에만 적은 파일", result.get("outside"), "없다")):
+                items = "".join(f"<li>{_e(v)}</li>" for v in values or [])
+                main.append(f"<div><h4>{title}</h4>" + (f"<ul>{items}</ul>" if items else f'<p class="note">{empty}</p>') + "</div>")
+            main.append("</div>")
         if result.get("outside"):
             main.append('<p class="guide">카드 밖에서 바뀐 파일이다. 되돌리지 않았으니 git으로 확인하고 되돌린다.</p>')
         if result.get("rules"):
             main += _rule_report(result)
+        rows = "".join(f'<tr><td data-label="단계">{_e(s["name"])}</td>'
+                       f'<td data-label="상태"><span class="state s-{s["status"]}">{STATE_TEXT[s["status"]]}</span></td>'
+                       f'<td data-label="걸린 시간">{_e(_stage_time(s))}</td></tr>' for s in stages)
+        main.append(fold("단계별 결과", '<table class="result-table stack"><tr class="head"><th>단계</th><th>상태</th>'
+                         f"<th>걸린 시간</th></tr>{rows}</table>"))
     if steps:
-        main.append(f"<div><h4>{'근거 수집 항목' if by_rules else '에이전트 확인 항목'}</h4>"
-                    "<table><tr><th>단계</th><th>결과</th><th>메모</th></tr>")
-        main += [f'<tr><td>{_e(s["step"])}</td><td>{_step_cell(s["result"])}</td><td>{_e(s["note"])}</td></tr>' for s in steps]
-        main.append("</table></div>")
-        details = _step_details(steps)
-        if details:
-            main += ["<div><h4>단계별 명령과 출력</h4>", *details, "</div>"]
+        rows = "".join(f'<tr><td data-label="단계">{_e(s["step"])}</td><td data-label="결과">{_step_cell(s["result"])}</td>'
+                       f'<td data-label="메모">{_e(s["note"])}</td></tr>' for s in steps)
+        main.append(fold("근거 수집 항목" if by_rules else "에이전트 확인 항목",
+                         f'<table class="stack"><tr class="head"><th>단계</th><th>결과</th><th>메모</th></tr>{rows}</table>',
+                         open_=running))
     elif not running:
         main.append('<p class="note">단계 기록이 없다.</p>')
+    record = [] if by_rules else [_agent_details(job.get("command") or "", _log_tail(job.get("run_dir")))]
+    record += _step_details(steps)
     if by_rules:
         log = _log_tail(job.get("run_dir"), "run.log")
-        main += [f"<div><h4>실행 기록(마지막 {LOG_LINES}줄)</h4>",
-                 f'<pre class="log" role="log">{_e(chr(10).join(log)) if log else "아직 실행 기록 없음"}</pre></div>']
+        record += [f"<div><h4>실행 기록(마지막 {LOG_LINES}줄)</h4>",
+                   f'<pre class="log" role="log">{_e(chr(10).join(log)) if log else "아직 실행 기록 없음"}</pre></div>']
+    main.append(fold("개발자용 실행 기록", *record, open_=running or not (result or {}).get("ok", True)))
     if not running:
         main += [f'<pre id="result-text" hidden>{_e(_result_text(job, stages, steps))}</pre>',
                  '<div class="actions"><button type="button" class="secondary" id="copy-result" hidden>결과 복사</button>',
