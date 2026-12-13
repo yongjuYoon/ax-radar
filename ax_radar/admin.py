@@ -72,12 +72,13 @@ SKILL_MARKERS = ("SKILL.md", "skills", ".claude-plugin/plugin.json")
 GIT_ENV = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "GIT_ASKPASS": "", "SSH_ASKPASS": "",
            "GIT_LFS_SKIP_SMUDGE": "1"}
 OPERATOR_CHOICES = {"archived": ("아니오", "예"), "advisories": ("없음", "있음"), "data_out": ("없음", "있음"),
-                    "scan_recommendation": ("SAFE", "CAUTION", "DO_NOT_INSTALL")}
+                    "scan_recommendation": ("SAFE", "CAUTION", "DO_NOT_INSTALL"), "scan_reviewed": ("예", "아니오")}
 OPERATOR_COUNTS = ("scan_code_critical", "scan_code_high")
 OPERATOR_LABELS = {"archived": "보관(archived) 여부", "advisories": "고쳐지지 않은 보안 공지", "data_out": "사내 자료 반출",
                    "source_link": "확인한 출처 주소", "scan_tool": "보안 검사 도구(다른 곳에서 한 검사)",
                    "scan_date": "검사한 날", "scan_recommendation": "검사 권고",
-                   "scan_code_critical": "실행 코드 CRITICAL 수", "scan_code_high": "실행 코드 HIGH 수"}
+                   "scan_code_critical": "실행 코드 CRITICAL 수", "scan_code_high": "실행 코드 HIGH 수",
+                   "scan_reviewed": "보안 지적 검토", "scan_review_note": "검토 메모"}
 NO_SKILLSPECTOR = "SkillSpector가 설치돼 있지 않아 건너뛴다. 설치해 PATH에 skillspector 명령을 두면 검사한다."
 NOT_SKILL_REPO = ("스킬 저장소(루트의 SKILL.md, skills/, .claude-plugin/plugin.json)가 아니고 카드도 MCP 서버, 스킬, "
                   "플러그인, 설치가 필요한 도구가 아니라 검사하지 않는다. "
@@ -1332,9 +1333,9 @@ def _hints(rules: dict, outcome: dict, evidence: dict, card: dict) -> dict[str, 
     flagged = sum(scan[key] for key in ("code_critical", "code_high") if isinstance(scan.get(key), int))
     if "clean" in hints and flagged > 0:
         top = "; ".join(str(item) for item in scan.get("top") or [])
-        hints["clean"].insert(0, f"보안 검사 지적 {flagged}건을 사람이 읽고 판단한다(scan.top)"
+        hints["clean"].insert(0, f"보안 검사 지적 {flagged}건을 사람이 읽고 근거 폼의 '보안 지적 검토'에 적는다(scan.top)"
                                  + (f": {top}" if top else "") + ". 정적 검사의 오탐일 수 있어 자동 규칙이 아니오로 정하지 않는다. "
-                                 "문제없으면 근거 폼의 보안 공지에 적는다.")
+                                 "문제없다고 보면 근거 폼의 '보안 지적 검토'를 예로, 실제 문제면 아니오로 적는다.")
     deps = evidence.get("deps") if isinstance(evidence.get("deps"), dict) else {}
     if "clean" in hints and isinstance(deps.get("runtime_critical"), int) and deps["runtime_critical"] > 0:
         top = ", ".join(str(item) for item in deps.get("top") or [])
@@ -2209,6 +2210,7 @@ EVIDENCE_ROWS = (("repo", "license", "라이선스"), ("repo", "last_commit", "�
                  ("operator", "scan_recommendation", "그 검사의 권고"),
                  ("operator", "scan_code_critical", "그 검사의 실행 코드 CRITICAL"),
                  ("operator", "scan_code_high", "그 검사의 실행 코드 HIGH"),
+                 ("operator", "scan_reviewed", "보안 지적 검토"), ("operator", "scan_review_note", "검토 메모"),
                  ("operator", "date", "운영자가 적은 날"))
 PROMPTS = (
     ("작은 시범 과제 설계", "이 도구로 한 시간 안에 끝낼 수 있는 업무 과제 하나와 성공 기준을 정해 달라."),
@@ -2331,6 +2333,8 @@ def _evidence_form(key: str, card: dict, evidence: dict, rules_ok: bool) -> list
             text("scan_date", "date", ""), select("scan_recommendation"),
             text("scan_code_critical", "number", 'min="0" step="1"'), text("scan_code_high", "number", 'min="0" step="1"'),
             "</fieldset>",
+            '<fieldset class="scan-entry"><legend>보안 검사 지적을 사람이 읽은 결과(예: 문제없음, 아니오: 실제 문제)</legend>',
+            select("scan_reviewed"), text("scan_review_note", "text", 'maxlength="300"'), "</fieldset>",
             '<p class="note">적지 않음으로 두면 저장된 값을 그대로 둔다.</p>']
     out.append('<div class="actions"><button type="submit" class="secondary">근거 저장</button>')
     if rules_ok:
@@ -2731,6 +2735,11 @@ def operator_values(form: Mapping[str, list[str]]) -> dict:
             values["scan_date"] = date.fromisoformat(when)
         except ValueError:
             raise ValueError("검사한 날은 YYYY-MM-DD로 적음") from None
+    note = form.get("scan_review_note", [""])[0].strip()
+    if note:
+        if len(note) > 300 or not note.isprintable():
+            raise ValueError(f"{OPERATOR_LABELS['scan_review_note']}는 한 줄 300자까지 적음")
+        values["scan_review_note"] = note
     for field in OPERATOR_COUNTS:
         value = form.get(field, [""])[0].strip()
         if value:

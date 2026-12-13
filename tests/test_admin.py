@@ -1135,6 +1135,31 @@ def test_operator_scan_result_is_stored_under_operator_and_validated(repo, skill
     assert 'name="scan_recommendation"' in body and 'name="scan_code_high"' in body
 
 
+def test_scan_review_is_stored_validated_and_shown(repo, skill, tools, running):
+    app = running()
+    origin = {"Origin": f"http://127.0.0.1:{app.port}"}
+    form = {"k": KEY, "week": "2026-W50", "file": "skill.md", "scan_reviewed": "예",
+            "scan_review_note": "<i>환경변수 읽기는 오탐</i>"}
+    for field, bad in (("scan_reviewed", "maybe"), ("scan_review_note", "a" * 301), ("scan_review_note", "a\nb")):
+        assert app.request("POST", "/evidence", {**form, field: bad}, origin)[0] == 400, (field, bad)
+    assert not evidence_path(repo, "skill").exists()
+    assert app.request("POST", "/evidence", form, origin)[0] == 303
+    operator = read_evidence(evidence_path(repo, "skill"))["operator"]
+    assert operator["scan_reviewed"] == "예" and operator["scan_review_note"] == "<i>환경변수 읽기는 오탐</i>"
+    _, _, body = app.request("GET", f"/?k={KEY}")
+    assert 'name="scan_reviewed"' in body and 'name="scan_review_note"' in body
+    assert "<i>환경변수" not in body and "&lt;i&gt;환경변수 읽기는 오탐&lt;/i&gt;" in body
+
+
+def test_reviewed_findings_clear_clean_through_the_rules(repo, skill, tools, tmp_path):
+    report = scan_report([finding("HIGH", "code", "Credential Access", 7, "os.environ['API_KEY']", confidence=0.9)])
+    write_operator_evidence(evidence_path(repo, "skill"), {"archived": "아니오", "advisories": "없음", "scan_reviewed": "예"})
+    tools(scan=report)
+    result = check_rules(repo, skill, tmp_path)
+    assert result["ok"] is True, result
+    assert any(f["id"] == "clean-ok-reviewed" for f in result["rules"]["fired"])
+
+
 def test_operator_scan_result_clears_or_disqualifies(repo, skill, tools, tmp_path):
     path = evidence_path(repo, "skill")
     write_operator_evidence(path, {"archived": "아니오", "advisories": "없음", "scan_recommendation": "SAFE",
@@ -2340,7 +2365,7 @@ def test_code_findings_keep_clean_unknown_and_hint_with_scan_top(repo, skill, to
     assert evidence["scan"]["code_high"] == 1 and "findings" not in evidence["scan"]
     assert evidence["scan"]["top"] == ["HIGH Credential Access x/a.py:7 \u2014 os.environ['API_KEY']"]
     hint = " ".join(result["rules"]["missing"]["clean"])
-    assert "보안 검사 지적 1건을 사람이 읽고 판단한다(scan.top)" in hint and "os.environ['API_KEY']" in hint
+    assert "보안 검사 지적 1건을 사람이 읽고 근거 폼의 '보안 지적 검토'에 적는다(scan.top)" in hint and "os.environ['API_KEY']" in hint
 
 
 def test_scan_top_is_capped_sorted_and_trimmed():

@@ -185,9 +185,12 @@ OPERATOR_SCANNED = [("operator.scan_recommendation", "eq", "SAFE"), ("operator.s
                     ("operator.scan_code_high", "eq", 0), ("operator.scan_tool", "exists", None),
                     ("operator.scan_date", "within_days", 365)]
 NOT_SKILL = [("scan.applies", "eq", "아니오")]
+REVIEWED = [("scan.complete", "eq", "예"), ("operator.scan_reviewed", "eq", "예"), ("repo.last_commit", "within_days", 365),
+            ("operator.archived", "eq", "아니오")]
 EXPECTED_RULES = [
     ("clean-operator-scan-critical", "clean", "아니오", [("operator.scan_code_critical", "gt", 0)]),
     ("clean-operator-scan-high", "clean", "아니오", [("operator.scan_code_high", "gt", 0)]),
+    ("clean-reviewed-bad", "clean", "아니오", [("operator.scan_reviewed", "eq", "아니오")]),
     ("clean-archived", "clean", "아니오", [("operator.archived", "eq", "예")]),
     ("clean-advisories", "clean", "아니오", [("operator.advisories", "eq", "있음")]),
     ("clean-stale", "clean", "아니오", [("repo.last_commit", "older_than_days", 365)]),
@@ -195,6 +198,8 @@ EXPECTED_RULES = [
     ("clean-ok-scanned-auto", "clean", "예", SCANNED + CLEAN_OK + AUTO_ADVISORIES),
     ("clean-ok-operator-scan", "clean", "예", OPERATOR_SCANNED + CLEAN_OK + OPERATOR_ADVISORIES),
     ("clean-ok-operator-scan-auto", "clean", "예", OPERATOR_SCANNED + CLEAN_OK + AUTO_ADVISORIES),
+    ("clean-ok-reviewed", "clean", "예", REVIEWED + OPERATOR_ADVISORIES),
+    ("clean-ok-reviewed-auto", "clean", "예", REVIEWED + AUTO_ADVISORIES),
     ("clean-ok-not-skill", "clean", "예", NOT_SKILL + CLEAN_OK + OPERATOR_ADVISORIES),
     ("clean-ok-not-skill-auto", "clean", "예", NOT_SKILL + CLEAN_OK + AUTO_ADVISORIES),
     ("source-ok-license", "source", "예", [
@@ -214,6 +219,29 @@ def test_repo_rules_file_is_pinned():
     got = [(r["id"], r["question"], r["answer"], [(c["field"], c["op"], c.get("value")) for c in r["when"]])
            for r in data["rules"]]
     assert got == EXPECTED_RULES
+
+
+def test_human_review_of_scan_findings_decides_clean():
+    data = load_rules(ROOT / "rules" / "promote.yaml")
+    card = {"criteria": {"clean": "모름"}}
+    base = {"scan": {"applies": "예", "complete": "예", "code_high": 2}, "repo": {"last_commit": "2026-11-01"},
+            "operator": {"archived": "아니오", "advisories": "없음", "scan_reviewed": "예"}}
+
+    def clean(evidence):
+        got = evaluate(data, evidence, card, today=TODAY)["answers"]
+        return got["clean"][:2] if "clean" in got else None
+
+    assert clean(base)[0] == "예" and clean(base)[1] == "clean-ok-reviewed"
+    auto = {**base, "operator": {"archived": "아니오", "scan_reviewed": "예"},
+            "deps": {"applies": "예", "runtime_critical": 0, "unscored": 0}}
+    assert clean(auto)[1] == "clean-ok-reviewed-auto"
+    assert clean({**base, "scan": {**base["scan"], "complete": "아니오"}}) is None
+    assert clean({**base, "repo": {"last_commit": "2024-01-01"}})[0] == "아니오"  # stale still disqualifies
+    assert clean({**base, "operator": {**base["operator"], "advisories": "있음"}})[0] == "아니오"
+    assert clean({**base, "operator": {"archived": "아니오", "scan_reviewed": "예"}}) is None  # advisories unknown
+    bad = {**base, "operator": {**base["operator"], "scan_reviewed": "아니오"}}
+    assert clean(bad)[0] == "아니오" and clean(bad)[1] == "clean-reviewed-bad"
+    assert clean({**base, "operator": {"archived": "아니오", "advisories": "없음"}}) is None
 
 
 def test_agpl_matches_spdx_ids():

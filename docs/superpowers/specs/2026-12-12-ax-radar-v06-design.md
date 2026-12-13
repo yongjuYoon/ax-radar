@@ -64,6 +64,7 @@ v0.5.1의 자동 확인을 실제 저장소에 돌려 보니 문제가 셋 드�
   - `deps.runtime_critical gt 0`이면 clean은 모름이다. 안내에 `deps.top`을 보인다.
   - `deps.applies 아니오`(lockfile 없음)면 자동판이 맞지 않는다. 운영자 확인이 필요하다.
   - SkillSpector 지적은 자동으로 결격 처리하지 않는다. 정적 검사라 오탐이 많다(환경변수에서 API 키 읽기, 하위 프로세스에 `os.environ` 전달, 설치 문서의 설정 파일 경로, "always answer" 같은 문구). 그래서 `clean-code-critical`, `clean-code-high`를 지우고, 지적이 있으면(`code_critical`, `code_high` > 0) ok 규칙이 맞지 않아 clean은 모름으로 남는다. 안내는 "보안 검사 지적 N건을 사람이 읽고 판단한다(scan.top)"이고 `scan.top`(코드·지시문의 CRITICAL, HIGH 지적 최대 8줄, 패턴 120자 이내, 심각도와 확신이 높은 것부터)을 보인다. 운영자가 적은 검사 규칙(`clean-operator-scan-*`)은 그대로다.
+  - 사람 검토 경로: 운영자 근거 폼에 `scan_reviewed`(예: 지적을 읽고 문제없다고 봤다 / 아니오: 지적이 실제 문제다 / 적지 않음)와 `scan_review_note`(300자 이내)를 둔다. `clean-reviewed-bad`는 `scan_reviewed eq 아니오`이면 clean 아니오다. `clean-ok-reviewed`는 `scan.complete 예`, `scan_reviewed 예`, `repo.last_commit within_days 365`, `archived 아니오`, 보안 공지 없음(운영자 `advisories 없음`, 또는 `-auto`판의 `deps.applies 예`, `deps.runtime_critical 0`, `deps.unscored 0`)이면 clean 예다. 운영자 규칙이 자동 규칙보다 앞에 온다. 안내는 "보안 검사 지적 N건을 사람이 읽고 근거 폼의 '보안 지적 검토'에 적는다(scan.top)"이다.
   - 지적은 (스킬 이름, 파일, 시작 줄, 분류, 패턴)이 같거나 `finding_id`가 같으면 한 번만 센다(보고서 안과 스킬 폴더 부모를 합칠 때 모두). 한 스킬이 `skills/x`와 `plugins/p/skills/x`에 있어도 한 번이다.
   - 근거 수집에서 OSV-Scanner는 `--no-ignore`로 돌린다(복제본이 git이 무시하는 `admin-runs/` 안에 있어 .gitignore를 따르면 아무것도 보지 않는다). 복제는 `-c core.longpaths=true`로 해 Windows의 긴 경로 오류를 피한다.
 - **운영자 검사 결과:** `clean-ok-operator-scan`에 `operator.scan_tool exists`와 `operator.scan_date within_days 365`를 더한다. 1년 지난 결과는 쓰지 않는다.
