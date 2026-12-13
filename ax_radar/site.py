@@ -371,7 +371,7 @@ h2 { font-size: 1.625rem; font-weight: 800; letter-spacing: -0.02em; }
 .row:focus-visible { outline-offset: -3px; border-radius: 12px; }
 .row .badge { justify-self: start; }
 .row-name { overflow: hidden; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
-.row-line { overflow: hidden; color: var(--sub); font-size: 0.9375rem; text-overflow: ellipsis; white-space: nowrap; }
+.row-line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--sub); font-size: 0.9375rem; }
 .row-meta { color: var(--muted); font-size: 0.8125rem; white-space: nowrap; }
 .row-marks { display: inline-flex; gap: 0.5rem; align-items: center; justify-self: end; }
 .row-skill {
@@ -470,11 +470,13 @@ h2 { font-size: 1.625rem; font-weight: 800; letter-spacing: -0.02em; }
 .checks .check { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 0.125rem 0.75rem; margin: 0; }
 .check .status { justify-self: start; align-self: start; }
 .check-name { font-weight: 800; }
-.check-text, .check-numbers { grid-column: 2; margin: 0; }
+.check-text, .check-numbers, .check-tags { grid-column: 2; margin: 0; }
+.tag-list { list-style: none; display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; margin: 0.375rem 0 0; padding: 0; color: var(--muted); font-size: var(--text-aux); overflow-wrap: anywhere; }
 .check-numbers { color: var(--muted); font-size: var(--text-aux); font-variant-numeric: tabular-nums; }
 .check-limit { margin: 0.875rem 0 0; color: var(--muted); font-size: var(--text-aux); }
 .fold { border-top: 1px solid var(--line); padding-top: 0.875rem; }
-.safety .fold { border-top: 0; padding-top: 0; }
+.safety .fold, .fold.more { border-top: 0; padding-top: 0; }
+.fold.more { margin-top: 0.375rem; }
 .fold-body { display: grid; gap: 1rem; margin-top: 0.75rem; }
 .detail-verdict .status { font-size: 0.75rem; }
 .facts { padding: 0.75rem 1rem; border-radius: 12px; background: var(--page); font-size: 0.9375rem; }
@@ -496,6 +498,13 @@ h2 { font-size: 1.625rem; font-weight: 800; letter-spacing: -0.02em; }
 .rule-line { display: flex; flex-wrap: wrap; gap: 0.125rem 0.625rem; align-items: baseline; margin: 0 0 0.5rem; }
 .rule-no { font-weight: 800; }
 .rule-when { font-weight: 700; }
+.grounds { list-style: none; margin: 0; padding: 0; }
+.grounds li { margin: 0; padding: 0.5rem 0; border-top: 1px solid var(--line); }
+.grounds li:first-child { padding-top: 0; border-top: 0; }
+.ground-head { display: flex; flex-wrap: wrap; gap: 0 0.625rem; align-items: baseline; margin: 0; }
+.ground-q { font-weight: 700; }
+.ground-a { font-weight: 800; }
+.ground { margin: 0.125rem 0 0; color: var(--sub); overflow-wrap: anywhere; }
 .answers { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
 .answers dt, .answers dd { padding: 0.3125rem 0; border-top: 1px solid var(--line); }
 .answers dd { padding-left: 1rem; text-align: right; }
@@ -566,12 +575,16 @@ dialog:modal .help-head { position: sticky; top: 0; z-index: 1; }
 .criteria h4 { margin: 1.125rem 0 0.375rem; font-size: 1rem; font-weight: 800; }
 .criteria .questions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 2rem; }
 .criteria .questions h4 { margin-top: 0.875rem; }
-.legend-row { display: grid; grid-template-columns: 4.75rem minmax(0, 1fr); gap: 0.75rem; padding: 0.625rem 0; border-top: 1px solid var(--line); }
-.legend-row:first-child, .rules li:first-child { border-top: 0; padding-top: 0; }
-.legend-row p { margin: 0; }
-.legend-row .badge, .rules .badge { align-self: start; justify-self: start; }
+.terms { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: 0 0.75rem; }
+.terms dt, .terms dd { margin: 0; padding: 0.625rem 0; border-top: 1px solid var(--line); }
+.terms dt:first-of-type, .terms dt:first-of-type + dd { border-top: 0; padding-top: 0; }
+.terms dt { font-weight: 800; }
+.terms dd p { margin: 0; }
+.terms .do { color: var(--sub); font-size: 0.875rem; }
+.rules li:first-child { border-top: 0; padding-top: 0; }
+.rules .badge { align-self: start; justify-self: start; }
+.rules .badge { flex-shrink: 0; white-space: nowrap; }
 .criteria .block > ul:not([class]) { list-style: none; margin-bottom: 0.5rem; color: var(--sub); }
-.legend-row .do { color: var(--sub); font-size: 0.9375rem; }
 .how ul { list-style: none; display: grid; gap: 0.5rem; counter-reset: how; }
 .how li { counter-increment: how; display: grid; grid-template-columns: 1.625rem minmax(0, 1fr); gap: 0.625rem; }
 .how li::before {
@@ -579,13 +592,13 @@ dialog:modal .help-head { position: sticky; top: 0; z-index: 1; }
   border-radius: 50%; background: var(--chip); color: var(--chip-ink); font-size: 0.8125rem; font-weight: 800;
 }
 .meanings { list-style: none; font-size: 0.9375rem; }
-.meanings li { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr); gap: 0.5rem; margin: 0.25rem 0; }
-.legend { list-style: none; }
+.meanings > li { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr); gap: 0.5rem; margin: 0.25rem 0; }
+.meanings .yes-items { grid-column: 2; margin: 0; padding-left: 1.125rem; list-style: disc; }
 .rules { list-style: none; }
-.rules li { display: grid; grid-template-columns: 3.75rem minmax(0, 1fr); gap: 0.125rem 0.75rem; padding: 0.625rem 0; border-top: 1px solid var(--line); }
-.rules .rule-then { grid-column: 2; display: flex; flex-wrap: wrap; gap: 0.25rem 0.625rem; align-items: baseline; }
-.words dt { margin-top: 0.625rem; font-weight: 800; }
-.words dt:first-child { margin-top: 0; }
+.rules li { display: grid; grid-template-columns: 3.75rem 4.5rem minmax(0, 1fr); gap: 0.125rem 0.75rem; align-items: baseline; padding: 0.625rem 0; border-top: 1px solid var(--line); }
+.rules .rule-when { grid-column: 2 / -1; }
+.rules .rule-badge { grid-column: 2; }
+.rules .rule-then { grid-column: 3; }
 
 @media (min-width: 62rem) {
   .why-body .answers { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; }
@@ -649,6 +662,9 @@ dialog:modal .help-head { position: sticky; top: 0; z-index: 1; }
   .news-lines { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .news-lines dd { margin-bottom: 0.375rem; }
   .criteria .block { padding: 1rem 1.125rem; }
+  .terms { grid-template-columns: minmax(0, 1fr); }
+  .terms dd { border-top: 0; padding-top: 0; }
+  .check-tags { grid-column: 1; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .blip { transition: opacity 200ms ease; }
@@ -1244,6 +1260,21 @@ def _week_text(week: str) -> str:
     return week_label(week) if week else "초기 목록"
 
 
+def entry_ids(entries: list[dict]) -> dict[str, str]:
+    """Name -> the address id (`r-<slug>`) of each verdict-list entry, the same on every build.
+
+    The slug is the lower-cased name with every run of characters that are not letters or digits (Hangul counts as
+    letters) turned into one `-`, and with `-` trimmed from both ends; `entry` when nothing is left. When several
+    names give one slug, they go by name and the second and later get `-2`, `-3`."""
+    ids: dict[str, str] = {}
+    taken: dict[str, int] = {}
+    for name in sorted({entry["name"] for entry in entries}, key=lambda name: (name.casefold(), name)):
+        slug = re.sub(r"[\W_]+", "-", name.lower()).strip("-") or "entry"
+        taken[slug] = taken.get(slug, 0) + 1
+        ids[name] = f"r-{slug}" if taken[slug] == 1 else f"r-{slug}-{taken[slug]}"
+    return ids
+
+
 def _frag(value: str) -> str:
     """An id as it goes after `#item/`: `%`, `#` and white space are percent-encoded; the script decodes them."""
     return "".join(f"%{ord(ch):02X}" if ch in "%#" or ch.isspace() else ch for ch in value)
@@ -1275,7 +1306,7 @@ def scope_points(ring: int, count: int) -> list[tuple[float, float, float]]:
     return points
 
 
-def _scope(groups: list[tuple[str, list[dict]]], ids: dict[int, int]) -> list[str]:
+def _scope(groups: list[tuple[str, list[dict]]], ids: dict[str, str]) -> list[str]:
     cx, cy, top = SCOPE_CX, SCOPE_CY, RING_RADII[-1]
     dome = f"M{cx - top} {cy}A{top} {top} 0 0 1 {cx + top} {cy}Z"
     stops, inner = [], 0
@@ -1321,7 +1352,7 @@ def _scope(groups: list[tuple[str, list[dict]]], ids: dict[int, int]) -> list[st
         entries = by_verdict.get(verdict, [])
         for entry, (x, y, angle) in zip(entries, scope_points(ring, len(entries))):
             delay = SWEEP_START + SWEEP_TIME * (180 - angle) / 180
-            lines.append(f'<a class="blip v-{_e(verdict)}" href="#item/v{ids[id(entry)]}" data-jump tabindex="-1">'
+            lines.append(f'<a class="blip v-{_e(verdict)}" href="#item/{_e(_frag(ids[entry["name"]]))}" data-jump tabindex="-1">'
                          f'<circle cx="{x}" cy="{y}" r="{DOT_R}" style="animation-delay:{delay:.2f}s">'
                          f'<title>{_e(entry["name"])} ({_e(verdict)})</title></circle></a>')
     inner = 0
@@ -1472,7 +1503,7 @@ def _card_groups(cards: list[dict], overrides: dict[str, dict], week: str) -> li
 # -- overview -----------------------------------------------------------------------------
 
 
-def _overview(groups: list[tuple[str, list[dict]]], ids: dict[int, int], latest: dict | None,
+def _overview(groups: list[tuple[str, list[dict]]], ids: dict[str, str], latest: dict | None,
               overrides: dict[str, dict], today: date) -> list[str]:
     counts = {verdict: len(group) for verdict, group in groups}
     drawn = sum(min(counts.get(verdict, 0), scope_capacity(ring)) for ring, verdict in enumerate(VERDICTS))
@@ -1625,23 +1656,67 @@ def _answer(value: str) -> str:
     return _e(value) if value == "예" else f"<strong>{_e(value)}</strong>"
 
 
-def _rule_detail(rule: int | None, rule_text: str, criteria: dict) -> list[str]:
-    """The rule that decided, then the six numbered answers; answers other than 예 are bold."""
+SOURCE_ADDRESS = re.compile(r"(?<!\]\()https?://[^\s<>\"'`)\]]+")
+
+
+def _ground_html(text: str) -> str:
+    """A card's sentence of grounds as one line of HTML; every address in it becomes the link word 출처."""
+    def short(match: re.Match) -> str:
+        url = match.group(0).rstrip(".,;:!?")
+        return f"[출처]({url})" + match.group(0)[len(url):]
+    one = render_text("- " + SOURCE_ADDRESS.sub(short, text.strip()))
+    return re.sub(r"^<ul>\n<li>|</li>\n</ul>$", "", one)
+
+
+def _split_grounds(texts: list[str]) -> tuple[dict[str, str], list[str]]:
+    """The "판정과 근거" text of a card, split into the line of each of the six questions (by the question's
+    name, without the answer word) and the text that is left over."""
+    questions = {c["question"]: c["id"] for c in CRITERIA}
+    grounds: dict[str, str] = {}
+    left: list[str] = []
+    for text in texts:
+        rest: list[str] = []
+        last = None
+        for line in text.splitlines():
+            found = re.fullmatch(r"\s*[-*] (.+?): (.*)", line)
+            if found and found.group(1) in questions and questions[found.group(1)] not in grounds:
+                last = questions[found.group(1)]
+                grounds[last] = re.sub(r"^(?:예|아니오|모름)\.?\s*", "", found.group(2)).strip()
+            elif last and line.startswith((" ", "\t")) and line.strip():
+                grounds[last] += " " + line.strip()
+            else:
+                last = None
+                rest.append(line)
+        left.append("\n".join(rest))
+    return grounds, [text for text in left if text.strip()]
+
+
+def _rule_detail(rule: int | None, rule_text: str, criteria: dict, grounds: dict[str, str] | None = None) -> list[str]:
+    """The rule that decided, then the six numbered answers; answers other than 예 are bold. With the card's
+    grounds each question shows once: its answer, then its sentence."""
     lines = []
     if rule in RULE_CONDITIONS:
         lines.append(f'<p class="rule-line"><span class="rule-no">규칙 {rule}</span>'
                      f'<span class="rule-when">{_e(RULE_CONDITIONS[rule])}</span><span>{_e(rule_text)}</span></p>')
+    if grounds:
+        lines.append('<ul class="grounds">')
+        for number, c in enumerate(CRITERIA, start=1):
+            ground = grounds.get(c["id"])
+            lines.append(f'<li><p class="ground-head"><span class="ground-q">{number}. {_e(c["question"])}</span>'
+                         f'<span class="ground-a">{_answer(str(criteria.get(c["id"], "")))}</span></p>'
+                         + (f'<p class="ground">{_ground_html(ground)}</p>' if ground else "") + "</li>")
+        return lines + ["</ul>"]
     lines.append('<dl class="answers">')
     lines += [f"<dt>{number}. {_e(c['question'])}</dt><dd>{_answer(str(criteria.get(c['id'], '')))}</dd>"
               for number, c in enumerate(CRITERIA, start=1)]
     return lines + ["</dl>"]
 
 
-def _why(human: bool, rule: int | None, rule_text: str, criteria: dict) -> list[str]:
+def _why(human: bool, rule: int | None, rule_text: str, criteria: dict, grounds: dict[str, str] | None = None) -> list[str]:
     lines = ['<details class="why">', "<summary>왜 이 판정인가</summary>", '<div class="why-body">']
     if human or not criteria:
         return lines + ["<p>사람이 정한 판정이다.</p>", "</div>", "</details>"]
-    return lines + _rule_detail(rule, rule_text, criteria) + ["</div>", "</details>"]
+    return lines + _rule_detail(rule, rule_text, criteria, grounds) + ["</div>", "</details>"]
 
 
 def _tile(value: str, count: int, action: str) -> str:
@@ -1653,7 +1728,7 @@ def _tile(value: str, count: int, action: str) -> str:
             f'<span class="tile-count"><b>{count}</b>건</span><span class="tile-do">{_e(action)}</span></button>')
 
 
-def _radar_section(groups: list[tuple[str, list[dict]]], ids: dict[int, int], tries: dict[str, str],
+def _radar_section(groups: list[tuple[str, list[dict]]], ids: dict[str, str], tries: dict[str, str],
                    skills: dict[str, tuple]) -> list[str]:
     total = sum(len(group) for _, group in groups)
     lines = ['<section id="radar">', '<div class="section-head"><h2>판정 목록</h2></div>']
@@ -1672,7 +1747,7 @@ def _radar_section(groups: list[tuple[str, list[dict]]], ids: dict[int, int], tr
             lines.append('<div class="rows">')
             for entry in group:
                 tryable = bool(tries.get(entry["name"].casefold())) and entry["verdict"] in TRY_VERDICTS
-                lines.append(_row(f"v{ids[id(entry)]}", "verdict", entry["verdict"], entry["tags"], entry["name"],
+                lines.append(_row(ids[entry["name"]], "verdict", entry["verdict"], entry["tags"], entry["name"],
                                   entry["what"], _tags_text(entry["tags"]), tryable, entry["name"].casefold() in skills))
             lines.append("</div>")
         else:
@@ -1773,8 +1848,27 @@ def _example(text: str) -> str:
     return f'<dl class="example">{box}</dl>' + render_text("\n".join(rest))
 
 
+CAUTIONS = "쓰기 전에 알아 둘 것"
+CAUTIONS_SHOWN = 4                 # a list longer than CAUTIONS_SHOWN + 1 shows this many; the rest sits in a fold
+
+
+def _fold_long_list(rendered: str) -> str:
+    """The first bullet list of rendered text; with more than CAUTIONS_SHOWN + 1 items, the first CAUTIONS_SHOWN
+    stay and the rest go in a "더 보기" fold."""
+    found = re.search(r"<ul>\n(.*?)\n</ul>", rendered, re.S)
+    items = re.findall(r"<li>.*?</li>", found.group(1), re.S) if found else []
+    if len(items) <= CAUTIONS_SHOWN + 1:
+        return rendered
+    shown, rest = items[:CAUTIONS_SHOWN], items[CAUTIONS_SHOWN:]
+    folded = (f'<ul>\n{chr(10).join(shown)}\n</ul>\n<details class="fold more"><summary>더 보기({len(rest)}개)</summary>'
+              f'\n<ul>\n{chr(10).join(rest)}\n</ul>\n</details>')
+    return rendered[:found.start()] + folded + rendered[found.end():]
+
+
 def _block(name: str, text: str) -> str:
     inner = _example(text) if name == "써 보면 이렇게" else render_text(text)
+    if name == CAUTIONS:
+        inner = _fold_long_list(inner)
     return f'<section class="{SECTION_CLASS.get(name, "block")}"><h4>{_e(name)}</h4>{inner}</section>'
 
 
@@ -1800,7 +1894,10 @@ def _safety(report: dict, with_rows: bool) -> list[str]:
             lines.append(f'<li class="check"><span class="status s-{row["state"]}">'
                          f'{_e(safety.STATE_LABELS[row["state"]])}</span><b class="check-name">{_e(row["name"])}</b>'
                          f'<p class="check-text">{_e(row["text"])}</p>'
-                         + (f'<p class="check-numbers">{_e(row["numbers"])}</p>' if row["numbers"] else "") + "</li>")
+                         + (f'<p class="check-numbers">{_e(row["numbers"])}</p>' if row["numbers"] else "")
+                         + (f'<details class="fold check-tags"><summary>분석기가 찾은 표시 {len(row["tags"])}개 보기</summary>'
+                            '<ul class="tag-list">' + "".join(f"<li>{_e(tag)}</li>" for tag in row["tags"])
+                            + "</ul></details>" if row["tags"] else "") + "</li>")
         lines += ["</ul>", f'<p class="check-limit">{_e(safety.LIMITS)}</p>', "</details>"]
     return lines + ["</section>"]
 
@@ -1846,10 +1943,12 @@ def _card_detail(card: dict, overrides: dict[str, dict], week: str, home: str, t
     lines += [_block(name, text) for name, text in extra]
     lines += ["</div>", '<details class="fold">', "<summary>판정과 근거</summary>", '<div class="fold-body">',
               '<section class="detail-part">', "<h4>판정 이유</h4>", f'<p class="reason">{_e(card["reason"])}</p>']
+    texts = slots.get("판정과 근거", [])
+    grounds, texts = ({}, texts) if human or not card["criteria"] else _split_grounds(texts)
     if not human:
-        lines += _why(False, card["rule"], card["rule_text"], card["criteria"])
+        lines += _why(False, card["rule"], card["rule_text"], card["criteria"], grounds)
     lines.append("</section>")
-    lines += [f'<div class="prose">{render_text(text)}</div>' for text in slots.get("판정과 근거", [])]
+    lines += [f'<div class="prose">{render_text(text)}</div>' for text in texts]
     # The card's own `scan:` line only when there is no evidence file; the safety part above replaces it otherwise.
     facts = [("보안 검사", "" if evidence else card["scan"]), ("확인", card["checked"])]
     if any(value for _, value in facts):
@@ -1865,8 +1964,7 @@ def _card_detail(card: dict, overrides: dict[str, dict], week: str, home: str, t
     return [line for line in lines if line] + ["</article>", "</div>"]
 
 
-def _entry_detail(entry: dict, number: int, today: date, try_id: str, card_id: str, skill: tuple | None = None) -> list[str]:
-    detail_id = f"v{number}"
+def _entry_detail(entry: dict, detail_id: str, today: date, try_id: str, card_id: str, skill: tuple | None = None) -> list[str]:
     facts = [_e(INSTALL_TEXT.get(entry["install"], "")), f"{_e(entry['judged_by'])} 판정",
              f"확인 {entry['checked'].isoformat()}"]
     meta = "".join(f"<li>{value}</li>" for value in facts if value)
@@ -1889,7 +1987,7 @@ def _entry_detail(entry: dict, number: int, today: date, try_id: str, card_id: s
     return [line for line in lines if line] + ["</article>", "</div>"]
 
 
-def _library(issues: list[dict], overrides: dict[str, dict], groups: list[tuple[str, list[dict]]], ids: dict[int, int],
+def _library(issues: list[dict], overrides: dict[str, dict], groups: list[tuple[str, list[dict]]], ids: dict[str, str],
              today: date, tries: dict[str, str], newest: dict[str, str], skills: dict[str, tuple]) -> list[str]:
     """Every card and every verdict-list entry in full. The rows link here; the script shows one at a time."""
     lines = ['<div class="library" id="library">', '<div class="section-head"><h2>카드 전체</h2></div>',
@@ -1906,11 +2004,30 @@ def _library(issues: list[dict], overrides: dict[str, dict], groups: list[tuple[
         for entry in entries:
             key = entry["name"].casefold()
             try_id = tries.get(key, "") if entry["verdict"] in TRY_VERDICTS else ""
-            lines += _entry_detail(entry, ids[id(entry)], today, try_id, newest.get(key, ""), skills.get(key))
+            lines += _entry_detail(entry, ids[entry["name"]], today, try_id, newest.get(key, ""), skills.get(key))
     return lines + ["</div>"]
 
 
 # -- criteria -------------------------------------------------------------------------------
+
+
+WORDS = (("관련도", "눈여겨볼 소식이 업무와 가까운 정도다. 0에서 5까지 적는다."),
+         ("설치 필요, 설치 없이 사용", "내 PC나 서버에 설치해야 쓰는지, 접속만 하면 쓰는지를 적는다."),
+         ("공통", "직군을 가리지 않고 쓸 만한 것이다. 어느 직군을 골라도 보인다."),
+         ("AI 판정, 사람 판정", "AI 판정은 AI가 답한 여섯 질문에서 규칙이 낸 판정이다. 사람 판정은 사람이 정하거나 바꾼 판정이다."),
+         ("확인한 지 오래됨", f"내용을 마지막으로 확인한 지 {STALE_DAYS}일이 넘었다. 지금은 다를 수 있다."),
+         ("실행에 쓰는 부품", "도구가 돌 때 쓰는 부품이다. 개발할 때만 쓰는 부품과 나눠서 본다."),
+         ("위험도가 아직 매겨지지 않은 취약점", "알려진 보안 구멍인데 위험도 점수가 아직 붙지 않은 것이다. 치명일 수도 있어 사람이 읽는다."))
+
+
+def _meaning(criterion: dict, key: str, word: str) -> str:
+    """One answer of a question as the list row `예`, `아니오` or `모름` with its meaning; a meaning with several
+    conditions (`yes_items`) is a list."""
+    if key == "yes" and criterion.get("yes_items"):
+        items = "".join(f"<li>{_e(item)}</li>" for item in criterion["yes_items"])
+        return (f'<li><strong>{word}</strong><span class="yes-text">{_e(criterion["yes_lead"])}</span>'
+                f'<ul class="yes-items">{items}</ul></li>')
+    return f"<li><strong>{word}</strong>{_e(criterion[key])}</li>"
 
 
 def _criteria_section() -> list[str]:
@@ -1923,25 +2040,20 @@ def _criteria_section() -> list[str]:
              "</section>", '<section class="block">', "<h3>여섯 질문</h3>", '<div class="questions">']
     for number, c in enumerate(CRITERIA, start=1):
         lines += ["<div>", f"<h4>{number}. {_e(c['question'])}</h4>", '<ul class="meanings">',
-                  *(f"<li><strong>{word}</strong>{_e(c[key])}</li>" for key, word in ANSWER_KEYS), "</ul>", "</div>"]
+                  *(_meaning(c, key, word) for key, word in ANSWER_KEYS), "</ul>", "</div>"]
     lines += ["</div>", "</section>", '<section class="block">', "<h3>규칙 순서</h3>",
               render_text("위에서부터 보고 처음 맞는 규칙이 판정을 낸다."), '<ol class="rules">',
-              *(f'<li><span class="rule-no">규칙 {number}</span><span class="rule-when">{_e(RULE_CONDITIONS[number])}</span>'
-                f'<span class="rule-then">{_badge(verdict)}<span>{_e(sentence)}</span></span></li>'
+              *(f'<li class="rule"><span class="rule-no">규칙 {number}</span>'
+                f'<span class="rule-when">{_e(RULE_CONDITIONS[number])}</span>'
+                f'<span class="rule-badge">{_badge(verdict)}</span><span class="rule-then">{_e(sentence)}</span></li>'
                 for number, verdict, sentence in RULES), "</ol>", "</section>",
-              '<section class="block">', "<h3>판정별 뜻</h3>", '<ul class="legend">']
+              '<section class="block">', "<h3>판정별 뜻</h3>", '<dl class="terms legend">']
     for verdict, (meaning, action) in VERDICT_INFO.items():
-        lines.append(f'<li class="legend-row">{_badge(verdict)}'
-                     f'<div><p>{_e(meaning)}</p><p class="do">할 일: {_e(action)}</p></div></li>')
-    lines += ["</ul>", "</section>",
-              '<section class="block">', "<h3>낱말 풀이</h3>", '<dl class="words">',
-              "<dt>관련도</dt><dd>눈여겨볼 소식이 업무와 가까운 정도다. 0에서 5까지 적는다.</dd>",
-              "<dt>설치 필요, 설치 없이 사용</dt><dd>내 PC나 서버에 설치해야 쓰는지, 접속만 하면 쓰는지를 적는다.</dd>",
-              "<dt>공통</dt><dd>직군을 가리지 않고 쓸 만한 것이다. 어느 직군을 골라도 보인다.</dd>",
-              "<dt>AI 판정, 사람 판정</dt><dd>AI 판정은 AI가 답한 여섯 질문에서 규칙이 낸 판정이다. "
-              "사람 판정은 사람이 정하거나 바꾼 판정이다.</dd>",
-              f"<dt>확인한 지 오래됨</dt><dd>내용을 마지막으로 확인한 지 {STALE_DAYS}일이 넘었다. 지금은 다를 수 있다.</dd>",
-              "</dl>", "</section>", "</div>", "</section>"]
+        lines.append(f'<dt>{_badge(verdict)}</dt><dd><p>{_e(meaning)}</p><p class="do">할 일: {_e(action)}</p></dd>')
+    lines += ["</dl>", "</section>", '<section class="block">', "<h3>낱말 풀이</h3>", '<dl class="terms words">']
+    for term, meaning in WORDS:
+        lines.append(f"<dt>{_e(term)}</dt><dd><p>{_e(meaning)}</p></dd>")
+    lines += ["</dl>", "</section>", "</div>", "</section>"]
     return lines
 
 
@@ -1959,8 +2071,7 @@ def render_site(entries: list[dict], issues: list[dict], today: date) -> str:
     verdicts = [*VERDICTS, *sorted({e["verdict"] for e in entries} - set(VERDICTS))]
     groups = [(verdict, sorted((e for e in entries if e["verdict"] == verdict), key=lambda e: e["name"].casefold()))
               for verdict in verdicts]
-    ids = {id(entry): number for number, entry in
-           enumerate((entry for _, group in groups for entry in group), start=1)}
+    ids = entry_ids(entries)
     tries: dict[str, str] = {}                            # card name -> id of its newest card with a try button
     newest: dict[str, str] = {}                           # card name -> id of its newest card
     skills: dict[str, tuple] = {}                         # card name -> (kind, count, url) of its newest skill card

@@ -132,7 +132,7 @@ def test_rule_conditions_text():
 
 def test_changed_cells():
     by_id = {c["id"]: c for c in CRITERIA}
-    assert by_id["fit"]["yes"] == "운영 문서(CONTEXT.md)에 적힌 직군 업무 가운데 구체적인 업무를 하나 이상 댈 수 있다"
+    assert by_id["fit"]["yes"] == "이 화면의 직군 설명에 적힌 업무 가운데 구체적인 업무를 하나 이상 댈 수 있다"
     assert by_id["proof"]["unknown"] == "아직 써 보지 않았다. 써 본 기록이 없으면 AI는 언제나 이 답을 쓴다"
 
 

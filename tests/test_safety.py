@@ -127,7 +127,7 @@ def test_unscored_runtime_vulnerabilities_need_a_reader():
     result = summarize(clean(deps__vulns=5, deps__runtime_critical=0, deps__unscored=5), GITHUB, today=TODAY)
     deps = row(result, "의존성")
     assert deps["state"] == "read" and "위험도를 모르는 취약점 5건" in deps["text"]
-    assert "점수 없는 취약점 5건" in deps["numbers"] and result["level"] == "read"
+    assert "위험도가 아직 매겨지지 않은 취약점 5건" in deps["numbers"] and result["level"] == "read"
 
 
 def test_half_empty_evidence_is_unknown():
@@ -185,7 +185,7 @@ def test_data_out_signals_and_how_to_turn_them_off():
     assert hosts_only["state"] == "read" and "외부 주소 1곳" in hosts_only["text"]
     assert "문서 링크" not in hosts_only["text"]
     tags = row(summarize(clean(net__tags=["OS.Network.Connection.Inbound.HTTP"]), GITHUB, today=TODAY), "외부 전송")
-    assert tags["state"] == "read" and "OS.Network.Connection.Inbound.HTTP" in tags["text"]
+    assert tags["state"] == "read" and tags["tags"] == ["OS.Network.Connection.Inbound.HTTP"]
     cut = summarize(clean(net__truncated="예"), GITHUB, today=TODAY)
     assert row(cut, "외부 전송")["state"] == "unknown"
     told = clean(net__telemetry=["telemetry"])
@@ -307,3 +307,45 @@ def test_summary_never_says_more_than_the_rules(base, operator):
         assert result["level"] != "ok", (answer, result)
     if answer and answer[1] in ("clean-ok-reviewed", "clean-ok-reviewed-none"):
         assert row(result, "스킬 검사")["state"] == "ok", (answer, result)
+
+
+# --- v0.6.2 Task 1: plain names, tags kept out of the sentence ---
+
+PLAIN_REQUIRED = ["scan.complete", "scan.applies", "scan.code_high", "scan.code_critical", "scan.coverage", "scan.top",
+                  "scan.recommendation", "deps.applies", "deps.runtime_critical", "deps.unscored", "deps.top",
+                  "repo.kind", "repo.last_commit", "repo.license", "check.archived", "check.advisories",
+                  "operator.scan_reviewed", "operator.scan_code_critical", "operator.scan_code_high",
+                  "operator.scan_recommendation", "operator.scan_tool", "operator.scan_date", "operator.data_out",
+                  "none", "skills", "marketplace", "DO_NOT_INSTALL", "CAUTION", "SAFE"]
+
+
+def test_plain_names_cover_the_evidence_fields_and_values():
+    for key in PLAIN_REQUIRED:
+        assert safety.PLAIN.get(key), key
+        assert safety.PLAIN[key] != key and "우리" not in safety.PLAIN[key]
+    assert safety.plain("scan.complete") == "스킬 검사를 끝까지 했나"
+    assert safety.plain("none") == "스킬 폴더가 없는 저장소"
+    assert safety.plain("marketplace") == "스킬 모음 저장소"
+    assert safety.plain("skills") == "스킬 폴더가 있는 저장소"
+    assert safety.plain("DO_NOT_INSTALL") == "설치하지 말 것"
+
+
+def test_plain_gives_back_what_it_does_not_know_and_reads_field_equals_value():
+    assert safety.plain("no.such.key") == "no.such.key" and safety.plain("") == ""
+    assert safety.plain("repo.kind=none") == "스킬 폴더가 없는 저장소"
+    assert safety.plain("repo.kind=unheard") == "repo.kind=unheard"
+
+
+def test_data_out_sentence_leaves_the_tag_names_out_and_keeps_them_in_the_row():
+    tags = ["AI.Library.GenerativeAI", "CloudServices.Code.CI.Microsoft.Azure"]
+    net = row(summarize(clean(net__tags=tags, net__signals=2), GITHUB, today=TODAY), "외부 전송")
+    assert net["state"] == "read" and net["tags"] == tags
+    assert "AI.Library" not in net["text"] and "CloudServices" not in net["text"]
+    assert "AI.Library" not in net["numbers"] and "분석기가 찾은 표시 2" in net["numbers"]
+    assert row(summarize(clean(), GITHUB, today=TODAY), "외부 전송")["tags"] == []
+
+
+def test_the_dependency_numbers_say_not_yet_rated_instead_of_no_score():
+    result = summarize(clean(deps__vulns=5, deps__runtime_critical=0, deps__unscored=5), GITHUB, today=TODAY)
+    assert "위험도가 아직 매겨지지 않은 취약점 5건" in row(result, "의존성")["numbers"]
+    assert "점수 없는" not in row(result, "의존성")["numbers"]

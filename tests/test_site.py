@@ -194,7 +194,7 @@ def details(page):
 
 def item_html(page, name):
     """The detail of the verdict-list entry with this name."""
-    matches = [outer for id_, outer in details(page).items() if re.fullmatch(r"v\d+", id_) and f">{esc(name)}</a>" in outer]
+    matches = [outer for id_, outer in details(page).items() if id_.startswith("r-") and f">{esc(name)}</a>" in outer]
     assert len(matches) == 1, name
     return matches[0]
 
@@ -515,7 +515,7 @@ def test_overview_says_what_the_page_is():
 def test_scope_draws_one_dot_per_entry_and_links_to_it():
     entries = [entry("나", "시범"), entry("가", "시범"), entry("다", "보류"), human("라", "채택")]
     page = render(entries)
-    blips = re.findall(r'<a class="blip v-(\S+)" href="#item/(v\d+)" data-jump tabindex="-1">'
+    blips = re.findall(r'<a class="blip v-(\S+)" href="#item/(r-[^"]+)" data-jump tabindex="-1">'
                        r'<circle [^>]*><title>([^<]*)</title></circle></a>', page)
     assert [(v, t) for v, _, t in blips] == [("채택", "라 (채택)"), ("시범", "가 (시범)"), ("시범", "나 (시범)"),
                                              ("보류", "다 (보류)")]
@@ -627,7 +627,7 @@ def test_verdict_entry_shows_everything_a_reader_needs():
     for c in CRITERIA:
         assert esc(c["question"]) in item
     assert item.count("<dd>예</dd>") == 5 and item.count("<dd><strong>모름</strong></dd>") == 1
-    assert re.search(r'id="v\d+"', item) and 'data-home="radar"' in item
+    assert re.search(r'id="r-[^"]+"', item) and 'data-home="radar"' in item
     (row,) = [o for a, o in rows(page, "verdict") if row_name(o) == "가"]
     assert 'data-verdict="시범"' in row and 'data-tags="SW"' in row and "무엇" in row
     person = item_html(page, "나")
@@ -652,8 +652,8 @@ def test_groups_follow_verdict_order_and_say_when_empty():
     page = render([entry("나"), entry("가"), entry("다", "보류")])
     groups = re.findall(r'data-group="([^"]+)"', section(page, "radar"))
     assert groups == list(VERDICTS)
-    assert [a["href"] for a, _ in rows(page, "verdict")] == ["#item/v1", "#item/v2", "#item/v3"]
-    assert [i for i in details(page)] == ["v1", "v2", "v3"]
+    assert [a["href"] for a, _ in rows(page, "verdict")] == ["#item/r-가", "#item/r-나", "#item/r-다"]
+    assert [i for i in details(page)] == ["r-가", "r-나", "r-다"]
     assert "아직 채택 판정을 받은 것이 없다." in page and "아직 시범 판정을 받은 것이 없다." not in page
     assert "아직 판정이 없다." in render([])
 
@@ -867,7 +867,10 @@ def test_criteria_section_comes_from_rubric():
         assert f"badge v-{verdict}" in help_html and esc(meaning) in help_html and esc(action) in help_html
     for c in CRITERIA:
         for key in ("question", "yes", "no", "unknown"):
-            assert esc(c[key]) in help_html
+            if key == "yes" and c.get("yes_items"):
+                assert esc(c["yes_lead"]) in help_html and all(esc(item) in help_html for item in c["yes_items"])
+            else:
+                assert esc(c[key]) in help_html
     for _, _, sentence in RULES:
         assert esc(sentence) in help_html
     for word in ["관련도", "설치 필요", "공통", "AI 판정", "사람 판정", "확인한 지 오래됨"]:
@@ -876,7 +879,7 @@ def test_criteria_section_comes_from_rubric():
 
 
 def test_criteria_lists_verdicts_in_order():
-    help_html = between(criteria_html(), '<ul class="legend">', "</ul>")
+    help_html = between(criteria_html(), '<dl class="terms legend">', "</dl>")
     positions = [help_html.index(f'<span class="badge v-{v}">{v}</span>') for v in VERDICT_INFO]
     assert positions == sorted(positions)
 
@@ -886,7 +889,7 @@ def test_criteria_numbers_questions_and_shows_conditions():
     for number, c in enumerate(CRITERIA, start=1):
         assert f"{number}. {esc(c['question'])}" in help_html
     for number, verdict, sentence in RULES:
-        row = re.search(rf"<li>.*?{re.escape(esc(RULE_CONDITIONS[number]))}.*?</li>", help_html).group(0)
+        row = re.search(rf"<li[^>]*>.*?{re.escape(esc(RULE_CONDITIONS[number]))}.*?</li>", help_html).group(0)
         assert row.index(esc(RULE_CONDITIONS[number])) < row.index(f"badge v-{verdict}") < row.index(esc(sentence))
         assert f"규칙 {number}" in row
     assert "처음 맞는 것" in help_html
@@ -951,7 +954,7 @@ def test_crowded_caption_counts_only_the_five_verdicts():
 
 
 def test_dots_are_all_in_by_two_seconds():
-    page = render([human(f"도구{i:02d}", v) for v in VERDICTS for i in range(site.scope_capacity(VERDICTS.index(v)))])
+    page = render([human(f"{v}{i:02d}", v) for v in VERDICTS for i in range(site.scope_capacity(VERDICTS.index(v)))])
     delays = [float(d) for d in re.findall(r"animation-delay:(\d+\.\d\d)s", page)]
     assert len(delays) == sum(site.scope_capacity(r) for r in range(5))
     assert max(delays) + site.BLIP_TIME <= 2.0
@@ -1328,3 +1331,143 @@ def test_trial_still_works_with_the_new_layout():
     assert "바로 써 보기" in shown and try_buttons(page)
     assert shown.index("<h4>시작하는 법</h4>") < shown.index('<details class="trial">') < shown.index(
         "<summary>판정과 근거</summary>")
+
+
+# -- v0.6.2 Task 1: fixed addresses, criteria tab, card detail text shape --------------------------
+
+
+def test_entry_ids_follow_the_slug_rule():
+    ids = site.entry_ids([{"name": "Graphify"}, {"name": "MCP 공식 참조 서버 v2.7.0 (git, fetch, time)"},
+                          {"name": "!!!"}, {"name": "???"}, {"name": "a b"}, {"name": "a-b"}, {"name": "Z__z"}])
+    assert ids["Graphify"] == "r-graphify"
+    assert ids["MCP 공식 참조 서버 v2.7.0 (git, fetch, time)"] == "r-mcp-공식-참조-서버-v2-7-0-git-fetch-time"
+    assert ids["!!!"] == "r-entry" and ids["???"] == "r-entry-2"
+    assert ids["a b"] == "r-a-b" and ids["a-b"] == "r-a-b-2"
+    assert ids["Z__z"] == "r-z-z"
+
+
+def test_a_name_keeps_its_address_when_the_verdict_changes():
+    before = render([entry("가", "시범"), entry("나", "채택"), entry("다", "보류")])
+    after = render([entry("가", "보류"), entry("나", "시범"), entry("다", "채택")])
+    def hrefs(page):
+        return {row_name(outer): attrs["href"] for attrs, outer in rows(page, "verdict")}
+    assert hrefs(before) == hrefs(after) == {"가": "#item/r-가", "나": "#item/r-나", "다": "#item/r-다"}
+    assert not re.search(r"item/v\d", before) and not re.search(r'id="v\d', before)
+
+
+def test_every_place_of_an_entry_uses_the_same_address():
+    entries = [entry("Tool"), entry("Other", "채택")]
+    page = render(entries, [week("2026-W50", [trial_card("Tool", body=NEW_BODY)])])
+    blips = re.findall(r'<a class="blip [^"]*" href="(#item/[^"]+)"', page)
+    assert sorted(blips) == sorted(attrs["href"] for attrs, _ in rows(section(page, "radar")))
+    assert set(details(page)) >= {"r-tool", "r-other"}
+    detail = details(page)["r-tool"]
+    assert re.search(r'<a class="control" href="#item/c-2026-W50-[^"]+">소개 카드 보기</a>', detail)
+    assert 'aria-labelledby="r-tool-title"' in detail and 'id="r-tool-title"' in detail
+
+
+def test_criteria_rule_rows_have_one_shape_and_the_badge_cannot_shrink():
+    page = render([entry()])
+    help_html = criteria_html(page)
+    rules = re.findall(r'<li class="rule">.*?</li>', between(help_html, '<ol class="rules">', "</ol>"), re.S)
+    assert len(rules) == len(RULES)
+    shapes = {re.sub(r"v-\S+?\"", 'v-x"', re.sub(r">[^<]*<", "><", rule)) for rule in rules}
+    assert len(shapes) == 1
+    for number, verdict, sentence in RULES:
+        rule = rules[number - 1]
+        assert rule.index("rule-when") < rule.index("rule-badge") < rule.index("rule-then")
+        assert rule.count('class="badge') == 1
+    style = collect(page).code["style"]
+    blocks = " ".join(re.findall(r"\.rules \.badge[^{]*\{([^}]*)\}", style))
+    assert "flex-shrink: 0" in blocks and "white-space: nowrap" in blocks
+
+
+def test_criteria_question_five_lists_its_three_conditions_and_names_no_file():
+    help_html = criteria_html()
+    assert "CONTEXT.md" not in text_of(help_html)
+    start = help_html.index("5. ")
+    block = help_html[start:help_html.index("</div>", start)]
+    assert block.count("<li>") == 3 + 3                     # the three answers, three of them inside 예 as a list
+    yes_list = between(block, '<ul class="yes-items">', "</ul>")
+    assert yes_list.count("<li>") == 3
+    assert "최근 1년 안에 갱신" in yes_list and "고쳐지지 않은 보안 문제" in yes_list and "보안 검사 결과" in yes_list
+
+
+def test_verdict_meanings_and_words_share_one_definition_list_shape():
+    help_html = criteria_html()
+    assert help_html.count('<dl class="terms') == 2
+    for name in ("legend", "words"):
+        part = between(help_html, f'<dl class="terms {name}">', "</dl>")
+        assert part.count("<dt>") == part.count("<dd>") >= 4
+        assert re.fullmatch(r"(?s)<dl[^>]*>\s*(<dt>.*?</dt>\s*<dd>.*?</dd>\s*)+</dl>", part)
+    assert "<dt>관련도</dt>" in help_html and 'class="do"' in help_html
+
+
+def test_row_summary_shows_two_lines_on_every_width():
+    style = collect(render([entry()])).code["style"]
+    base = re.search(r"\n\.row-line \{([^}]*)\}", style).group(1)
+    assert "-webkit-line-clamp: 2" in base and "white-space: nowrap" not in base
+
+
+GROUND_BODY = ("## 판정과 근거\n\n"
+               "- 지금 쓸 수 있는 물건인가: 예. v1.6.7이 나와 있다. https://github.com/own/repo/releases/tag/v1.6.7\n"
+               "- 업무에 쓸 곳이 있는가: 예. SW 직군에 댈 수 있다.\n"
+               "- 사내 자료를 밖으로 보내지 않고 쓸 수 있는가: 예. 내 PC에서 돈다. (https://github.com/own/repo#telemetry)\n"
+               "- 출처와 이용 조건이 확인되는가: 예. MIT이다.\n"
+               "- 알려진 결격 사유가 없는가: 모름. 보안 검사 결과가 없다.\n"
+               "- 사내에서 써 보고 효과를 확인했는가: 모름. 아직 써 보지 않았다.\n\n"
+               "## 출처\n\n- [저장소](https://github.com/own/repo) (2026-12-12)\n")
+
+
+def test_why_shows_each_question_once_with_its_grounds_and_short_source_links():
+    criteria = dict(GOOD, clean="모름")
+    shown = first_card(render([], [week("2026-W50", [card("가", body=GROUND_BODY, criteria=criteria)])]))
+    grounds = fold(shown, "판정과 근거")
+    for c in CRITERIA:
+        assert grounds.count(esc(c["question"])) == 1, c["question"]
+    assert "<strong>모름</strong>" in grounds and "v1.6.7이 나와 있다." in grounds
+    assert ">https://" not in grounds and grounds.count(">출처</a>") == 2
+    assert 'href="https://github.com/own/repo/releases/tag/v1.6.7"' in grounds
+    assert "규칙 9" in grounds                                   # the rule line stays
+
+
+def test_why_keeps_the_card_text_it_cannot_split():
+    shown = first_card(render([], [week("2026-W50", [card("가", body=OLD_BODY)])]))
+    assert "옛 근거다." in fold(shown, "판정과 근거") and "6. " in fold(shown, "판정과 근거")
+
+
+NET_EVIDENCE = {**CLEAN_EVIDENCE, "net": {**CLEAN_EVIDENCE["net"], "signals": 3, "tags": [
+    "AI.Library.GenerativeAI", "CloudServices.Code.CI.Microsoft.Azure", "OS.Network.Connection.Http"]}}
+
+
+def test_safety_sentence_has_no_tag_names_and_the_tags_sit_in_a_fold():
+    shown = first_card(render([], [week("2026-W50", [card("가", url="https://github.com/own/repo", body=NEW_BODY,
+                                                          evidence=NET_EVIDENCE)])]))
+    rows_part = fold(between(shown, '<section class="safety', "</section>"), "점검 항목 보기")
+    (tags,) = re.findall(r'<details class="fold check-tags">.*?</details>', rows_part, re.S)
+    assert "<summary>분석기가 찾은 표시 3개 보기</summary>" in tags
+    assert not re.match(r"<details[^>]*\bopen\b", tags)
+    for name in ("AI.Library.GenerativeAI", "CloudServices.Code.CI.Microsoft.Azure", "OS.Network.Connection.Http"):
+        assert name in tags
+    outside = rows_part.replace(tags, "")
+    assert "AI.Library." not in outside and "CloudServices." not in outside and "OS.Network." not in outside
+
+
+def warn_block(count):
+    items = "\n".join(f"- 알아 둘 것 {n}." for n in range(1, count + 1))
+    body = f"## 쓰기 전에 알아 둘 것\n\n{items}\n\n## 시작하는 법\n\n설치한다.\n"
+    shown = first_card(render([], [week("2026-W50", [card("가", body=body)])]))
+    return between(shown, '<section class="block block-warn">', "</section>")
+
+
+def test_long_cautions_show_four_and_fold_the_rest():
+    six = warn_block(6)
+    folded = fold(six, "더 보기(2개)")
+    assert folded.count("<li>") == 2 and "알아 둘 것 5." in folded and "알아 둘 것 6." in folded
+    assert six.replace(folded, "").count("<li>") == 4 and not re.match(r"<details[^>]*\bopen\b", folded)
+    assert "<details" not in warn_block(5) and warn_block(5).count("<li>") == 5
+
+
+def test_card_skill_forbids_commands_inside_start_sentences():
+    text = (ROOT / "skills" / "radar-card" / "SKILL.md").read_text(encoding="utf-8")
+    assert "시작하는 법의 문장 안에 명령을 넣지 않는다. 명령은 명령 상자에만 둔다." in text

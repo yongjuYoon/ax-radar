@@ -27,6 +27,35 @@ GITHUB = re.compile(r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 RECOMMENDATION_TEXT = {"SAFE": "설치해도 됨", "CAUTION": "주의", "DO_NOT_INSTALL": "설치하지 말 것"}
 SKILL_KINDS = ("skills", "plugin", "marketplace")
 SECTIONS = ("repo", "scan", "deps", "net", "operator")
+# Plain Korean names for evidence fields (`section.field`, as the rules and the operator page name them) and for the
+# values that are identifiers (`none`, `DO_NOT_INSTALL`). Both pages use them wherever a field or a value would
+# otherwise show as an identifier. Labels follow the operator page's own. `plain` looks a value up by its bare
+# name, or as `field=value` (`repo.kind=none`), and gives the key back unchanged when the table has nothing.
+PLAIN = {
+    "repo.kind": "저장소 형태", "repo.last_commit": "마지막 커밋", "repo.license": "라이선스",
+    "scan.applies": "보안 검사 대상인가", "scan.complete": "스킬 검사를 끝까지 했나",
+    "scan.code_critical": "실행 코드의 치명(CRITICAL) 지적 수", "scan.code_high": "실행 코드의 높음(HIGH) 지적 수",
+    "scan.coverage": "검사 범위(%)", "scan.top": "실행 코드 주요 지적", "scan.recommendation": "검사 권고",
+    "deps.applies": "의존성 검사 대상인가", "deps.runtime_critical": "실행에 쓰는 부품의 치명 취약점 수",
+    "deps.unscored": "실행에 쓰는 부품의 위험도가 아직 매겨지지 않은 취약점 수", "deps.top": "의존성 주요 취약점",
+    "check.archived": "보관 처리됐나", "check.advisories": "고쳐지지 않은 보안 공지가 있나",
+    "operator.scan_reviewed": "보안 검토(사람)", "operator.scan_code_critical": "그 검사의 실행 코드 치명 지적 수",
+    "operator.scan_code_high": "그 검사의 실행 코드 높음 지적 수", "operator.scan_recommendation": "그 검사의 권고",
+    "operator.scan_tool": "다른 곳에서 한 검사", "operator.scan_date": "그 검사를 한 날",
+    "operator.data_out": "자료가 밖으로 나가나",
+    "none": "스킬 폴더가 없는 저장소", "skills": "스킬 폴더가 있는 저장소", "plugin": "플러그인 저장소",
+    "marketplace": "스킬 모음 저장소",
+    "SAFE": RECOMMENDATION_TEXT["SAFE"], "CAUTION": RECOMMENDATION_TEXT["CAUTION"],
+    "DO_NOT_INSTALL": RECOMMENDATION_TEXT["DO_NOT_INSTALL"],
+}
+
+
+def plain(key: str) -> str:
+    """The plain name of an evidence field or value; `key` itself when the table has none."""
+    if key in PLAIN:
+        return PLAIN[key]
+    _, equals, value = key.partition("=")
+    return PLAIN.get(value, key) if equals else key
 
 
 def _part(evidence: dict, name: str) -> dict:
@@ -64,8 +93,9 @@ def _pick(operator: dict, repo: dict, name: str, allowed: tuple[str, ...]) -> st
     return None
 
 
-def _row(name: str, state: str, text: str, numbers: str = "") -> dict:
-    return {"name": name, "state": state, "text": text, "numbers": numbers}
+def _row(name: str, state: str, text: str, numbers: str = "", tags: list[str] | None = None) -> dict:
+    """`tags` are the code analyser's marks, kept out of the sentence; the pages fold them away."""
+    return {"name": name, "state": state, "text": text, "numbers": numbers, "tags": tags or []}
 
 
 def meta_unknown_text(repo: dict) -> str:
@@ -182,7 +212,7 @@ def deps_row(deps: dict, operator: dict) -> dict:
     critical, high, unscored = _count(deps.get("critical")), _count(deps.get("high")), _count(deps.get("unscored")) or 0
     numbers = (f"알려진 취약점 {vulns}건" + (f"(치명 {critical}, 높음 {high})" if critical is not None and high is not None
                                        else "") + f" · 실행에 쓰는 부품의 치명 {runtime}건"
-               + (f" · 실행에 쓰는 부품의 점수 없는 취약점 {unscored}건" if unscored else ""))
+               + (f" · 실행에 쓰는 부품의 위험도가 아직 매겨지지 않은 취약점 {unscored}건" if unscored else ""))
     if (runtime or unscored) and operator.get("scan_reviewed") == "예":
         return _row(name, "ok", "실행에 쓰는 부품의 취약점을 사람이 검토했다(읽고 문제없다고 봤다).", numbers)
     found = []
@@ -211,13 +241,13 @@ def net_row(net: dict, operator: dict) -> dict:
                                      f"외부 AI 주소 {len(models)}" if models else "",
                                      f"AI 연결 부품 {len(sdks)}" if sdks else "",
                                      f"코드에 적힌 외부 주소 {len(hosts)}" if hosts else "",
-                                     f"기능 태그 {len(tags)}" if tags else "") if n)
+                                     f"분석기가 찾은 표시 {len(tags)}개" if tags else "") if n)
     if operator.get("data_out") == "있음":
-        return _row(name, "read", "운영자가 확인했다: 쓰면 자료가 밖으로 나간다. 무엇이 나가는지 읽고 쓴다.", numbers)
+        return _row(name, "read", "운영자가 확인했다: 쓰면 자료가 밖으로 나간다. 무엇이 나가는지 읽고 쓴다.", numbers, tags)
     if operator.get("data_out") == "없음":
-        return _row(name, "ok", "운영자가 확인했다: 사내 자료가 밖으로 나가지 않는다.", numbers)
+        return _row(name, "ok", "운영자가 확인했다: 사내 자료가 밖으로 나가지 않는다.", numbers, tags)
     if net.get("checked") != "예":
-        return _row(name, "unknown", "밖으로 자료를 보내는 코드가 있는지 점검하지 못했다.", numbers)
+        return _row(name, "unknown", "밖으로 자료를 보내는 코드가 있는지 점검하지 못했다.", numbers, tags)
     found = []
     if telemetry:
         found.append("사용 통계를 보내는 코드가 있다.")
@@ -227,17 +257,17 @@ def net_row(net: dict, operator: dict) -> dict:
     if hosts:
         found.append(f"코드에 외부 주소 {len(hosts)}곳({', '.join(hosts[:2])})이 적혀 있다.")
     if tags:
-        found.append(f"코드 분석기가 네트워크·AI·클라우드 기능 표시를 찾았다({', '.join(tags[:3])}).")
+        found.append("코드 분석기가 외부 연결, AI 사용, 클라우드 서비스로 보이는 부분도 찾았다.")
     if not found and signals:
         found.append(f"밖으로 나가는 신호 {signals}개를 찾았다.")
     if found:
         off = ""
         if telemetry or models or sdks:
             off = f" 끄는 방법: {', '.join(opt_out[:3])}." if opt_out else " 끄는 방법은 찾지 못했다."
-        return _row(name, "read", " ".join(found) + " 무엇을 보내는지 사람이 본다." + off, numbers)
+        return _row(name, "read", " ".join(found) + " 무엇을 보내는지 사람이 본다." + off, numbers, tags)
     if net.get("truncated") == "예":
-        return _row(name, "unknown", "파일이 많아 점검이 중간에 멈췄다. 신호가 없다는 뜻이 아니다.", numbers)
-    return _row(name, "ok", "외부 주소, 사용 통계, 외부 AI 서비스로 보내는 코드를 찾지 못했다.", numbers)
+        return _row(name, "unknown", "파일이 많아 점검이 중간에 멈췄다. 신호가 없다는 뜻이 아니다.", numbers, tags)
+    return _row(name, "ok", "외부 주소, 사용 통계, 외부 AI 서비스로 보내는 코드를 찾지 못했다.", numbers, tags)
 
 
 def review_causes(evidence: dict) -> list[str]:
