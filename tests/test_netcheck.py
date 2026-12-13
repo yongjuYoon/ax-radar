@@ -205,3 +205,39 @@ def test_model_sdks_in_docs_are_only_mentions(tmp_path):
     write(tmp_path, "tests/t.py", "import openai\n")
     result = scan_tree(tmp_path)
     assert result["model_sdks"] == [] and result["signals"] == 0 and "anthropic" in result["doc_mentions"]
+
+
+def labels(tmp_path, name, text):
+    (tmp_path / name).write_text(text, encoding="utf-8")
+    return scan_tree(tmp_path)["model_sdks"]
+
+
+def test_comma_list_imports(tmp_path):
+    assert labels(tmp_path, "a.py", "import os, openai\n") == ["openai"]
+    assert labels(tmp_path, "a.py", "import json, anthropic as a\n") == ["anthropic"]
+    assert labels(tmp_path, "a.py", "import os, sys\n") == []
+
+
+def test_hosted_paths_without_a_vendor_token(tmp_path):
+    cases = [("from langchain_community.chat_models import X\n", "langchain-community"),
+             ("from langchain_community.llms import Y\n", "langchain-community"),
+             ("llm = ChatOpenAI()\n", "openai"), ("llm = ChatAnthropic()\n", "anthropic"),
+             ("llm = ChatVertexAI()\n", "vertex-ai"), ("llm = ChatBedrock()\n", "bedrock"),
+             ("from azure.ai.openai import X\n", "azure-openai"), ("c = AzureOpenAI()\n", "azure-openai"),
+             ("azure-ai-inference==1.0\n", "azure-openai"),
+             ("c = boto3.client('bedrock-runtime')\n", "bedrock"),
+             ("c = boto3.client(\"bedrock-agent-runtime\")\n", "bedrock"),
+             ("from langchain_aws import ChatBedrock\n", "bedrock"),
+             ("use async_openai::Client;\n", "openai"), ("async-openai = \"0.20\"\n", "openai"),
+             ("from google.cloud import aiplatform\n", "vertex-ai"), ("google-cloud-aiplatform>=1\n", "vertex-ai"),
+             ("m = init_chat_model(\"anthropic:claude\")\n", "anthropic"),
+             ("m = init_chat_model('google_vertexai:gemini')\n", "vertex-ai"),
+             ("m = init_chat_model(\"azure_openai:gpt\")\n", "azure-openai"),
+             ("m = init_chat_model(\"ollama:llama3\")\n", None)]
+    for index, (text, want) in enumerate(cases):
+        folder = tmp_path / f"c{index}"
+        folder.mkdir()
+        name = "requirements.txt" if text.startswith(("azure-ai-inference", "google-cloud")) else \
+            ("m.rs" if "async" in text else ("Cargo.toml" if text.startswith("async-openai") else "a.py"))
+        got = labels(folder, name, text)
+        assert got == ([want] if want else []), (text, got)

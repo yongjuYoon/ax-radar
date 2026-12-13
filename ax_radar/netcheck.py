@@ -66,28 +66,54 @@ TELEMETRY_KEY_RE = re.compile(r"(?<![\w-])telemetry[\"']?\s*[:=(]", re.IGNORECAS
 # Hosted-model SDKs: a tool that imports one sends prompts out even when no URL is written. Local runtimes (ollama,
 # llama.cpp, transformers) are not listed. (label, package names)
 MODEL_SDKS = (
-    ("openai", r"openai(?:-go|-java|-node)?|langchain[_-]openai|@langchain/openai|@ai-sdk/openai|com\.openai"),
+    ("openai", r"openai(?:-go|-java|-node)?|async[_-]openai|langchain[_-]openai|@langchain/openai|@ai-sdk/openai|com\.openai",
+     r"\bChatOpenAI\b"),
     ("anthropic", r"anthropic(?:-sdk-go|-sdk-java)?|@anthropic-ai/[\w-]+|langchain[_-]anthropic|@langchain/anthropic"
-                  r"|@ai-sdk/anthropic|com\.anthropic"),
+                  r"|@ai-sdk/anthropic|com\.anthropic", r"\bChatAnthropic\b"),
     ("google-genai", r"google\.generativeai|google-generativeai|google-genai|google\s+import\s+genai|google\.genai"
-                     r"|@google/genai|@google/generative-ai|langchain[_-]google[\w-]*|@langchain/google[\w-]*"
-                     r"|google-cloud-aiplatform|vertexai"),
-    ("litellm", r"litellm"),
-    ("cohere", r"cohere(?:-ai)?"),
-    ("mistral", r"mistralai|@mistralai/[\w-]+|langchain[_-]mistralai"),
-    ("groq", r"groq(?:-sdk)?|@groq/[\w-]+|langchain[_-]groq"),
+                     r"|@google/genai|@google/generative-ai|langchain[_-]google[_-]genai|@langchain/google-genai",
+     r"\bChatGoogleGenerativeAI\b"),
+    ("vertex-ai", r"google\.cloud\.aiplatform|google\.cloud\s+import\s+aiplatform|google-cloud-aiplatform|vertexai"
+                  r"|langchain[_-]google[_-]vertexai|@google-cloud/vertexai|@google-cloud/aiplatform|@langchain/google-vertexai",
+     r"\bChatVertexAI\b"),
+    ("azure-openai", r"azure\.ai\.openai|azure[_-]ai[_-]openai|azure[_-]ai[_-]inference|azure\.ai\.inference"
+                     r"|@azure/openai|@azure-rest/ai-inference", r"\bAzure(?:Chat)?OpenAI\b"),
+    ("bedrock", r"langchain[_-]aws|@langchain/aws|@aws-sdk/client-bedrock[\w-]*|bedrock-runtime|bedrock-agent-runtime",
+     r"\bChatBedrock\w*\b"),
+    ("langchain-community", r"langchain_community\.(?:chat_models|llms)|langchain-community\.(?:chat_models|llms)", ""),
+    ("litellm", r"litellm", ""),
+    ("cohere", r"cohere(?:-ai)?", r"\bChatCohere\b"),
+    ("mistral", r"mistralai|@mistralai/[\w-]+|langchain[_-]mistralai", r"\bChatMistralAI\b"),
+    ("groq", r"groq(?:-sdk)?|@groq/[\w-]+|langchain[_-]groq", r"\bChatGroq\b"),
 )
+# init_chat_model("<provider>:<model>"): the provider string names a hosted service.
+INIT_CHAT_RE = re.compile(r"init_chat_model\(\s*[\"']([a-z_]+)\s*:", re.IGNORECASE)
+INIT_PROVIDERS = {"openai": "openai", "anthropic": "anthropic", "google_genai": "google-genai",
+                  "google_vertexai": "vertex-ai", "azure_openai": "azure-openai", "bedrock": "bedrock",
+                  "bedrock_converse": "bedrock", "cohere": "cohere", "mistralai": "mistral", "groq": "groq",
+                  "together": "together", "fireworks": "fireworks", "deepseek": "deepseek", "xai": "xai",
+                  "perplexity": "perplexity"}
 
 
-def _sdk_pattern(packages: str) -> re.Pattern:
+def _sdk_pattern(packages: str, bare: str) -> re.Pattern:
     forms = [rf"\b(?:import|from|require|using|use)\s*\(?\s*[\"']?(?:{packages})\b",   # import x; from x import y; require('x')
+             rf"^\s*import\s+(?:[\w.]+(?:\s+as\s+\w+)?\s*,\s*)+(?:{packages})\b",   # import os, x
              rf"[\"'](?:@[\w-]+/)?(?:{packages})(?:[\s<>=~!\[;^@][^\"'\n]*)?[\"']",  # "x", "x>=1", '@x/y'
              rf"github\.com/[\w.-]+/(?:{packages})\b",                                 # Go import path, go.mod
-             rf"^\s*(?:{packages})\s*(?:[=<>~!;\[]|$)"]                                # requirements.txt
+             rf"^\s*(?:{packages})\s*(?:[=<>~!;\[]|$)"]                                # requirements.txt, Cargo.toml
+    if bare:
+        forms.append(bare)
     return re.compile("|".join(forms), re.IGNORECASE | re.MULTILINE)
 
 
-MODEL_SDK_RE = [(label, _sdk_pattern(packages)) for label, packages in MODEL_SDKS]
+def _sdks_in(text: str) -> set[str]:
+    found = {label for label, pattern in MODEL_SDK_RE if pattern.search(text)}
+    found.update(INIT_PROVIDERS[name] for name in (m.group(1).lower() for m in INIT_CHAT_RE.finditer(text))
+                 if name in INIT_PROVIDERS)
+    return found
+
+
+MODEL_SDK_RE = [(label, _sdk_pattern(packages, bare)) for label, packages, bare in MODEL_SDKS]
 OPT_OUT = (
     ("DO_NOT_TRACK", r"do_not_track"),
     ("--no-telemetry", r"--no-telemetry"),
@@ -229,7 +255,7 @@ def scan_tree(src: Path, max_bytes: int = 1_048_576, max_files: int = MAX_FILES,
         files += 1
         opt_out.update(label for label, pattern in OPT_OUT_RE if pattern.search(text))
         found = {label for label, pattern in TELEMETRY_RE if pattern.search(text)}
-        sdk_found = {label for label, pattern in MODEL_SDK_RE if pattern.search(text)}
+        sdk_found = _sdks_in(text)
         hosts = [match.group(1).lower().rstrip(".-") for match in URL_RE.finditer(text)]
         models = {host for host in hosts if _on_host(host, MODEL_HOSTS)}
         if kind == "doc":
