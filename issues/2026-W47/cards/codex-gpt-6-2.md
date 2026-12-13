@@ -13,7 +13,7 @@ criteria:
   clean: 모름
   proof: 모름
 reason: 코딩 에이전트 업무에 쓸 수 있지만 쓰려면 코드와 프롬프트를 OpenAI로 보내야 한다
-scan: 미검사
+scan: DO_NOT_INSTALL (66점)
 checked: 2026-12-13
 ---
 

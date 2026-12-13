@@ -1,5 +1,10 @@
 repo:
   collected: 2026-12-13
+  archived: 아니오
+  advisories: 없음
+  advisories_open: 0
+  meta_source: GitHub API
+  meta_date: 2026-12-13
   license: MIT
   last_commit: 2026-12-12
   kind: none
@@ -23,7 +28,7 @@ deps:
   - requests@2.9.2 (7.5)
 net:
   checked: 예
-  files: 363
+  files: 600
   telemetry:
   - Rollbar
   - telemetry
@@ -52,6 +57,7 @@ net:
   - api.together.ai
   - api.z.ai
   - apt.repos.intel.com
+  - dash.cloudflare.com
   - dashscope-us.aliyuncs.com
   - developer.apple.com
   - duckduckgo.com
@@ -61,7 +67,6 @@ net:
   - integrate.api.nvidia.com
   - lite.duckduckgo.com
   - mydomain.dev
-  - router.huggingface.co
   - urlpattern.spec.whatwg.org
   opt_out:
   - TELEMETRY_DISABLED

@@ -1,5 +1,10 @@
 repo:
   collected: 2026-12-13
+  archived: 아니오
+  advisories: 없음
+  advisories_open: 0
+  meta_source: GitHub API
+  meta_date: 2026-12-13
   license: MIT
   last_commit: 2026-12-12
   kind: none
@@ -13,7 +18,7 @@ deps:
   vulns: 110
   high: 41
   critical: 1
-  runtime_critical: 1
+  runtime_critical: 0
   unscored: 3
   top:
   - astro@6.3.7 (9.8)
@@ -23,7 +28,7 @@ deps:
   - smol-toml@1.6.1 (8.2)
 net:
   checked: 예
-  files: 326
+  files: 283
   telemetry: []
   model_hosts: []
   model_sdks: []
@@ -54,7 +59,6 @@ net:
   - CloudServices.SocialMedia.Facebook
   - CloudServices.SocialMedia.Instagram
   - CloudServices.SocialMedia.Misc
-  - CloudServices.SocialMedia.Twitter
   - CloudServices.SocialMedia.YouTube
   - OS.Network.Connection.General
   - OS.Network.Connection.Http

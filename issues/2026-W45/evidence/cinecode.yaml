@@ -1,5 +1,10 @@
 repo:
   collected: 2026-12-13
+  archived: 아니오
+  advisories: 없음
+  advisories_open: 0
+  meta_source: GitHub API
+  meta_date: 2026-12-13
   license: MIT
   last_commit: 2026-12-08
   kind: skills
@@ -9,7 +14,7 @@ scan:
   tool: SkillSpector 2.13.8
   recommendation: DO_NOT_INSTALL
   code_critical: 1
-  code_high: 16
+  code_high: 18
   dependency_critical: 0
   docs_high: 0
   score: 100

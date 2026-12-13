@@ -6,12 +6,12 @@
 
 | 카드 | 한 줄 | 직군 | 판정 |
 | --- | --- | --- | --- |
-| [caveman](cards/caveman.md) | 에이전트의 답변을 짧게 하고 도구 출력을 줄여 토큰을 아끼는 스킬과 로컬 프록시 | SW, 공통 | 연구 |
-| [CodeGraph](cards/codegraph.md) | 코드베이스를 내 PC에서 지식 그래프로 색인해 코딩 에이전트의 탐색을 줄이는 MCP 도구 | SW | 연구 |
-| [한글 고수 (hangeul-gosu)](cards/hangeul-gosu.md) | 자료를 주면 한글(HWPX) 보고서, 계획서, 공문을 만들고 받은 양식을 채우고 점검하는 오픈소스 AI 스킬 | 스태프, 마케팅, 공통 | 연구 |
-| [MarkItDown 0.1.10](cards/markitdown-0-1-10.md) | 워드, 엑셀, 파워포인트, PDF를 AI가 읽기 좋은 마크다운으로 바꾸는 마이크로소프트의 파이썬 도구 | 공통, 스태프, 마케팅, SW | 연구 |
-| [MCP 공식 참조 서버 v2.7.0 (git, fetch, time)](cards/mcp-servers-v2-7-0.md) | MCP 프로젝트가 만든 참조 서버 묶음의 보안 수정 릴리스. git 서버는 에이전트가 저장소 상태와 이력을 읽게 한다 | SW, 공통 | 연구 |
-| [SkillSpector](cards/skillspector.md) | 스킬과 MCP 서버를 설치하기 전에 검사하는 보안 스캐너 | SW, 공통 | 시범 |
+| [caveman](cards/caveman.md) | 에이전트가 짧게 답하고 도구 출력을 줄여 토큰(AI 사용량 단위)을 아끼게 해 주는 스킬과 로컬 프록시 | SW, 공통 | 연구 |
+| [CodeGraph](cards/codegraph.md) | 코드의 함수와 호출 관계를 내 PC에서 지도처럼 만들어 코딩 에이전트가 빨리 찾게 해 주는 도구 | SW | 연구 |
+| [한글 고수 (hangeul-gosu)](cards/hangeul-gosu.md) | 자료를 주면 한글(HWPX) 보고서, 계획서, 공문을 만들고 받은 양식을 채우고 점검하게 해 주는 오픈소스 AI 스킬 | 스태프, 마케팅, 공통 | 연구 |
+| [MarkItDown 0.1.10](cards/markitdown-0-1-10.md) | 워드, 엑셀, 파워포인트, PDF를 AI가 읽기 좋은 글(마크다운)로 바꿔 주는 마이크로소프트의 파이썬 도구 | 공통, 스태프, 마케팅, SW | 연구 |
+| [MCP 공식 참조 서버 v2.7.0 (git, fetch, time)](cards/mcp-servers-v2-7-0.md) | 에이전트가 git 저장소의 상태와 변경 이력을 읽게 해 주는 MCP 공식 참조 서버의 보안 수정 릴리스 | SW, 공통 | 연구 |
+| [SkillSpector](cards/skillspector.md) | 스킬과 MCP 서버를 설치하기 전에 위험한 패턴이 있는지 검사하게 해 주는 보안 스캐너 | SW, 공통 | 시범 |
 
 ## 후보
 

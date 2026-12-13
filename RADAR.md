@@ -1,6 +1,6 @@
 # AX 레이더 판정 목록
 
-전체 30건 · 시범 2 · 연구 22 · 참고 2 · 보류 4
+전체 30건 · 시범 3 · 연구 21 · 참고 2 · 보류 4
 
 판정은 여섯 질문의 답에서 정해진 규칙으로 나온다. 사람이 바꾼 판정은 사람 판정으로 표시한다.
 
@@ -13,13 +13,13 @@
 
 `radar.yaml`에서 만든 파일이다. 직접 고치지 않는다.
 
-## 시범 (2)
+## 시범 (3)
 
 쓸 조건은 갖췄지만 사내 결과는 아직 없다. 작은 일 하나에 써 보고 결과를 운영자에게 알린다.
 
 ### [Langfuse](https://langfuse.com/)
 
-LLM 호출을 추적하고 평가하는 계측 도구. 자체 호스팅을 할 수 있다
+AI 앱이 모델을 부른 기록을 모아 비용과 품질을 보여 주는 도구(내 서버에 설치할 수 있다)
 
 - 직군: SW, 공통
 - 설치 필요
@@ -30,7 +30,7 @@ LLM 호출을 추적하고 평가하는 계측 도구. 자체 호스팅을 할 �
 
 ### [SkillSpector](https://github.com/NVIDIA/SkillSpector)
 
-스킬과 MCP 서버를 설치하기 전에 검사하는 보안 스캐너
+스킬과 MCP 서버를 설치하기 전에 위험한 패턴이 있는지 검사하게 해 주는 보안 스캐너
 
 - 직군: SW, 공통
 - 설치 필요
@@ -39,13 +39,24 @@ LLM 호출을 추적하고 평가하는 계측 도구. 자체 호스팅을 할 �
 - 여섯 답: 지금 쓸 수 있는 물건인가: 예, 업무에 쓸 곳이 있는가: 예, 사내 자료를 밖으로 보내지 않고 쓸 수 있는가: 예, 출처와 이용 조건이 확인되는가: 예, 알려진 결격 사유가 없는가: 예, 사내에서 써 보고 효과를 확인했는가: 모름
 - AI 판정 · 확인 2026-12-13 · 들어온 때 2026-W49
 
-## 연구 (22)
+### [STE80 Humanizer](https://github.com/Dodaios/ste80-humanizer)
+
+AI가 쓴 글을 짧고 또렷한 문장으로 고쳐 쓰게 해 주는 스킬
+
+- 직군: 공통, 설비, 스태프, 마케팅
+- 설치 필요
+- 판정 이유: 매뉴얼과 보고서 글 다듬기에 쓸 수 있고 보안 검사는 주의(CAUTION)로 나왔지만 이 스킬의 실행 파일은 사람이 읽어 확인해야 한다
+- 규칙 이유: 쓸 조건을 갖췄다. 작게 써 보고 결과를 기록한다 (규칙 9: 위의 어느 것도 아니다)
+- 여섯 답: 지금 쓸 수 있는 물건인가: 예, 업무에 쓸 곳이 있는가: 예, 사내 자료를 밖으로 보내지 않고 쓸 수 있는가: 예, 출처와 이용 조건이 확인되는가: 예, 알려진 결격 사유가 없는가: 예, 사내에서 써 보고 효과를 확인했는가: 모름
+- AI 판정 · 확인 2026-12-13 · 들어온 때 2026-W46
+
+## 연구 (21)
 
 쓰기 전에 확인할 것이 남았다. 아직 쓰지 않는다. 확인이 끝나면 판정이 바뀐다.
 
 ### [AI-DLC](https://awslabs.github.io/aidlc-workflows/)
 
-단계와 승인 게이트가 있는 AI 개발 방법론
+AI 코딩 에이전트가 단계마다 사람의 승인을 받으며 개발을 진행하게 해 주는 방법론 도구
 
 - 직군: SW
 - 설치 필요
@@ -56,7 +67,7 @@ LLM 호출을 추적하고 평가하는 계측 도구. 자체 호스팅을 할 �
 
 ### [Auto Ontology MCP](https://github.com/gogoymh/auto-ontology-mcp)
 
-영수증, 논문, 노트를 에이전트가 읽어 질문할 수 있는 개인 지식 저장소로 쌓는 로컬 MCP 서버
+영수증, 논문, 노트에서 읽은 내용을 나중에 질문해 찾을 수 있는 내 PC 속 지식 저장소로 쌓게 해 주는 도구
 
 - 직군: 스태프, 공통
 - 설치 필요
@@ -67,7 +78,7 @@ LLM 호출을 추적하고 평가하는 계측 도구. 자체 호스팅을 할 �
 
 ### [caveman](https://github.com/juliusbrussee/caveman)
 
-에이전트의 답변을 짧게 하고 도구 출력을 줄여 토큰을 아끼는 스킬과 로컬 프록시
+에이전트가 짧게 답하고 도구 출력을 줄여 토큰(AI 사용량 단위)을 아끼게 해 주는 스킬과 로컬 프록시
 
 - 직군: SW, 공통
 - 설치 필요
@@ -78,7 +89,7 @@ LLM 호출을 추적하고 평가하는 계측 도구. 자체 호스팅을 할 �
 
 ### [cinecode](https://github.com/sarpstar/cinecode)
 
-한 문장 아이디어를 코딩 에이전트가 코드로 영상(MP4)으로 만들어 주는 스킬
+한 문장 아이디어로 짧은 영상(MP4) 초안을 만들게 해 주는 스킬
 
 - 직군: 마케팅, 공통
 - 설치 필요
@@ -89,7 +100,7 @@ LLM 호출을 추적하고 평가하는 계측 도구. 자체 호스팅을 할 �
 
 ### [Claude Security 플러그인](https://claude.com/changelog/claude-security-plugin-triages-findings)
 
-Claude Code 안에서 코드 취약점을 스캔하고 기존 스캐너 결과를 걸러 주는 공식 플러그인(베타)
+코드의 보안 구멍을 찾고 다른 점검 도구의 결과를 걸러 주게 하는 Claude Code 공식 플러그인(베타)
 
 - 직군: SW
 - 설치 필요
@@ -100,7 +111,7 @@ Claude Code 안에서 코드 취약점을 스캔하고 기존 스캐너 결과�
 
 ### [CodeGraph](https://github.com/colbymchenry/codegraph)
 
-코드베이스를 내 PC에서 지식 그래프로 색인해 코딩 에이전트의 탐색을 줄이는 MCP 도구
+코드의 함수와 호출 관계를 내 PC에서 지도처럼 만들어 코딩 에이전트가 빨리 찾게 해 주는 도구
 
 - 직군: SW
 - 설치 필요
@@ -111,7 +122,7 @@ Claude Code 안에서 코드 취약점을 스캔하고 기존 스캐너 결과�
 
 ### [Datasette에서 로컬 LLM 돌리기 (Qwen)](https://simonwillison.net/2026/Dec/9/running-local-llms)
 
-SQLite 데이터를 Datasette 안에서 로컬 모델에 묻고 분석 화면까지 만드는 방법
+내 PC 안에서 돌리는 AI 모델에게 표 데이터를 물어보고 분석 화면까지 만들게 해 주는 방법
 
 - 직군: SW, 설비, 공정
 - 설치 필요
@@ -122,7 +133,7 @@ SQLite 데이터를 Datasette 안에서 로컬 모델에 묻고 분석 화면까
 
 ### [Firecrawl Local](https://www.firecrawl.dev/changelog/firecrawl-local)
 
-웹페이지를 내 PC에서 마크다운으로 긁어 모으는 단일 실행 파일이자 MCP 서버
+웹페이지를 내 PC에서 긁어 마크다운 글로 모아 주게 하는 도구
 
 - 직군: SW, 마케팅, 공통
 - 설치 필요
@@ -133,7 +144,7 @@ SQLite 데이터를 Datasette 안에서 로컬 모델에 묻고 분석 화면까
 
 ### [Gemini 앱 Mac 컴퓨터 사용](https://blog.google/innovation-and-ai/products/gemini-app/computer-use-mac/)
 
-맥의 파일과 앱을 Gemini가 대신 눌러 가며 여러 단계 일을 해 주는 기능
+맥의 파일과 앱을 Gemini가 대신 눌러 가며 여러 단계 일을 해 주게 하는 기능
 
 - 직군: 공통, 스태프, 마케팅
 - 설치 필요
@@ -144,7 +155,7 @@ SQLite 데이터를 Datasette 안에서 로컬 모델에 묻고 분석 화면까
 
 ### [Graphify](https://github.com/Graphify-Labs/graphify)
 
-코드와 문서, PDF를 질문할 수 있는 지식 그래프로 바꾸는 코딩 에이전트용 스킬
+코드와 문서, PDF를 서로 연결된 지도(그래프)로 만들어 질문할 수 있게 해 주는 코딩 에이전트용 스킬
 
 - 직군: 설비, SW
 - 설치 필요
@@ -155,7 +166,7 @@ SQLite 데이터를 Datasette 안에서 로컬 모델에 묻고 분석 화면까
 
 ### [Kev](https://github.com/jaredpalmer/kev)
 
-문서를 읽고 예/아니오, 선택, 점수 질문에 확률로 답하는 소형 판정 모델 모음(내 PC에서 서버로 돌린다)
+문서를 읽고 예/아니오 질문에 확률로 답해 주는 소형 판정 모델을 내 PC에서 돌리게 해 주는 도구
 
 - 직군: SW
 - 설치 필요
@@ -166,7 +177,7 @@ SQLite 데이터를 Datasette 안에서 로컬 모델에 묻고 분석 화면까
 
 ### [Lynote NoteTaker](https://github.com/lynote-ai/local-ai-note-taker)
 
-회의 소리를 내 PC에서 받아 적고 회의록까지 써 주는 무료 앱
+회의 소리를 내 PC에서 받아 적고 회의록까지 써 주게 해 주는 무료 앱
 
 - 직군: 공통, 스태프, 마케팅
 - 설치 필요
@@ -177,7 +188,7 @@ SQLite 데이터를 Datasette 안에서 로컬 모델에 묻고 분석 화면까
 
 ### [MarkItDown 0.1.10](https://github.com/microsoft/markitdown)
 
-워드, 엑셀, 파워포인트, PDF를 AI가 읽기 좋은 마크다운으로 바꾸는 마이크로소프트의 파이썬 도구
+워드, 엑셀, 파워포인트, PDF를 AI가 읽기 좋은 글(마크다운)로 바꿔 주는 마이크로소프트의 파이썬 도구
 
 - 직군: 공통, 스태프, 마케팅, SW
 - 설치 필요
@@ -188,7 +199,7 @@ SQLite 데이터를 Datasette 안에서 로컬 모델에 묻고 분석 화면까
 
 ### [mattpocock/skills](https://github.com/mattpocock/skills)
 
-작고 조합할 수 있는 엔지니어링 스킬 모음
+에이전트에게 요구를 캐묻게 하고 테스트부터 쓰게 하는 작은 스킬(작업 지침) 모음
 
 - 직군: SW
 - 설치 필요
@@ -199,7 +210,7 @@ SQLite 데이터를 Datasette 안에서 로컬 모델에 묻고 분석 화면까
 
 ### [MCP 공식 참조 서버 v2.7.0 (git, fetch, time)](https://github.com/modelcontextprotocol/servers)
 
-MCP 프로젝트가 만든 참조 서버 묶음의 보안 수정 릴리스. git 서버는 에이전트가 저장소 상태와 이력을 읽게 한다
+에이전트가 git 저장소의 상태와 변경 이력을 읽게 해 주는 MCP 공식 참조 서버의 보안 수정 릴리스
 
 - 직군: SW, 공통
 - 설치 필요
@@ -210,7 +221,7 @@ MCP 프로젝트가 만든 참조 서버 묶음의 보안 수정 릴리스. git 
 
 ### [sand3d](https://github.com/Sandflow-ai/sand3d)
 
-코딩 에이전트가 짧은 파이썬 프로그램으로 3D 부품과 조립체를 만들게 하는 공개 라이브러리
+말로 설명한 3D 부품을 코딩 에이전트가 만들게 해 주는 라이브러리
 
 - 직군: 기구, SW
 - 설치 필요
@@ -221,7 +232,7 @@ MCP 프로젝트가 만든 참조 서버 묶음의 보안 수정 릴리스. git 
 
 ### [Sessionly](https://github.com/KIvanow/sessionly)
 
-코딩 에이전트 세션의 작업, 비용, 결과를 내 PC에 기록하는 장부
+코딩 에이전트가 한 작업과 비용을 내 PC에 장부로 남기게 해 주는 도구
 
 - 직군: SW, 공통
 - 설치 필요
@@ -232,7 +243,7 @@ MCP 프로젝트가 만든 참조 서버 묶음의 보안 수정 릴리스. git 
 
 ### [Skills over MCP](https://claude.com/changelog/mcp-servers-now-deliver-skills)
 
-MCP 서버가 도구와 함께 사용 요령(스킬)까지 실어 보내는 Claude Code 베타 기능
+MCP 서버를 연결하면 도구와 함께 사용 요령(스킬)까지 받게 해 주는 Claude Code 베타 기능
 
 - 직군: SW, 설비, 공통
 - 설치 없이 사용
@@ -243,7 +254,7 @@ MCP 서버가 도구와 함께 사용 요령(스킬)까지 실어 보내는 Clau
 
 ### [STAFF AI MES](https://news.hada.io/topic?id=38796)
 
-말로 묻고 시키는 소규모 공장용 MES를 가입 없이 써 보는 웹 시연
+말로 묻고 시키면서 수주, 재고, 출하를 보는 소규모 공장용 MES(생산 관리 시스템)를 가입 없이 써 보게 해 주는 웹 시연
 
 - 직군: 공정, SW
 - 설치 없이 사용
@@ -252,20 +263,9 @@ MCP 서버가 도구와 함께 사용 요령(스킬)까지 실어 보내는 Clau
 - 여섯 답: 지금 쓸 수 있는 물건인가: 모름, 업무에 쓸 곳이 있는가: 예, 사내 자료를 밖으로 보내지 않고 쓸 수 있는가: 모름, 출처와 이용 조건이 확인되는가: 모름, 알려진 결격 사유가 없는가: 모름, 사내에서 써 보고 효과를 확인했는가: 모름
 - AI 판정 · 확인 2026-12-13 · 들어온 때 2026-W50
 
-### [STE80 Humanizer](https://github.com/Dodaios/ste80-humanizer)
-
-AI가 쓴 글을 짧고 또렷한 문장으로 고쳐 쓰게 하는 스킬
-
-- 직군: 공통, 설비, 스태프, 마케팅
-- 설치 필요
-- 판정 이유: 매뉴얼과 보고서 글 다듬기에 쓸 수 있고 보안 검사는 주의(CAUTION)로 나왔지만 이 스킬의 실행 파일은 사람이 읽어 확인해야 한다
-- 규칙 이유: 쓰기 전에 확인할 것이 남았다 (규칙 7: 질문 1~5 가운데 모름이 있다)
-- 여섯 답: 지금 쓸 수 있는 물건인가: 예, 업무에 쓸 곳이 있는가: 예, 사내 자료를 밖으로 보내지 않고 쓸 수 있는가: 예, 출처와 이용 조건이 확인되는가: 예, 알려진 결격 사유가 없는가: 모름, 사내에서 써 보고 효과를 확인했는가: 모름
-- AI 판정 · 확인 2026-12-13 · 들어온 때 2026-W46
-
 ### [Strata](https://github.com/niko1221/strata)
 
-계정 없이 내 PC의 그래픽 카드로 큰 언어 모델을 돌리고 코딩 에이전트에 연결하는 로컬 추론 앱
+계정 없이 내 PC의 그래픽 카드로 큰 AI 모델을 돌리고 코딩 에이전트에 연결하게 해 주는 앱
 
 - 직군: SW, 공통
 - 설치 필요
@@ -276,7 +276,7 @@ AI가 쓴 글을 짧고 또렷한 문장으로 고쳐 쓰게 하는 스킬
 
 ### [한글 고수 (hangeul-gosu)](https://github.com/yoorrard/hangeul-gosu)
 
-자료를 주면 한글(HWPX) 보고서, 계획서, 공문을 만들고 받은 양식을 채우고 점검하는 오픈소스 AI 스킬
+자료를 주면 한글(HWPX) 보고서, 계획서, 공문을 만들고 받은 양식을 채우고 점검하게 해 주는 오픈소스 AI 스킬
 
 - 직군: 스태프, 마케팅, 공통
 - 설치 필요
@@ -291,7 +291,7 @@ AI가 쓴 글을 짧고 또렷한 문장으로 고쳐 쓰게 하는 스킬
 
 ### [aidlc.sh](https://aidlc.sh/)
 
-AI 개발 워크플로를 비교하고 추천하는 사이트
+AI 개발 워크플로(일하는 순서)를 비교하고 상황에 맞게 추천받게 해 주는 웹사이트
 
 - 직군: SW
 - 설치 없이 사용
@@ -302,7 +302,7 @@ AI 개발 워크플로를 비교하고 추천하는 사이트
 
 ### [claudeskills.info](https://claudeskills.info/ko/skills/)
 
-공개 스킬의 랭킹 디렉터리
+공개된 Claude 스킬(AI에게 작업 방법을 알려 주는 지침 묶음)을 검색하고 순위로 보게 해 주는 웹사이트
 
 - 직군: 공통
 - 설치 없이 사용
@@ -317,7 +317,7 @@ AI 개발 워크플로를 비교하고 추천하는 사이트
 
 ### [Claude 아티팩트를 앱으로 설치](https://claude.com/changelog/install-claude-artifacts-as-apps)
 
-Claude가 만든 작은 도구 화면(아티팩트)을 Mac, Windows 바탕화면 앱으로 설치하는 베타 기능
+Claude가 만든 작은 업무 화면을 바탕화면 앱으로 설치해 쓰게 해 주는 기능(베타)
 
 - 직군: 스태프, 마케팅, 공통
 - 설치 없이 사용
@@ -328,7 +328,7 @@ Claude가 만든 작은 도구 화면(아티팩트)을 Mac, Windows 바탕화면
 
 ### [Codex 0.171.0과 GPT-6.2 Sol, Astra](https://github.com/openai/codex/releases/tag/rust-v0.171.0)
 
-OpenAI 코딩 에이전트 Codex에 새 모델 GPT-6.2 Sol과 Astra가 들어간 버전
+코딩 작업을 대신 해 주는 OpenAI의 에이전트 Codex와 새 모델을 쓰게 해 주는 도구
 
 - 직군: SW, 공통
 - 설치 필요
@@ -339,7 +339,7 @@ OpenAI 코딩 에이전트 Codex에 새 모델 GPT-6.2 Sol과 Astra가 들어간
 
 ### [GitHub Copilot 앱의 Office 파일 작업](https://blog.github.com/changelog/2026-12-09-create-and-edit-word-excel-and-powerpoint-files-in-the-github-copilot-app)
 
-Copilot 앱 안에서 Word, Excel, PowerPoint 파일을 만들고 고치는 공개 프리뷰 기능
+GitHub Copilot 앱 안에서 Word, Excel, PowerPoint 파일을 만들고 고치게 해 주는 공개 프리뷰(시험 공개) 기능
 
 - 직군: 공통
 - 설치 필요
@@ -350,7 +350,7 @@ Copilot 앱 안에서 Word, Excel, PowerPoint 파일을 만들고 고치는 공�
 
 ### [jev-router](https://github.com/gargpratyush/jev-router)
 
-턴마다 프롬프트를 외부 서비스로 보내 저가 모델이나 고성능 모델을 고르는 Claude Code, Codex 라우터
+작업이 쉬운지 어려운지에 따라 저가 모델과 고성능 모델을 골라 쓰게 해 주는 Claude Code, Codex용 도구
 
 - 직군: SW
 - 설치 필요

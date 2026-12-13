@@ -1,5 +1,10 @@
 repo:
   collected: 2026-12-13
+  archived: 아니오
+  advisories: 없음
+  advisories_open: 0
+  meta_source: GitHub API
+  meta_date: 2026-12-13
   license: Apache-2.0
   last_commit: 2026-12-08
   kind: marketplace
@@ -46,7 +51,7 @@ deps:
   - httpx2@2.9.1 (8.1)
 net:
   checked: 예
-  files: 400
+  files: 363
   telemetry: []
   model_hosts:
   - api.anthropic.com
@@ -66,7 +71,6 @@ net:
   - cursor.com
   - developers.openai.com
   - gemini.google.com
-  - getcaveman.dev
   - hermes-agent.nousresearch.com
   - kilo.ai
   - openclaw.ai
@@ -81,7 +85,7 @@ net:
   - api.openai.com
   - bedrock
   - example-resource.openai.azure.com
-  signals: 23
+  signals: 22
   truncated: 예
   tags:
   - AI.Library.GenerativeAI

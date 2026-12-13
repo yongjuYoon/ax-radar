@@ -13,7 +13,7 @@ criteria:
   clean: 모름
   proof: 모름
 reason: MIT로 공개된 개발 스킬 모음이다. 자료가 어디로 가는지는 쓰는 에이전트에 달렸다. 보안 검사에서 높은 점수의 발견이 나왔고 사람이 가려 읽어야 한다.
-scan: DO_NOT_INSTALL (62점)
+scan: DO_NOT_INSTALL (80점)
 checked: 2026-12-13
 trial:
   needs: [git]

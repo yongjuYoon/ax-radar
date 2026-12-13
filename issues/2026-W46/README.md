@@ -6,9 +6,9 @@
 
 | 카드 | 한 줄 | 직군 | 판정 |
 | --- | --- | --- | --- |
-| [Lynote NoteTaker](cards/lynote-notetaker.md) | 회의 소리를 내 PC에서 받아 적고 회의록까지 써 주는 무료 앱 | 공통, 스태프, 마케팅 | 연구 |
-| [Sessionly](cards/sessionly.md) | 코딩 에이전트 세션의 작업, 비용, 결과를 내 PC에 기록하는 장부 | SW, 공통 | 연구 |
-| [STE80 Humanizer](cards/ste80-humanizer.md) | AI가 쓴 글을 짧고 또렷한 문장으로 고쳐 쓰게 하는 스킬 | 공통, 설비, 스태프, 마케팅 | 연구 |
+| [Lynote NoteTaker](cards/lynote-notetaker.md) | 회의 소리를 내 PC에서 받아 적고 회의록까지 써 주게 해 주는 무료 앱 | 공통, 스태프, 마케팅 | 연구 |
+| [Sessionly](cards/sessionly.md) | 코딩 에이전트가 한 작업과 비용을 내 PC에 장부로 남기게 해 주는 도구 | SW, 공통 | 연구 |
+| [STE80 Humanizer](cards/ste80-humanizer.md) | AI가 쓴 글을 짧고 또렷한 문장으로 고쳐 쓰게 해 주는 스킬 | 공통, 설비, 스태프, 마케팅 | 시범 |
 
 ## 후보
 

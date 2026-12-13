@@ -1,5 +1,10 @@
 repo:
   collected: 2026-12-13
+  archived: 아니오
+  advisories: 없음
+  advisories_open: 0
+  meta_source: GitHub API
+  meta_date: 2026-12-13
   license: MIT
   last_commit: 2026-12-11
   kind: marketplace

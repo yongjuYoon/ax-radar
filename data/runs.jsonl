@@ -31,3 +31,15 @@
 {"ts": "2026-12-13T02:58:48Z", "cmd": "judge", "week": "2026-W49", "applied": 6, "kept": 0}
 {"ts": "2026-12-13T02:58:48Z", "cmd": "judge", "week": "2026-W50", "applied": 12, "kept": 0}
 {"ts": "2026-12-13T09:06:31Z", "cmd": "collect", "sources": 30, "failed": [], "fetched": 552, "new": 22}
+{"ts": "2026-12-13T07:09:25Z", "cmd": "judge", "week": "2026-W46", "applied": 3, "kept": 0}
+{"ts": "2026-12-13T07:09:25Z", "cmd": "judge", "week": "2026-W47", "applied": 3, "kept": 0}
+{"ts": "2026-12-13T07:09:25Z", "cmd": "judge", "week": "2026-W49", "applied": 6, "kept": 0}
+{"ts": "2026-12-13T07:09:25Z", "cmd": "judge", "week": "2026-W50", "applied": 12, "kept": 0}
+{"ts": "2026-12-13T07:09:25Z", "cmd": "judge", "week": "2026-W50", "applied": 12, "kept": 0}
+{"ts": "2026-12-13T07:09:25Z", "cmd": "judge", "week": "2026-W50", "applied": 12, "kept": 0}
+{"ts": "2026-12-13T10:09:13Z", "cmd": "judge", "week": "2026-W45", "applied": 3, "kept": 0}
+{"ts": "2026-12-13T10:09:15Z", "cmd": "judge", "week": "2026-W46", "applied": 3, "kept": 0}
+{"ts": "2026-12-13T10:09:16Z", "cmd": "judge", "week": "2026-W47", "applied": 3, "kept": 0}
+{"ts": "2026-12-13T10:09:17Z", "cmd": "judge", "week": "2026-W48", "applied": 3, "kept": 0}
+{"ts": "2026-12-13T10:09:18Z", "cmd": "judge", "week": "2026-W49", "applied": 6, "kept": 0}
+{"ts": "2026-12-13T10:09:19Z", "cmd": "judge", "week": "2026-W50", "applied": 12, "kept": 0}

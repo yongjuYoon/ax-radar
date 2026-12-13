@@ -13,7 +13,7 @@ criteria:
   clean: 모름
   proof: 모름
 reason: 어느 모델로 보낼지 정하려고 프롬프트 글을 외부 서비스(TypeSafe)로 보낸다. 보안 검사(SkillSpector)는 문제를 찾지 못했으나 이 답은 사람이 검토하기 전이다.
-scan: 미검사
+scan: SAFE (0점)
 checked: 2026-12-13
 ---
 

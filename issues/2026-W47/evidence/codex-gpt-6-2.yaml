@@ -1,5 +1,10 @@
 repo:
   collected: 2026-12-13
+  archived: 아니오
+  advisories: 없음
+  advisories_open: 0
+  meta_source: GitHub API
+  meta_date: 2026-12-13
   license: Apache-2.0
   last_commit: 2026-12-13
   kind: skills
@@ -36,7 +41,7 @@ deps:
   - zod@3.25.76 (8.2)
 net:
   checked: 예
-  files: 255
+  files: 247
   telemetry:
   - Statsig
   model_hosts:
@@ -68,23 +73,3 @@ net:
   doc_mentions: []
   signals: 23
   truncated: 예
-  tags:
-  - AI.Library.GenerativeAI
-  - CloudServices.Code.CI.Microsoft.Azure
-  - CloudServices.Code.CI.TravisCI
-  - CloudServices.Code.Repo.GitHub
-  - CloudServices.Code.Repo.GitLab
-  - CloudServices.Code.Repo.NPM
-  - CloudServices.Code.Repo.PyPI
-  - CloudServices.Finance.eCommerce
-  - CloudServices.Hosting.Amazon.AWS
-  - CloudServices.Hosting.Microsoft.AppStore
-  - CloudServices.Hosting.Microsoft.Azure
-  - CloudServices.SocialMedia.Misc
-  - OS.Network.Connection.General
-  - OS.Network.Connection.Http
-  - OS.Network.Connection.Inbound.Http
-  - OS.Network.Connection.Inbound.Socket
-  - OS.Network.Connection.Miscellaneous
-  - OS.Network.Connection.RPC
-  - OS.Network.Connection.Socket

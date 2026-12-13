@@ -6,9 +6,9 @@
 
 | 카드 | 한 줄 | 직군 | 판정 |
 | --- | --- | --- | --- |
-| [Claude 아티팩트를 앱으로 설치](cards/claude-artifact-install-as-app.md) | Claude가 만든 작은 도구 화면(아티팩트)을 Mac, Windows 바탕화면 앱으로 설치하는 베타 기능 | 스태프, 마케팅, 공통 | 보류 |
-| [Claude Security 플러그인](cards/claude-security-plugin.md) | Claude Code 안에서 코드 취약점을 스캔하고 기존 스캐너 결과를 걸러 주는 공식 플러그인(베타) | SW | 연구 |
-| [Skills over MCP](cards/skills-over-mcp.md) | MCP 서버가 도구와 함께 사용 요령(스킬)까지 실어 보내는 Claude Code 베타 기능 | SW, 설비, 공통 | 연구 |
+| [Claude 아티팩트를 앱으로 설치](cards/claude-artifact-install-as-app.md) | Claude가 만든 작은 업무 화면을 바탕화면 앱으로 설치해 쓰게 해 주는 기능(베타) | 스태프, 마케팅, 공통 | 보류 |
+| [Claude Security 플러그인](cards/claude-security-plugin.md) | 코드의 보안 구멍을 찾고 다른 점검 도구의 결과를 걸러 주게 하는 Claude Code 공식 플러그인(베타) | SW | 연구 |
+| [Skills over MCP](cards/skills-over-mcp.md) | MCP 서버를 연결하면 도구와 함께 사용 요령(스킬)까지 받게 해 주는 Claude Code 베타 기능 | SW, 설비, 공통 | 연구 |
 
 ## 후보
 

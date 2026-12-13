@@ -1,5 +1,10 @@
 repo:
   collected: 2026-12-13
+  archived: 아니오
+  advisories: 없음
+  advisories_open: 0
+  meta_source: GitHub API
+  meta_date: 2026-12-13
   license: Apache-2.0
   last_commit: 2026-12-12
   kind: marketplace
@@ -36,7 +41,7 @@ deps:
   - filelock@4.2.4 (4.7)
 net:
   checked: 예
-  files: 200
+  files: 143
   telemetry: []
   model_hosts:
   - api.anthropic.com
@@ -59,14 +64,14 @@ net:
   - graphify.com
   - publish.twitter.com
   - schemas.openxmlformats.org
-  - unpkg.com
   opt_out: []
   doc_mentions: []
-  signals: 19
+  signals: 18
   truncated: 예
   tags:
   - AI.Library.GenerativeAI
   - AI.Library.Statistics
+  - CloudServices.Application.Microsoft.Telemetry
   - CloudServices.Code.CI.Microsoft.Azure
   - CloudServices.Code.CI.TravisCI
   - CloudServices.Code.Repo.GitHub
@@ -79,6 +84,7 @@ net:
   - CloudServices.DataStorage.Microsoft.OneDrive
   - CloudServices.Finance.eCommerce
   - CloudServices.Hosting.Microsoft.Azure
+  - CloudServices.SocialMedia.Misc
   - CloudServices.SocialMedia.Twitter
   - CloudServices.SocialMedia.YouTube
   - OS.Network.Connection.General

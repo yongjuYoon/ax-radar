@@ -1,5 +1,10 @@
 repo:
   collected: 2026-12-13
+  archived: 아니오
+  advisories: 없음
+  advisories_open: 0
+  meta_source: GitHub API
+  meta_date: 2026-12-13
   license: Apache-2.0
   last_commit: 2026-12-12
   kind: skills
@@ -24,7 +29,7 @@ deps:
   vulns: 123
   high: 64
   critical: 11
-  runtime_critical: 11
+  runtime_critical: 7
   unscored: 1
   top:
   - pillow@12.3.0 (9.8)
@@ -34,20 +39,21 @@ deps:
   - sharp@0.35.4 (8.9)
 net:
   checked: 예
-  files: 322
+  files: 443
   telemetry: []
   model_hosts: []
   model_sdks:
   - anthropic
   hosts:
   - cs.rochester.edu
+  - jp-1083--autojev-breadth-api.modal.run
   - stanfordnlp.github.io
   - storage.googleapis.com
   - ui.shadcn.com
   - zenodo.org
   opt_out: []
   doc_mentions: []
-  signals: 6
+  signals: 7
   truncated: 예
   tags:
   - AI.Library.DeepLearning

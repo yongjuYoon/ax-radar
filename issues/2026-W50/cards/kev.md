@@ -13,7 +13,7 @@ criteria:
   clean: 모름
   proof: 모름
 reason: 내 PC에서 돌리는 Apache-2.0 소형 모델이다. 보안 권고는 없으나 의존성 조회에서 실행 시 쓰이는 치명 취약점이 나와 사람이 읽고 판단해야 한다. 판정 정확도는 만든 쪽의 수치이므로 사내 자료로 재 봐야 한다.
-scan: 미검사
+scan: DO_NOT_INSTALL (74점)
 checked: 2026-12-13
 trial:
   needs: [Python 3.12 또는 3.13, uv, git, NVIDIA GPU 또는 Apple Silicon 권장]

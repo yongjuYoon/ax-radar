@@ -1,5 +1,10 @@
 repo:
   collected: 2026-12-13
+  archived: 아니오
+  advisories: 없음
+  advisories_open: 0
+  meta_source: GitHub API
+  meta_date: 2026-12-13
   license: MIT
   last_commit: 2026-12-12
   kind: marketplace
@@ -12,10 +17,10 @@ scan:
   code_high: 6
   dependency_critical: 0
   docs_high: 3
-  score: 62
+  score: 80
   coverage: 100.0
   complete: 예
-  files: 40
+  files: 81
   top:
   - HIGH Agent Snooping git-guardrails-claude-code/SKILL.md:24 — Agent Config Directory
     Access
@@ -24,7 +29,7 @@ scan:
   - HIGH Tool Misuse git-guardrails-claude-code/SKILL.md:13 — Tool Parameter Abuse
   - HIGH Tool Misuse git-guardrails-claude-code/scripts/block-dangerous-git.sh:8 —
     Tool Parameter Abuse
-  - HIGH Tool Misuse to-tickets/SKILL.md:40 — Chaining Abuse
+  - HIGH Tool Misuse unknown/to-tickets/SKILL.md:40 — Chaining Abuse
   - HIGH Anti-Refusal to-questionnaire/SKILL.md:9 — Anti-Refusal Statement
   date: 2026-12-13
 deps:

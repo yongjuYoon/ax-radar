@@ -6,9 +6,9 @@
 
 | 카드 | 한 줄 | 직군 | 판정 |
 | --- | --- | --- | --- |
-| [Auto Ontology MCP](cards/auto-ontology-mcp.md) | 영수증, 논문, 노트를 에이전트가 읽어 질문할 수 있는 개인 지식 저장소로 쌓는 로컬 MCP 서버 | 스태프, 공통 | 연구 |
-| [cinecode](cards/cinecode.md) | 한 문장 아이디어를 코딩 에이전트가 코드로 영상(MP4)으로 만들어 주는 스킬 | 마케팅, 공통 | 연구 |
-| [sand3d](cards/sand3d.md) | 코딩 에이전트가 짧은 파이썬 프로그램으로 3D 부품과 조립체를 만들게 하는 공개 라이브러리 | 기구, SW | 연구 |
+| [Auto Ontology MCP](cards/auto-ontology-mcp.md) | 영수증, 논문, 노트에서 읽은 내용을 나중에 질문해 찾을 수 있는 내 PC 속 지식 저장소로 쌓게 해 주는 도구 | 스태프, 공통 | 연구 |
+| [cinecode](cards/cinecode.md) | 한 문장 아이디어로 짧은 영상(MP4) 초안을 만들게 해 주는 스킬 | 마케팅, 공통 | 연구 |
+| [sand3d](cards/sand3d.md) | 말로 설명한 3D 부품을 코딩 에이전트가 만들게 해 주는 라이브러리 | 기구, SW | 연구 |
 
 ## 후보
 

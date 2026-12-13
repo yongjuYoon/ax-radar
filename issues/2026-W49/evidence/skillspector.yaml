@@ -1,5 +1,10 @@
 repo:
   collected: 2026-12-13
+  archived: 아니오
+  advisories: 없음
+  advisories_open: 0
+  meta_source: GitHub API
+  meta_date: 2026-12-13
   license: Apache-2.0
   last_commit: 2026-12-11
   kind: skills
@@ -46,14 +51,12 @@ deps:
   - opentelemetry-api@1.43.0 (5.3)
 net:
   checked: 예
-  files: 262
+  files: 220
   telemetry:
   - telemetry
   model_hosts:
-  - aiplatform.googleapis.com
   - api.anthropic.com
   - api.deepseek.com
-  - api.groq.com
   - api.openai.com
   model_sdks:
   - anthropic
@@ -61,19 +64,13 @@ net:
   - bedrock
   - openai
   hosts:
-  - aiplatform.eu.rep.googleapis.com
-  - aiplatform.us.rep.googleapis.com
-  - api.minimax.io
-  - api.minimaxi.com
   - api.osv.dev
-  - build.nvidia.com
   - developers.openai.com
   - google.github.io
   - in-toto.io
   - index.crates.io
   - integrate.api.nvidia.com
   - localhost.evil.com
-  - maas-token-api.cn-huabei-1.xf-yun.com
   - opencode.ai
   - purl.oclc.org
   - registry.modelcontextprotocol.io
@@ -81,12 +78,15 @@ net:
   - repo1.maven.org
   - schemas.openxmlformats.org
   - schemastore.azurewebsites.net
+  - smith.langchain.com
   opt_out: []
   doc_mentions:
+  - aiplatform.googleapis.com
+  - api.groq.com
   - example.openai.azure.com
   - generativelanguage.googleapis.com
-  signals: 30
-  truncated: 아니오
+  signals: 23
+  truncated: 예
   tags:
   - AI.Library.DeepLearning
   - AI.Library.GenerativeAI
