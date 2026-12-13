@@ -501,22 +501,85 @@ def _log_line(log_path: Path, text: str) -> None:
         log.write((text + "\n").encode("utf-8"))
 
 
-def _count_issues(issues: list) -> dict:
-    """Counts of the SkillSpector findings that matter for the rules."""
-    counts = {"code_critical": 0, "code_high": 0, "dependency_critical": 0, "docs_high": 0}
+SEVERITY_RANK = {"CRITICAL": 0, "HIGH": 1}
+TOP_FINDINGS = 8
+TOP_PATTERN = 120
+
+
+def _confidence(value: object) -> float:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    return {"high": 3.0, "medium": 2.0, "low": 1.0}.get(str(value or "").lower(), 0.0)
+
+
+def _findings(issues: list, skill: str = "") -> list[dict]:
+    """The CRITICAL and HIGH findings of one skill's report as small records, duplicates removed.
+
+    A duplicate has the same (skill, file, start line, category, pattern), or the same `finding_id` when it has one.
+    """
+    out, seen, ids = [], set(), set()
     for issue in issues:
         if not isinstance(issue, dict):
             continue
         severity = str(issue.get("severity", "")).upper()
-        surface = str(issue.get("surface", "")).lower()
-        category = str(issue.get("category", "")).casefold()
-        if surface in ("code", "instructions") and severity in ("CRITICAL", "HIGH"):
+        if severity not in SEVERITY_RANK:
+            continue
+        where = issue.get("location") if isinstance(issue.get("location"), dict) else {}
+        line = where.get("start_line", where.get("line", issue.get("start_line", issue.get("line"))))
+        pattern = issue.get("pattern") or issue.get("title") or issue.get("description") or issue.get("message") or ""
+        record = {"skill": str(skill or ""), "file": str(where.get("file") or issue.get("file") or ""),
+                  "line": "" if line is None else str(line), "category": str(issue.get("category") or ""),
+                  "pattern": " ".join(str(pattern).split()), "severity": severity,
+                  "surface": str(issue.get("surface", "")).lower(), "confidence": _confidence(issue.get("confidence")),
+                  "id": str(issue.get("finding_id") or "")}
+        key = (record["skill"], record["file"], record["line"], record["category"], record["pattern"])
+        if key in seen or (record["id"] and record["id"] in ids):
+            continue
+        seen.add(key)
+        if record["id"]:
+            ids.add(record["id"])
+        out.append(record)
+    return out
+
+
+def _dedupe(records: list[dict]) -> list[dict]:
+    """Findings of several reports with the same duplicates removed again (one skill under two parents)."""
+    out, seen, ids = [], set(), set()
+    for record in records:
+        key = (record["skill"], record["file"], record["line"], record["category"], record["pattern"])
+        if key in seen or (record["id"] and record["id"] in ids):
+            continue
+        seen.add(key)
+        if record["id"]:
+            ids.add(record["id"])
+        out.append(record)
+    return out
+
+
+def _count_findings(records: list[dict]) -> dict:
+    """Counts of the SkillSpector findings that matter for the rules."""
+    counts = {"code_critical": 0, "code_high": 0, "dependency_critical": 0, "docs_high": 0}
+    for record in records:
+        severity, surface = record["severity"], record["surface"]
+        category = record["category"].casefold()
+        if surface in ("code", "instructions"):
             counts["code_critical" if severity == "CRITICAL" else "code_high"] += 1
         elif surface == "config" and category == "supply chain" and severity == "CRITICAL":
             counts["dependency_critical"] += 1
-        elif surface in ("docs", "comments") and severity in ("CRITICAL", "HIGH"):
+        elif surface in ("docs", "comments"):
             counts["docs_high"] += 1
     return counts
+
+
+def scan_top(records: list[dict]) -> list[str]:
+    """Up to 8 code and instruction findings, most severe and most confident first, for a person to read."""
+    code = [r for r in records if r["surface"] in ("code", "instructions")]
+    code.sort(key=lambda r: (SEVERITY_RANK[r["severity"]], -r["confidence"]))
+    out = []
+    for r in code[:TOP_FINDINGS]:
+        place = "/".join(part for part in (r["skill"], r["file"]) if part) + (f":{r['line']}" if r["line"] else "")
+        out.append(f"{r['severity']} {r['category']} {place} \u2014 {r['pattern'][:TOP_PATTERN]}")
+    return out
 
 
 def _number(value: object) -> float | int | None:
@@ -531,12 +594,14 @@ def read_scan(path: Path) -> dict:
     data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
     if not isinstance(data, dict) or not isinstance(data.get("issues", []), list):
         raise ValueError("SkillSpector 결과 형식이 아님")
-    counts = _count_issues(data.get("issues") or [])
+    skill_info = data.get("skill") if isinstance(data.get("skill"), dict) else {}
+    records = _findings(data.get("issues") or [], str(skill_info.get("name") or ""))
+    counts = _count_findings(records)
     risk = data.get("risk_assessment") if isinstance(data.get("risk_assessment"), dict) else {}
     meta = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
     done = data.get("analysis_completeness") if isinstance(data.get("analysis_completeness"), dict) else {}
     out = {"tool": f"SkillSpector {meta.get('skillspector_version') or ''}".strip(),
-           "recommendation": str(risk.get("recommendation") or ""), **counts}
+           "recommendation": str(risk.get("recommendation") or ""), **counts, "findings": records}
     score = risk.get("score")
     if isinstance(score, (int, float)) and not isinstance(score, bool):
         out["score"] = score
@@ -570,16 +635,15 @@ def read_multi_scan(path: Path) -> dict:
         out = read_scan(path)
         out["files"] = int(_number(done.get("total_files", done.get("total_components"))) or 0)
         return out
-    counts = {"code_critical": 0, "code_high": 0, "dependency_critical": 0, "docs_high": 0}
-    version = ""
+    records, version = [], ""
     for skill in skills:
         if not isinstance(skill, dict) or not isinstance(skill.get("issues", []), list):
             raise ValueError("SkillSpector 결과 형식이 아님")
-        for key, value in _count_issues(skill.get("issues") or []).items():
-            counts[key] += value
+        records += _findings(skill.get("issues") or [], str(skill.get("name") or ""))
         meta = skill.get("metadata") if isinstance(skill.get("metadata"), dict) else {}
         version = version or str(meta.get("skillspector_version") or "")
-    out = {"tool": f"SkillSpector {version}".strip(), "recommendation": str(data.get("risk_recommendation") or ""), **counts}
+    out = {"tool": f"SkillSpector {version}".strip(), "recommendation": str(data.get("risk_recommendation") or ""),
+           **_count_findings(_dedupe(records)), "findings": _dedupe(records)}
     score = _number(data.get("max_risk_score"))
     if score is not None:
         out["score"] = score
@@ -600,13 +664,18 @@ def merge_skill_scans(parts: list[dict]) -> dict:
     if not parts:
         raise ValueError("합칠 검사 결과가 없음")
     if len(parts) == 1:
-        return dict(parts[0])
+        return _with_top(dict(parts[0]))
     rank = {name: index for index, name in enumerate(RECOMMENDATION_ORDER)}
     worst = max((str(part.get("recommendation") or "") for part in parts),
                 key=lambda name: rank.get(name, 1) if name else -1)
     out = {"tool": next((part["tool"] for part in parts if part.get("tool")), ""), "recommendation": worst}
-    for key in ("code_critical", "code_high", "dependency_critical", "docs_high"):
-        out[key] = sum(int(part.get(key) or 0) for part in parts)
+    if all("findings" in part for part in parts):
+        records = _dedupe([record for part in parts for record in part["findings"]])
+        out.update(_count_findings(records))
+        out["findings"] = records
+    else:
+        for key in ("code_critical", "code_high", "dependency_critical", "docs_high"):
+            out[key] = sum(int(part.get(key) or 0) for part in parts)
     scores = [part["score"] for part in parts if _number(part.get("score")) is not None]
     if scores:
         out["score"] = max(scores)
@@ -618,7 +687,17 @@ def merge_skill_scans(parts: list[dict]) -> dict:
         out["coverage"] = coverage
     out["complete"] = "예" if all(part.get("complete") == "예" for part in parts) else "아니오"
     out["files"] = sum(int(part.get("files") or 0) for part in parts)
-    return out
+    return _with_top(out)
+
+
+def _with_top(scan: dict) -> dict:
+    """Replaces the private `findings` list with `top`, the lines a person reads (only when there is something to read)."""
+    records = scan.pop("findings", None)
+    if records:
+        top = scan_top(records)
+        if top:
+            scan["top"] = top
+    return scan
 
 
 SKIP_SKILL_DIRS = {".git", "node_modules"}
@@ -942,7 +1021,7 @@ def _deps_scan(root: Path, src: Path, run_dir: Path, steps: list[dict]) -> dict:
         steps.append({"step": name, "result": "건너뜀", "note": note})
         return unknown
     report = run_dir / "osv.json"
-    code, record = _command([found[0], "scan", "source", "-r", str(src), "--format", "json"], run_dir, OSV_TIMEOUT,
+    code, record = _command([found[0], "scan", "source", "-r", str(src), "--no-ignore", "--format", "json"], run_dir, OSV_TIMEOUT,
                             stdout_path=report, env={**os.environ, "NO_COLOR": "1"})
     step = {"step": name, "commands": [record]}
     if code is None:
@@ -1047,7 +1126,7 @@ def _gather(root: Path, card: dict, run_dir: Path, today: date, steps: list[dict
                       "note": IN_REPO_GIT if found[1] else "git 명령을 찾지 못했다"})
     else:
         git = found[0]
-        code, record = _command([git, "-c", "credential.helper=", "clone", "--depth", "1", "--quiet", url,
+        code, record = _command([git, "-c", "credential.helper=", "-c", "core.longpaths=true", "clone", "--depth", "1", "--quiet", url,
                                  str(run_dir / "src")], run_dir, CLONE_TIMEOUT, env={**os.environ, **GIT_ENV})
         if code == 0 and (run_dir / "src").is_dir():
             src = run_dir / "src"
@@ -1248,8 +1327,14 @@ def _hints(rules: dict, outcome: dict, evidence: dict, card: dict) -> dict[str, 
         text = f"{item['id']}({rule['answer']}): {'; '.join(parts)}" + (f" - {rule['missing']}" if rule.get("missing") else "")
         hints.setdefault(question, []).append(text)
     if "clean" in hints and scan.get("applies") == "예" and "complete" not in scan:
-        hints["clean"].insert(0, "보안 검사가 필요한 항목인데 끝까지 한 검사 결과가 없다. "
+        hints["clean"].insert(0, "보안 검사(SkillSpector)가 필요한 항목인데 끝까지 한 검사 결과가 없다. "
                                  "다른 곳에서 한 보안 검사 결과가 있으면 근거 폼에 적는다.")
+    flagged = sum(scan[key] for key in ("code_critical", "code_high") if isinstance(scan.get(key), int))
+    if "clean" in hints and flagged > 0:
+        top = "; ".join(str(item) for item in scan.get("top") or [])
+        hints["clean"].insert(0, f"보안 검사 지적 {flagged}건을 사람이 읽고 판단한다(scan.top)"
+                                 + (f": {top}" if top else "") + ". 정적 검사의 오탐일 수 있어 자동 규칙이 아니오로 정하지 않는다. "
+                                 "문제없으면 근거 폼의 보안 공지에 적는다.")
     deps = evidence.get("deps") if isinstance(evidence.get("deps"), dict) else {}
     if "clean" in hints and isinstance(deps.get("runtime_critical"), int) and deps["runtime_critical"] > 0:
         top = ", ".join(str(item) for item in deps.get("top") or [])
@@ -2111,7 +2196,7 @@ EVIDENCE_ROWS = (("repo", "license", "라이선스"), ("repo", "last_commit", "�
                  ("scan", "applies", "보안 검사 대상"), ("scan", "tool", "검사 도구"), ("scan", "date", "검사한 날"),
                  ("scan", "recommendation", "검사 권고"), ("scan", "code_critical", "실행 코드 CRITICAL"),
                  ("scan", "code_high", "실행 코드 HIGH"), ("scan", "dependency_critical", "의존성 CRITICAL"),
-                 ("scan", "docs_high", "문서 HIGH 이상"), ("scan", "coverage", "검사 범위(%)"),
+                 ("scan", "docs_high", "문서 HIGH 이상"), ("scan", "top", "실행 코드 주요 지적"), ("scan", "coverage", "검사 범위(%)"),
                  ("scan", "complete", "끝까지 검사함"),
                  ("deps", "applies", "의존성 검사 대상"), ("deps", "runtime_critical", "실행 의존성 CRITICAL"),
                  ("deps", "unscored", "실행 의존성 점수 없음"),

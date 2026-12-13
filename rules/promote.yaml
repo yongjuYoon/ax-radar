@@ -4,25 +4,10 @@
 # 연산: exists, eq, ne, gt, lt, within_days, older_than_days, in, matches
 # 운영자가 적은 근거(operator.*)로 정하는 규칙을 자동 근거로 정하는 규칙보다 앞에 둔다.
 # 자동 근거: repo(라이선스, 마지막 커밋, kind, skills), scan(SkillSpector), deps(OSV-Scanner), net(외부 전송 확인)
+# SkillSpector 지적은 정적 검사라 오탐이 있다. 지적이 있으면 clean-ok 규칙이 맞지 않아 `모름`으로 남고 사람이 scan.top을 읽고 판단한다(자동으로 아니오를 정하지 않는다).
 # deps.unscored는 실행에 쓰는 의존성에서 점수(max_severity)가 없는 취약점 묶음 수다. 0이 아니면 -auto 규칙이 맞지 않는다.
 version: 1.1
 rules:
-  - id: clean-code-critical
-    question: clean
-    answer: 아니오
-    when:
-      - {field: scan.complete, op: eq, value: 예}
-      - {field: scan.code_critical, op: gt, value: 0}
-    reason: 끝까지 한 보안 검사에서 실행되는 코드나 지시문에 CRITICAL 지적이 있다(부분 검사의 지적은 세지 않는다)
-    missing: 끝까지 한 보안 검사(SkillSpector) 결과가 필요하다
-  - id: clean-code-high
-    question: clean
-    answer: 아니오
-    when:
-      - {field: scan.complete, op: eq, value: 예}
-      - {field: scan.code_high, op: gt, value: 0}
-    reason: 끝까지 한 보안 검사에서 실행되는 코드나 지시문에 HIGH 지적이 있다(부분 검사의 지적은 세지 않는다)
-    missing: 끝까지 한 보안 검사(SkillSpector) 결과가 필요하다
   - id: clean-operator-scan-critical
     question: clean
     answer: 아니오

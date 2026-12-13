@@ -63,6 +63,9 @@ v0.5.1의 자동 확인을 실제 저장소에 돌려 보니 문제가 셋 드�
   - 운영자의 `advisories: 없음` 대신 `deps.applies 예` + `deps.runtime_critical eq 0`도 보안 공지 확인으로 본다. 그래서 기존 ok 규칙마다 운영자판과 자동판 두 벌을 둔다(엔진은 AND만 있다).
   - `deps.runtime_critical gt 0`이면 clean은 모름이다. 안내에 `deps.top`을 보인다.
   - `deps.applies 아니오`(lockfile 없음)면 자동판이 맞지 않는다. 운영자 확인이 필요하다.
+  - SkillSpector 지적은 자동으로 결격 처리하지 않는다. 정적 검사라 오탐이 많다(환경변수에서 API 키 읽기, 하위 프로세스에 `os.environ` 전달, 설치 문서의 설정 파일 경로, "always answer" 같은 문구). 그래서 `clean-code-critical`, `clean-code-high`를 지우고, 지적이 있으면(`code_critical`, `code_high` > 0) ok 규칙이 맞지 않아 clean은 모름으로 남는다. 안내는 "보안 검사 지적 N건을 사람이 읽고 판단한다(scan.top)"이고 `scan.top`(코드·지시문의 CRITICAL, HIGH 지적 최대 8줄, 패턴 120자 이내, 심각도와 확신이 높은 것부터)을 보인다. 운영자가 적은 검사 규칙(`clean-operator-scan-*`)은 그대로다.
+  - 지적은 (스킬 이름, 파일, 시작 줄, 분류, 패턴)이 같거나 `finding_id`가 같으면 한 번만 센다(보고서 안과 스킬 폴더 부모를 합칠 때 모두). 한 스킬이 `skills/x`와 `plugins/p/skills/x`에 있어도 한 번이다.
+  - 근거 수집에서 OSV-Scanner는 `--no-ignore`로 돌린다(복제본이 git이 무시하는 `admin-runs/` 안에 있어 .gitignore를 따르면 아무것도 보지 않는다). 복제는 `-c core.longpaths=true`로 해 Windows의 긴 경로 오류를 피한다.
 - **운영자 검사 결과:** `clean-ok-operator-scan`에 `operator.scan_tool exists`와 `operator.scan_date within_days 365`를 더한다. 1년 지난 결과는 쓰지 않는다.
 - **data(9번):**
   - `data-local-auto`(예): `net.checked 예`, `net.signals eq 0`, `net.tags`에 네트워크 태그 없음. Application Inspector가 없으면 태그 조건은 비어 있는 것으로 본다. 이유는 "코드에서 외부 주소, 사용 통계, 외부 모델 호출을 찾지 못했다"이다.

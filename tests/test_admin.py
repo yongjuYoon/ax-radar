@@ -730,8 +730,10 @@ def scan_report(issues, coverage=99.1, status="complete", recommendation="REVIEW
             "metadata": {"skillspector_version": "2.13.8"}}
 
 
-def finding(severity, surface, category="Code Execution"):
-    return {"severity": severity, "category": category, "surface": surface, "location": {"file": "a.py"}}
+def finding(severity, surface, category="Code Execution", line=None, pattern=None, **extra):
+    location = {"file": "a.py", **({"start_line": line} if line is not None else {})}
+    return {"severity": severity, "category": category, "surface": surface, "location": location,
+            **({"pattern": pattern} if pattern is not None else {}), **extra}
 
 
 def make_bin(folder, names):
@@ -818,7 +820,7 @@ def test_rule_job_collects_evidence_and_raises_a_scanned_skill(repo, skill, tool
     clone = next(c for c in made if c[0] == "git" and "clone" in c)
     assert "--depth" in clone and "https://github.com/example/skill-tool" in clone
     # the operator's stored credentials and sign-in windows are kept out of the clone
-    assert clone[1:3] == ["-c", "credential.helper="] and clone.index("credential.helper=") < clone.index("clone")
+    assert clone[1:5] == ["-c", "credential.helper=", "-c", "core.longpaths=true"] and clone.index("core.longpaths=true") < clone.index("clone")
     env = next(c[1] for c in made if c[0] == "env")
     assert env == {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "GIT_ASKPASS": "", "SSH_ASKPASS": "",
                    "GIT_LFS_SKIP_SMUDGE": "1"}
@@ -856,11 +858,11 @@ def test_missing_skillspector_is_skipped_with_a_hint(repo, skill, tools, tmp_pat
 
 
 def test_scan_report_with_bom_is_counted_by_surface(tmp_path):
-    issues = [finding("CRITICAL", "code"), finding("CRITICAL", "instructions"), finding("HIGH", "code"),
-              finding("HIGH", "instructions"), finding("HIGH", "instructions"), finding("MEDIUM", "code"),
-              finding("CRITICAL", "config", "Supply Chain"), finding("CRITICAL", "config", "Supply Chain"),
-              finding("HIGH", "config", "Supply Chain"), finding("CRITICAL", "config", "Secrets"),
-              finding("HIGH", "docs"), finding("CRITICAL", "comments"), finding("MEDIUM", "docs")]
+    issues = [finding("CRITICAL", "code", line=1), finding("CRITICAL", "instructions", line=2), finding("HIGH", "code", line=3),
+              finding("HIGH", "instructions", line=4), finding("HIGH", "instructions", line=5), finding("MEDIUM", "code", line=6),
+              finding("CRITICAL", "config", "Supply Chain", line=7), finding("CRITICAL", "config", "Supply Chain", line=8),
+              finding("HIGH", "config", "Supply Chain", line=9), finding("CRITICAL", "config", "Secrets", line=10),
+              finding("HIGH", "docs", line=11), finding("CRITICAL", "comments", line=12), finding("MEDIUM", "docs", line=13)]
     path = tmp_path / "scan.json"
     path.write_bytes(b"\xef\xbb\xbf" + json.dumps(scan_report(issues)).encode("utf-8"))
     counted = admin.read_scan(path)
@@ -869,17 +871,17 @@ def test_scan_report_with_bom_is_counted_by_surface(tmp_path):
 
 
 def test_code_high_rejects_and_dependency_and_docs_findings_are_warnings(repo, skill, tools, tmp_path):
-    tools(scan=scan_report([finding("HIGH", "code"), finding("CRITICAL", "config", "Supply Chain"), finding("HIGH", "docs")]))
+    tools(scan=scan_report([finding("HIGH", "code", line=1), finding("CRITICAL", "config", "Supply Chain", line=2),
+                          finding("HIGH", "docs", line=3)]))
     result = check_rules(repo, skill, tmp_path)
     assert result["ok"] is True, result
-    assert result["answers"] == ["질문 5 알려진 결격 사유가 없는가: 모름 → 아니오"]
-    assert result["after"] != "시범"
+    assert result["answers"] == []  # a scan finding never disqualifies on its own
     assert len(result["warnings"]) == 2
     job = {"id": "20261212-000000-abcd", "title": "Skill Tool", "status": "done", "result": result, "mode": "rules",
            "week": "2026-W50", "file": "skill.md",
            "stages": [{"name": n, "status": "ok", "since": None, "seconds": 0.1} for n in RULE_STAGES]}
     page = admin.render_job(job, KEY, True)
-    assert "clean-code-high" in page and "의존성" in page and "문서" in page
+    assert "clean-code-high" not in page and "의존성" in page and "문서" in page
     assert 'name="mode" value="rules"' in page  # the recheck repeats the rule check
 
 
@@ -1064,7 +1066,7 @@ def test_nonzero_scan_exit_with_a_report_is_still_counted(repo, skill, tools, tm
     result = check_rules(repo, skill, tmp_path)
     assert step_of(result, "SkillSpector")["result"] == "통과"
     assert read_evidence(evidence_path(repo, "skill"))["scan"]["code_high"] == 1
-    assert clean_answer(result).endswith("모름 → 아니오")
+    assert clean_answer(result) is None
 
 
 def test_clone_timeout_is_a_failed_step(repo, skill, tools, tmp_path, monkeypatch):
@@ -1556,11 +1558,12 @@ def multi_report(skills, coverage=86.36, status="partial", files=22, recommendat
 
 
 def test_read_multi_scan_sums_issues_across_skills(tmp_path):
-    report = multi_report([[finding("CRITICAL", "code"), finding("HIGH", "docs")],
-                           [finding("HIGH", "instructions"), finding("CRITICAL", "config", "Supply Chain")], []])
+    report = multi_report([[finding("CRITICAL", "code", line=1), finding("HIGH", "docs", line=2)],
+                           [finding("HIGH", "instructions", line=3), finding("CRITICAL", "config", "Supply Chain", line=4)], []])
     path = tmp_path / "rec.json"
     path.write_text(json.dumps(report), encoding="utf-8-sig")
     got = admin.read_multi_scan(path)
+    got.pop("findings", None)
     assert got == {"tool": "SkillSpector 2.13.8", "recommendation": "DO_NOT_INSTALL", "code_critical": 1, "code_high": 1,
                    "dependency_critical": 1, "docs_high": 1, "score": 100, "coverage": 86.36, "complete": "예", "files": 22}
 
@@ -1671,7 +1674,7 @@ def test_skillspector_scans_each_skill_parent_never_the_root(repo, skill, tools,
     assert targets == ["plugins/p/skills", "skills"]
     assert all("--recursive" in c and "--no-llm" in c and "--max-skills" not in c for c in made)
     scan = read_evidence(evidence_path(repo, "skill"))["scan"]
-    assert scan["code_high"] == 2 and scan["applies"] == "예"  # the two parts are merged
+    assert scan["code_high"] == 1 and scan["applies"] == "예"  # the two parts are merged; the same finding counts once
     step = step_of(result, "SkillSpector")
     assert step["result"] == "통과" and len(step["commands"]) == 2
 
@@ -1717,7 +1720,7 @@ def test_osv_exit_one_with_a_report_is_evidence(repo, skill, tools, tmp_path):
     assert result["ok"] is True, result
     call = next(c for c in calls() if c[0] == "osv-scanner")
     assert call[1:4] == ["scan", "source", "-r"] and Path(call[4]).name == "src"
-    assert call[call.index("--format") + 1] == "json"
+    assert call[call.index("--format") + 1] == "json" and "--no-ignore" in call  # clones sit in a git-ignored folder
     deps = read_evidence(evidence_path(repo, "skill"))["deps"]
     assert deps["applies"] == "예" and deps["runtime_critical"] == 1 and deps["top"] == ["left-pad@1.0.0 (9.8)"]
     step = step_of(result, "의존성")
@@ -2320,3 +2323,53 @@ def test_merged_completeness_follows_each_part_complete():
     merged = admin.merge_skill_scans([dict(bare), dict(bare)])
     assert merged["complete"] == "예" and "coverage" not in merged
     assert admin.merge_skill_scans([part(files=10), part(coverage=79.0, files=10, complete="아니오")])["complete"] == "아니오"
+
+
+# --- scan findings never disqualify; dedupe and scan.top ---
+def _evidence_after(repo, skill, tools, tmp_path, report):
+    tools(scan=report)
+    result = check_rules(repo, skill, tmp_path)
+    assert result["ok"] is True, result
+    return result, read_evidence(evidence_path(repo, "skill"))
+
+
+def test_code_findings_keep_clean_unknown_and_hint_with_scan_top(repo, skill, tools, tmp_path):
+    report = scan_report([finding("HIGH", "code", "Credential Access", 7, "os.environ['API_KEY']", confidence=0.9)])
+    result, evidence = _evidence_after(repo, skill, tools, tmp_path, report)
+    assert result["answers"] == []
+    assert evidence["scan"]["code_high"] == 1 and "findings" not in evidence["scan"]
+    assert evidence["scan"]["top"] == ["HIGH Credential Access x/a.py:7 \u2014 os.environ['API_KEY']"]
+    hint = " ".join(result["rules"]["missing"]["clean"])
+    assert "보안 검사 지적 1건을 사람이 읽고 판단한다(scan.top)" in hint and "os.environ['API_KEY']" in hint
+
+
+def test_scan_top_is_capped_sorted_and_trimmed():
+    issues = [finding("HIGH", "code", "C", n, "p", confidence=0.5) for n in range(1, 8)]
+    issues += [finding("HIGH", "code", "C", 20, "x" * 300, confidence=0.99), finding("CRITICAL", "instructions", "D", 30, "crit"),
+               finding("CRITICAL", "docs", "D", 31, "docs only"), finding("MEDIUM", "code", "D", 32, "medium")]
+    top = admin.scan_top(admin._findings(issues, "s"))
+    assert len(top) == 8 and top[0] == "CRITICAL D s/a.py:30 \u2014 crit"
+    assert top[1].startswith("HIGH C s/a.py:20 \u2014 xxx") and len(top[1].split(" \u2014 ", 1)[1]) == 120
+    assert not any("docs only" in t or "medium" in t for t in top)
+
+
+def test_findings_are_deduplicated_within_a_report_and_by_finding_id(tmp_path):
+    issues = [finding("HIGH", "code", "C", 1, "p"), finding("HIGH", "code", "C", 1, "p"),
+              finding("HIGH", "code", "C", 2, "p"), finding("CRITICAL", "code", "C", 3, "q", finding_id="f1"),
+              finding("CRITICAL", "code", "C", 9, "other", finding_id="f1")]
+    path = tmp_path / "scan.json"
+    path.write_text(json.dumps(scan_report(issues)), encoding="utf-8")
+    got = admin.read_scan(path)
+    assert (got["code_critical"], got["code_high"]) == (1, 2)
+
+
+def test_same_skill_under_two_parents_is_counted_once_across_parts(tmp_path):
+    one = tmp_path / "one.json"
+    two = tmp_path / "two.json"
+    for path, extra in ((one, []), (two, [finding("HIGH", "code", "C", 99, "only here")])):
+        report = multi_report([[finding("HIGH", "code", "C", 1, "p")] + extra])
+        report["skills"][0]["name"] = "x"
+        path.write_text(json.dumps(report), encoding="utf-8")
+    merged = admin.merge_skill_scans([admin.read_multi_scan(one), admin.read_multi_scan(two)])
+    assert merged["code_high"] == 2 and "findings" not in merged
+    assert len(merged["top"]) == 2

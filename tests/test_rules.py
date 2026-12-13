@@ -186,8 +186,6 @@ OPERATOR_SCANNED = [("operator.scan_recommendation", "eq", "SAFE"), ("operator.s
                     ("operator.scan_date", "within_days", 365)]
 NOT_SKILL = [("scan.applies", "eq", "아니오")]
 EXPECTED_RULES = [
-    ("clean-code-critical", "clean", "아니오", [("scan.complete", "eq", "예"), ("scan.code_critical", "gt", 0)]),
-    ("clean-code-high", "clean", "아니오", [("scan.complete", "eq", "예"), ("scan.code_high", "gt", 0)]),
     ("clean-operator-scan-critical", "clean", "아니오", [("operator.scan_code_critical", "gt", 0)]),
     ("clean-operator-scan-high", "clean", "아니오", [("operator.scan_code_high", "gt", 0)]),
     ("clean-archived", "clean", "아니오", [("operator.archived", "eq", "예")]),

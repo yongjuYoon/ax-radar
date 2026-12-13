@@ -136,24 +136,23 @@ ax-radar admin
 규칙은 `rules/promote.yaml`에 있고 사람이 고친다. 질문마다 위에서부터 보고 첫 번째로 맞는 규칙이 답을 정한다. 지금 `모름`인 답만 바뀌고 `proof`는 규칙으로 정하지 않는다. 필드는 `id`, `question`, `answer`, `when`(항목마다 `field`, `op`, `value`이고 모두 맞아야 한다), `reason`, `missing`(근거가 모자랄 때 보일 안내)이다. 연산은 `exists`, `eq`, `ne`, `gt`, `lt`, `within_days`, `older_than_days`, `in`, `matches`다. 필드가 없으면 그 조건은 맞지 않는다(`exists`만 예외). 예를 들어 보안 지적이 있으면 `clean`을 `아니오`로 하는 규칙은 다음과 같다.
 
 ```yaml
-- id: clean-code-high
+- id: clean-operator-scan-high
   question: clean
   answer: 아니오
   when:
-    - {field: scan.complete, op: eq, value: 예}
-    - {field: scan.code_high, op: gt, value: 0}
-  reason: 끝까지 한 보안 검사에서 실행되는 코드나 지시문에 HIGH 지적이 있다
+    - {field: operator.scan_code_high, op: gt, value: 0}
+  reason: 운영자가 적은 보안 검사 결과에 실행 코드 HIGH 지적이 있다
 ```
 
 규칙 파일에 오류가 있으면 운영자 화면이 자동 확인 단추를 끄고 오류를 보인다. 규칙이 보는 값은 근거 파일 `issues/<주차>/evidence/<slug>.yaml`에 있다.
 
 - `repo`: 받은 저장소에서 읽은 `license`, `last_commit`, `collected`(모은 날), `repo.kind`(`marketplace`는 `.claude-plugin/marketplace.json`, `plugin`은 `.claude-plugin/plugin.json`, `skills`는 `SKILL.md` 폴더가 하나 이상, 그 밖은 `none`), `repo.skills`(`SKILL.md` 수). `repo.kind`가 `none`이 아니면 화면에 "스킬로 바로 사용" 배지가 붙는다.
-- `scan`: SkillSpector 결과. `applies`(보안 검사가 필요한가), `complete`(끝까지 했는가), `coverage`(검사 범위 %), `code_critical`, `code_high`, `recommendation`.
+- `scan`: SkillSpector 결과. `applies`(보안 검사가 필요한가), `complete`(끝까지 했는가), `coverage`(검사 범위 %), `code_critical`, `code_high`, `recommendation`, `top`(실행 코드나 지시문의 CRITICAL, HIGH 지적 최대 8줄 "심각도 분류 스킬/파일:줄 — 패턴", 심각도와 확신이 높은 것부터). 같은 지적(스킬 이름, 파일, 시작 줄, 분류, 패턴이 같거나 `finding_id`가 같은 것)은 한 번만 센다. 한 스킬이 `skills/x`와 `plugins/p/skills/x`에 함께 있어도 한 번이다.
 - `deps`: OSV-Scanner 결과. `deps.applies`(lockfile이 있으면 `예`, 없으면 `아니오`), `deps.lockfiles`, `deps.vulns`(취약점 묶음 수), `deps.high`(점수 7.0 이상), `deps.critical`(9.0 이상), `deps.runtime_critical`(dev 그룹이 아니고 경로의 폴더 이름이 `test`, `tests`, `bench`, `benchmarks`, `example`, `examples`, `docs`, `fixtures`가 아닌 lockfile의 9.0 이상), `deps.unscored`(같은 실행 의존성에서 점수 `max_severity`가 없거나 숫자가 아닌 취약점 묶음 수), `deps.top`(상위 5개 "패키지@버전 (점수)").
 - `net`: 내장 점검(`ax_radar/netcheck.py`)과 Application Inspector 결과. `net.checked`, `net.files`(본 파일 수), `net.telemetry`(사용 통계와 오류 보고 SDK), `net.model_hosts`(외부 모델 API 주소), `net.model_sdks`(외부 모델 SDK의 import와 의존성), `net.hosts`(그 밖의 외부 주소, 상위 20개), `net.opt_out`(끄는 방법의 흔적), `net.signals`(telemetry, model_hosts, model_sdks, hosts 수의 합), `net.truncated`(파일 수나 시간 한도에서 멈췄거나 크기 한도(1 MiB)를 넘는 코드·설정 파일을 건너뛰었으면 `예`), `net.doc_mentions`(문서에만 나온 이름. 신호로 세지 않는다. 테스트는 읽지 않는다. 스킬과 플러그인은 마크다운이 곧 프로그램이므로 `SKILL.md`, `commands/`, `agents/`, `hooks/`, `prompts/` 아래 마크다운, `SKILL.md`가 있는 폴더의 마크다운은 코드로 센다), `net.tags`(Application Inspector의 `OS.Network.Connection.*`, `AI.*`, `CloudServices.*` 태그. 도구가 없으면 빈 목록).
 - `operator`: 운영자가 화면에서 적은 `archived`, `advisories`, `data_out`, `source_link`, 그리고 다른 곳에서 한 검사를 적는 `scan_tool`, `scan_date`, `scan_recommendation`, `scan_code_critical`, `scan_code_high`. 이 값으로 `clean-operator-scan-critical`, `clean-operator-scan-high`, `clean-ok-operator-scan` 규칙이 돈다.
 
-규칙 파일은 v1.1이다. `clean`의 ok 규칙은 운영자판과 `-auto`판 두 벌이다. `-auto`판은 운영자의 `advisories: 없음` 대신 `deps.applies: 예`, `deps.runtime_critical: 0`, `deps.unscored: 0`을 본다(점수 없는 취약점은 CRITICAL일 수 있어 자동 `예`를 막는다). 의존성 취약점만으로는 자동으로 `아니오`를 주지 않는다(lockfile이 설치할 버전과 다를 수 있다). `deps.runtime_critical`이 0보다 크면 `clean`은 `모름`으로 남고 안내에 `deps.top`이 보인다. `clean-ok-operator-scan`은 `operator.scan_tool`이 있고 `operator.scan_date`가 1년 안일 때만 맞는다. `data-local-auto`는 `net.checked: 예`, `net.truncated: 아니오`, `net.signals: 0`, `net.tags: []`이면 `data`를 `예`로 한다. 신호가 있어도 자동 `아니오`는 없고 안내에 찾은 신호를 보인다. 자동 `data` `예`는 정적 신호로 한 추정이고, 운영자가 적은 `data_out`이 최종이다. 운영자 규칙(`data-out`, `data-local`)이 자동 규칙보다 앞에 온다. `source`의 허용 목록에는 0BSD와 Unlicense도 있다.
+규칙 파일은 v1.1이다. SkillSpector 지적은 정적 검사라 오탐이 있어(환경변수에서 API 키를 읽는 호출, 하위 프로세스에 `os.environ`을 넘기는 코드, 설치 문서의 설정 파일 경로 등) 자동으로 `아니오`를 주지 않는다. 지적이 있으면 `clean-ok-scanned` 규칙이 맞지 않아 `clean`은 `모름`으로 남고, 안내에 "보안 검사 지적 N건을 사람이 읽고 판단한다(scan.top)"와 `scan.top`이 보인다. 사람이 읽고 문제없으면 근거 폼에 적고, 실제 문제면 다른 곳에서 한 검사 결과로 적는다. `clean`의 ok 규칙은 운영자판과 `-auto`판 두 벌이다. `-auto`판은 운영자의 `advisories: 없음` 대신 `deps.applies: 예`, `deps.runtime_critical: 0`, `deps.unscored: 0`을 본다(점수 없는 취약점은 CRITICAL일 수 있어 자동 `예`를 막는다). 의존성 취약점만으로는 자동으로 `아니오`를 주지 않는다(lockfile이 설치할 버전과 다를 수 있다). `deps.runtime_critical`이 0보다 크면 `clean`은 `모름`으로 남고 안내에 `deps.top`이 보인다. `clean-ok-operator-scan`은 `operator.scan_tool`이 있고 `operator.scan_date`가 1년 안일 때만 맞는다. `data-local-auto`는 `net.checked: 예`, `net.truncated: 아니오`, `net.signals: 0`, `net.tags: []`이면 `data`를 `예`로 한다. 신호가 있어도 자동 `아니오`는 없고 안내에 찾은 신호를 보인다. 자동 `data` `예`는 정적 신호로 한 추정이고, 운영자가 적은 `data_out`이 최종이다. 운영자 규칙(`data-out`, `data-local`)이 자동 규칙보다 앞에 온다. `source`의 허용 목록에는 0BSD와 Unlicense도 있다.
 
 보안 검사가 필요한 항목(`scan.applies: 예`)은 받은 저장소에 `SKILL.md` 폴더가 있거나, 루트에 `skills/`나 `.claude-plugin/plugin.json`이 있거나, 카드의 제목, 요약(`one_liner`), 태그에 MCP, 스킬(skill), 플러그인(plugin)이 있거나, 카드의 `install`이 `필요`인 것이다. SkillSpector는 `SKILL.md` 폴더만 `--no-llm`으로 검사하고 저장소 전체는 검사하지 않는다. 루트에 `SKILL.md`가 있으면 루트를 스킬 하나로, 아니면 `SKILL.md` 폴더들의 부모 폴더마다 `--recursive`로 돌리고(한 부모에 32개가 넘으면 `--max-skills`) 결과를 합친다(권고는 가장 나쁜 것, 지적 수는 합, 범위는 파일 수로 가중한 평균). 시간 제한은 1800초다. `SKILL.md` 폴더 없이 카드만 해당하면 단계는 "건너뜀"이고 `clean`은 `모름`으로 남으니, 다른 곳에서 한 검사 결과를 근거 폼(`operator.scan_*`)에 적으면 `clean-ok-operator-scan`이 볼 수 있다. SkillSpector가 상태를 `complete`로 알리거나 검사 범위가 80% 이상이면 끝까지 한 검사(`scan.complete: 예`)로 세고, 그렇지 않은 부분 검사의 지적은 세지 않는다. 끝까지 한 자동 검사 뒤에는 카드 머리말의 `scan:`을 `권고 (점수점)` 꼴(예: `SAFE (12점)`)로 고친다. 그 줄이 한 줄 값이 아니면 고치지 않고 결과 화면에 적는다. SkillSpector, OSV-Scanner, Application Inspector와 git은 저장소 밖에 설치한다. 저장소 안(예: `.venv`)에 있는 것은 쓰지 않고 단계 메모에 그렇게 적는다. 설치는 아래 "검사 도구 설치"를 본다.
 

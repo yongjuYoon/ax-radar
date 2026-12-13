@@ -72,7 +72,7 @@ description: Use when the operator page's 자동 확인 hands you one research-v
 규칙은 근거 파일 `issues/<주차>/evidence/<slug>.yaml`을 본다. 절은 다섯이다. `operator` 밖의 넷은 자동 확인과 `ax-radar check-all`이 다시 모을 때마다 통째로 바뀐다.
 
 - `repo`: 받은 저장소에서 읽은 `license`, `last_commit`, `collected`, `repo.kind`(`marketplace`, `plugin`, `skills`, `none`), `repo.skills`(`SKILL.md` 수).
-- `scan`: SkillSpector 결과. `applies`(보안 검사가 필요한가), `complete`(끝까지 했는가), `coverage`(검사 범위 %), `code_critical`, `code_high`, `recommendation` 등.
+- `scan`: SkillSpector 결과. `applies`(보안 검사가 필요한가), `complete`(끝까지 했는가), `coverage`(검사 범위 %), `code_critical`, `code_high`, `recommendation`, `top`(CRITICAL, HIGH 지적 최대 8줄) 등. 같은 지적은 한 번만 센다. SkillSpector 지적은 정적 검사의 오탐일 수 있어 자동으로 `clean`을 `아니오`로 만들지 않는다. 지적이 있으면 `clean`은 `모름`으로 남고, 사람이 `scan.top`을 읽고 판단한다.
 - `deps`: OSV-Scanner 결과. `applies`(lockfile이 있으면 `예`), `lockfiles`, `vulns`, `high`, `critical`, `runtime_critical`(실행에 쓰는 의존성의 9.0 이상), `unscored`(실행에 쓰는 의존성에서 점수가 없는 취약점 묶음 수), `top`.
 - `net`: 내장 점검과 Application Inspector 결과. `checked`, `files`, `telemetry`, `model_hosts`, `model_sdks`, `hosts`, `opt_out`, `signals`(telemetry, model_hosts, model_sdks, hosts 수의 합), `truncated`, `doc_mentions`(문서에만 나온 이름, 신호가 아니다. `SKILL.md`, `commands/`·`agents/`·`hooks/`·`prompts/`의 마크다운, `SKILL.md`가 있는 폴더의 마크다운은 문서가 아니라 코드로 센다), `tags`.
 - `operator`: 운영자가 화면에서 적은 값. `archived`, `advisories`, `data_out`, `source_link`와 다른 곳에서 한 검사 결과 `scan_tool`, `scan_date`, `scan_recommendation`, `scan_code_critical`, `scan_code_high`.
