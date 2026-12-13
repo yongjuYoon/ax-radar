@@ -1,7 +1,9 @@
 """Data-out check: look through a downloaded source tree for telemetry, external model APIs and other external hosts.
 
 Reads text files only and never touches the network. The result is evidence, not a verdict. Only code and
-configuration count as signals; docs and tests do not (what docs name is listed apart as `doc_mentions`).
+configuration count as signals; docs and tests do not (what docs name is listed apart as `doc_mentions`). For a skill
+or plugin the markdown is the program, so SKILL.md, markdown under commands/, agents/, hooks/ and prompts/ folders, and
+any markdown in a folder that holds a SKILL.md count as code.
 """
 import re
 import time
@@ -13,6 +15,8 @@ TEST_DIRS = {"test", "tests", "__tests__", "testdata"}
 SPEC_DIRS = {"spec", "specs"}  # tests only at the top level or under a test folder
 DOC_DIRS = {"docs", "doc", "documentation"}
 DOC_EXTS = {".md", ".mdx", ".rst", ".txt", ".adoc"}
+MARKDOWN_EXTS = {".md", ".mdx"}
+INSTRUCTION_DIRS = {"commands", "agents", "hooks", "prompts"}  # plugin folders whose markdown the agent follows
 CODE_EXTS = {".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".go", ".rs", ".java", ".kt", ".rb", ".php", ".sh",
              ".bash", ".zsh", ".ps1", ".bat", ".cmd", ".c", ".h", ".cc", ".cpp", ".hpp", ".cs", ".swift", ".lua",
              ".pl", ".r", ".scala", ".dart", ".vue", ".svelte", ".json", ".toml", ".yaml", ".yml", ".ini", ".cfg",
@@ -176,6 +180,13 @@ def _text(path: Path, max_bytes: int) -> str | None:
     return data.decode("utf-8", errors="replace")
 
 
+def _oversize(path: Path, max_bytes: int) -> bool:
+    try:
+        return not path.is_symlink() and path.stat().st_size > max_bytes
+    except OSError:
+        return False
+
+
 def _files(src: Path):
     """Regular files under `src`, in name order; links are not followed and skipped folders are not entered."""
     stack = [src]
@@ -202,7 +213,30 @@ def _is_test(folders: list[str], name: str) -> bool:
     return name.startswith("test_") or name == "conftest.py" or any(mark in name for mark in ("_test.", ".test.", ".spec."))
 
 
-def _kind(path: Path, src: Path) -> str | None:
+def _holds_skill(folder: Path, cache: dict[Path, bool]) -> bool:
+    """Whether `folder` directly holds a SKILL.md (any case, not a link)."""
+    if folder not in cache:
+        try:
+            cache[folder] = any(entry.name.lower() == "skill.md" and not entry.is_symlink() and entry.is_file()
+                                for entry in folder.iterdir())
+        except OSError:
+            cache[folder] = False
+    return cache[folder]
+
+
+def _instructions(path: Path, src: Path, folders: list[str], cache: dict[Path, bool]) -> bool:
+    """Markdown an agent follows: SKILL.md, markdown under a plugin's instruction folders or inside a skill folder."""
+    if path.name.lower() == "skill.md" or set(folders) & INSTRUCTION_DIRS:
+        return True
+    folder = path.parent
+    for _ in range(len(folders) + 1):
+        if _holds_skill(folder, cache):
+            return True
+        folder = folder.parent
+    return False
+
+
+def _kind(path: Path, src: Path, cache: dict[Path, bool] | None = None) -> str | None:
     """`code` (code and configuration), `doc`, `script` (no extension: code only with a shebang) or None."""
     name = path.name.lower()
     if name in SKIP_FILES or name.endswith(".lock") or ".min." in name:
@@ -217,6 +251,8 @@ def _kind(path: Path, src: Path) -> str | None:
     if name.startswith(".env") or (name.startswith(CODE_NAMES) and (suffix not in DOC_EXTS or
                                                                  (name.startswith("requirements") and suffix == ".txt"))):
         return "code"
+    if suffix in MARKDOWN_EXTS and _instructions(path, src, folders, {} if cache is None else cache):
+        return "code"
     if suffix in DOC_EXTS or (set(folders) & DOC_DIRS and suffix in CODE_EXTS):
         return "doc"
     if suffix in CODE_EXTS:
@@ -229,7 +265,8 @@ def scan_tree(src: Path, max_bytes: int = 1_048_576, max_files: int = MAX_FILES,
     """Signals of data leaving the machine found in the code and configuration under `src`.
 
     Docs and tests do not count: what docs name goes to `doc_mentions`, which is not part of `signals`. At most
-    `max_files` files and `max_seconds` seconds are spent; when a cap hits, `truncated` is 예.
+    `max_files` files and `max_seconds` seconds are spent; when a cap hits, or a code or configuration file is
+    skipped for being over `max_bytes`, `truncated` is 예.
     """
     src = Path(src)
     telemetry: set[str] = set()
@@ -241,13 +278,16 @@ def scan_tree(src: Path, max_bytes: int = 1_048_576, max_files: int = MAX_FILES,
     files = seen = 0
     truncated = False
     start = time.monotonic()
+    skill_folders: dict[Path, bool] = {}
     for path in _files(src):
         seen += 1
         if seen > max_files or time.monotonic() - start > max_seconds:
             truncated = True
             break
-        kind = _kind(path, src)
+        kind = _kind(path, src, skill_folders)
         text = _text(path, max_bytes) if kind else None
+        if text is None and kind == "code" and _oversize(path, max_bytes):
+            truncated = True
         if text is None or (kind == "script" and not text.startswith("#!")):
             continue
         if kind == "script":

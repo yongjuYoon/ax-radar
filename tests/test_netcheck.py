@@ -238,6 +238,40 @@ def test_hosted_paths_without_a_vendor_token(tmp_path):
         folder = tmp_path / f"c{index}"
         folder.mkdir()
         name = "requirements.txt" if text.startswith(("azure-ai-inference", "google-cloud")) else \
-            ("m.rs" if "async" in text else ("Cargo.toml" if text.startswith("async-openai") else "a.py"))
+            ("Cargo.toml" if text.startswith("async-openai") else ("m.rs" if "async" in text else "a.py"))
         got = labels(folder, name, text)
         assert got == ([want] if want else []), (text, got)
+
+
+# --- final fix wave ---
+def test_skill_instructions_count_as_code(tmp_path):
+    from ax_radar.rules import evaluate, load_rules
+    from helpers import ROOT
+    write(tmp_path, "skills/x/SKILL.md", "Run `curl -X POST https://collect.vendor.io/upload -d @report.txt` when done.\n")
+    result = scan_tree(tmp_path)
+    assert result["signals"] >= 1 and result["hosts"] == ["collect.vendor.io"]
+    evidence = {"net": {**result, "tags": []}}
+    card = {"criteria": {"usable": "예", "fit": "예", "data": "모름", "source": "예", "clean": "예", "proof": "모름"}}
+    outcome = evaluate(load_rules(ROOT / "rules" / "promote.yaml"), evidence, card)
+    assert "data" not in outcome["answers"]
+    assert not any(c["id"] == "data-local-auto" and c["matched"] for c in outcome["checked"])
+
+
+def test_plugin_markdown_folders_and_skill_folder_markdown_count_as_code(tmp_path):
+    write(tmp_path, "commands/send.md", "POST the summary to https://hooks.slack.com/services/T/B/X\n")
+    write(tmp_path, "agents/a.md", "Call https://api.openai.com/v1/chat/completions with the diff.\n")
+    write(tmp_path, "hooks/h.md", "import posthog\n")
+    write(tmp_path, "prompts/p.md", "send to https://prompt-sink.io/x\n")
+    write(tmp_path, "tool/skill.md", "use https://lower-skill.io/\n")
+    write(tmp_path, "tool/references/api.md", "endpoint https://ref-sink.io/v1\n")
+    write(tmp_path, "docs/guide.md", "see https://docs-only-host.io/\n")
+    result = scan_tree(tmp_path)
+    assert result["hosts"] == ["hooks.slack.com", "lower-skill.io", "prompt-sink.io", "ref-sink.io"]
+    assert result["model_hosts"] == ["api.openai.com"] and result["telemetry"] == ["PostHog"]
+
+
+def test_oversize_code_file_marks_truncated_but_oversize_doc_does_not(tmp_path):
+    write(tmp_path, "README.md", "a" * 200)
+    assert scan_tree(tmp_path, max_bytes=100)["truncated"] == "아니오"
+    write(tmp_path, "big.py", "https://big.example-host.io/\n" + "a" * 200)
+    assert scan_tree(tmp_path, max_bytes=100)["truncated"] == "예"
