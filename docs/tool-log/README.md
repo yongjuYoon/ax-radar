@@ -22,7 +22,9 @@ AI에게: 작업을 시작하기 전에 아래 표에서 작업 종류가 맞는
 | 도구 | 종류 | 판단 | 쓸 때 | 쓰지 말 때 | 밖으로 나가는 것 | 파일 |
 | --- | --- | --- | --- | --- | --- | --- |
 | Superpowers 7.0.2 | 개발 절차 | 쓴다 | Task가 셋 이상인 기능 개발, 틀리면 비싼 변경, 사람이 중간에 보지 않는 작업 | 한두 줄 수정, 조사만 하는 작업 | 도구는 보내지 않음. 설치 때 github.com 접속 | [tools/superpowers.md](tools/superpowers.md) |
-| SkillSpector 2.13.8 | 보안 검사 | 조건부로 쓴다 | 남의 스킬이나 플러그인을 들이기 전, 읽을 곳을 좁힐 때 | 점수 하나로 설치를 정할 때, 외부 전송이 막힌 환경 | 의존성 이름을 OSV.dev에 조회. LLM 분석을 켜면 내용이 모델로 감 | [tools/skillspector.md](tools/skillspector.md) |
+| SkillSpector 2.13.8 | 보안 검사 | 조건부로 쓴다 | 남의 스킬이나 플러그인을 들이기 전, 스킬 폴더만 검사해 읽을 곳을 좁힐 때 | 점수나 지적으로 자동 결격을 정할 때, 저장소 전체를 한 번에 넣을 때, 외부 전송이 막힌 환경 | 의존성 이름을 OSV.dev에 조회. LLM 분석을 켜면 내용이 모델로 감 | [tools/skillspector.md](tools/skillspector.md) |
+| OSV-Scanner 2.7.1 | 보안 검사 | 쓴다 | 들일 도구 저장소의 의존성 취약점 조회(잠금 파일이 있을 때) | 사내 코드의 의존성 목록을 밖에 보내면 안 될 때, 잠금 파일이 없을 때 | 패키지 이름과 버전을 api.osv.dev에 조회 | [tools/osv-scanner.md](tools/osv-scanner.md) |
+| Application Inspector 1.10.5 | 보안 검사 | 조건부로 쓴다 | 받은 코드의 네트워크, 생성형 AI, 클라우드 사용을 꼬리표로 좁힐 때(.NET 10 런타임이 있을 때) | 꼬리표 하나로 외부 전송을 정하려 할 때 | 없음(로컬 분석) | [tools/application-inspector.md](tools/application-inspector.md) |
 | Playwright 1.66.0 | 브라우저 검증 | 쓴다 | 화면이 실제 브라우저에서 내는 요청과 동작을 증명해야 할 때 | HTML 구조만 보면 될 때, 프로젝트 의존성으로 넣어야 할 때 | 로컬 페이지는 없음. 설치 때 내려받기 | [tools/playwright.md](tools/playwright.md) |
 | Claude Code 보안 리뷰 | 보안 검사 | 조건부로 쓴다 | 서버, HTML 생성, 경로 처리가 새로 생긴 브랜치의 병합 전 | 문서만 바뀐 변경, 변경 내용을 외부 모델로 보낼 수 없는 환경 | 변경 내용이 모델로 감 | [tools/claude-code-security-review.md](tools/claude-code-security-review.md) |
 | frontend-design 스킬 | 화면 디자인 안내 | 조건부로 쓴다 | 새 화면을 만들거나 크게 고칠 때, 부품 모음을 못 쓰는 프로젝트 | 기존 디자인 시스템을 그대로 따라야 할 때, 문구나 여백만 고칠 때, 화면을 띄워 볼 수단이 없을 때 | 없음(글 한 파일) | [tools/frontend-design.md](tools/frontend-design.md) |
