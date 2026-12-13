@@ -294,6 +294,11 @@ def _admin(args, ctx: Context) -> int:
     return admin.run_admin(ctx, args.port, args.agent)
 
 
+def _check_all(args, ctx: Context) -> int:
+    summary = admin.run_check_all(ctx.root, args.jobs, ctx.now, lambda line: print(line, flush=True), only=args.only)
+    return 1 if summary["total"]["failed"] else 0
+
+
 def _find_git(start):
     for folder in (start, *start.parents):
         candidate = folder / ".git"
@@ -359,6 +364,12 @@ def main(argv=None, *, now=None, fetch=None) -> int:
                               help='"에이전트로 확인"에 쓸 명령 (기본: 없음, 자동 확인은 rules/promote.yaml의 규칙으로 한다)')
     admin_parser.set_defaults(run=_admin)
     commands.add_parser("egress-check", help="밖으로 나가는 경로가 막혔는지 확인한다").set_defaults(run=_egress_check)
+    check_parser = commands.add_parser("check-all", help="GitHub 저장소 카드 전부의 근거를 모으고 규칙으로 확인한다")
+    check_parser.add_argument("--jobs", type=int, default=admin.default_jobs(),
+                              help=f"동시에 근거를 모을 카드 수 (기본: CPU 수 - 1, 최대 {admin.MAX_JOBS}, 이 컴퓨터는 %(default)s)")
+    check_parser.add_argument("--only", action="append", metavar="SLUG",
+                              help="이 카드만 검사한다. <slug> 또는 <주차>/<slug>, 여러 번 줄 수 있다")
+    check_parser.set_defaults(run=_check_all)
     args = parser.parse_args(argv)
     clock = (lambda: now) if now else (lambda: datetime.now().astimezone())
     ctx = Context(root=args.root, now=clock(), fetch=fetch or fetch_url, clock=clock)

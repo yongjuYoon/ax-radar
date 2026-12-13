@@ -2012,3 +2012,201 @@ def test_a_fence_in_a_command_does_not_break_the_code_block():
                              "command": "a\n```\n<b>x</b>"}, KEY)
     block = re.search(r'<div class="code"><pre><code>(.*?)</code></pre>', page, re.S).group(1)
     assert block == "a\n```\n&lt;b&gt;x&lt;/b&gt;"
+
+
+# --- v0.6 Task 4: model SDKs in the evidence table, check-all ---
+
+def test_model_sdks_are_a_row_in_the_evidence_table():
+    page = badge_page({"net": {"checked": "예", "signals": 1, "model_sdks": ["openai"]}})
+    assert re.search(r"모델 SDK[^<]*<span class=\"from\">자동</span></td><td>openai</td>", page)
+
+
+def test_step_note_and_data_hint_name_model_sdks(repo, skill, tools, tmp_path):
+    tools(FAKE_NET="const o = require('openai')\n")
+    skill.write_text(skill.read_text(encoding="utf-8").replace("  data: 예", "  data: 모름"), encoding="utf-8")
+    result = check_rules(repo, skill, tmp_path)
+    assert result["ok"] is True, result
+    assert "모델 SDK openai" in step_of(result, "외부 전송")["note"]
+    assert "모델 SDK openai" in result["rules"]["missing"]["data"][0]
+
+
+GITHUB_CARD = CARD.replace("url: https://example.com/{slug}", "url: https://github.com/example/{slug}")
+
+
+@pytest.fixture
+def fleet(repo):
+    """GitHub cards: two AI-judged research cards (W50 and W49) and a trial card; the example.com cards stay out."""
+    w50 = repo / "issues" / "2026-W50" / "cards"
+    w49 = repo / "issues" / "2026-W49" / "cards"
+    w49.mkdir(parents=True)
+    (w50 / "skill.md").write_text(GITHUB_CARD.format(title="Skill Tool", slug="skill-tool", clean="모름"), encoding="utf-8")
+    (w50 / "trial.md").write_text(GITHUB_CARD.format(title="Trial Tool", slug="trial-tool", clean="예"), encoding="utf-8")
+    (w49 / "older.md").write_text(GITHUB_CARD.format(title="Older Tool", slug="older-tool", clean="모름"), encoding="utf-8")
+    for week in ("2026-W50", "2026-W49"):
+        assert main(["--root", str(repo), "judge", "--week", week], now=NOW) == 0
+    write_operator_evidence(evidence_path(repo, "skill"), {"archived": "아니오", "advisories": "없음"})
+    for command in (["add", "-A"], ["commit", "-q", "-m", "fleet"]):
+        subprocess.run(["git", *command], cwd=repo, check=True)
+    return repo
+
+
+def check_all(repo, jobs=2, only=None):
+    lines = []
+    summary = admin.run_check_all(repo, jobs, NOW, lines.append, only=only)
+    return summary, lines
+
+
+def card_of(summary, slug):
+    return next(item for item in summary["cards"] if item["slug"] == slug)
+
+
+def test_default_jobs_is_cpus_minus_one_at_most_eight(monkeypatch):
+    for cpus, expected in ((None, 1), (1, 1), (2, 1), (4, 3), (16, 8)):
+        monkeypatch.setattr(admin.os, "cpu_count", lambda cpus=cpus: cpus)
+        assert admin.default_jobs() == expected
+
+
+def test_check_all_picks_github_cards_rules_for_ai_research_evidence_for_the_rest(fleet, tools):
+    tools()
+    trial_before = (fleet / "issues" / "2026-W50" / "cards" / "trial.md").read_bytes()
+    summary, lines = check_all(fleet)
+    modes = {item["slug"]: item["mode"] for item in summary["cards"]}
+    assert modes == {"older": "rules", "skill": "rules", "trial": "evidence"}  # tiny and second are not on GitHub
+    assert all(item["ok"] for item in summary["cards"]), summary
+    # the research card went through the rules: answered and judged again
+    assert "  clean: 예" in (fleet / "issues" / "2026-W50" / "cards" / "skill.md").read_text(encoding="utf-8")
+    assert card_of(summary, "skill")["after"] == "시범" and card_of(summary, "skill")["before"] == "연구"
+    # the trial card only got its evidence file
+    assert (fleet / "issues" / "2026-W50" / "cards" / "trial.md").read_bytes() == trial_before
+    trial = read_evidence(evidence_path(fleet, "trial"))
+    assert trial["repo"]["license"] == "MIT" and "kind" in trial["repo"] and "net" in trial
+    assert card_of(summary, "trial")["answers"] == [] and card_of(summary, "trial")["after"] == "시범"
+    assert read_evidence(fleet / "issues" / "2026-W49" / "evidence" / "older.yaml")["repo"]["license"] == "MIT"
+    assert summary["total"] == {"cards": 3, "rules": 2, "evidence": 1, "ok": 3, "failed": 0, "changed": 1}
+
+
+def test_check_all_prints_one_korean_line_per_card_and_a_total(fleet, tools):
+    tools()
+    summary, lines = check_all(fleet)
+    results = [line for line in lines if re.match(r"2026-W\d\d/\w+: ", line)]
+    assert [line.split(":")[0] for line in results] == ["2026-W49/older", "2026-W50/skill", "2026-W50/trial"]
+    assert "규칙" in results[1] and "연구" in results[1] and "시범" in results[1]
+    assert "근거만" in results[2]
+    assert "합계" in lines[-1] and "3장" in lines[-1] and "성공 3" in lines[-1] and "실패 0" in lines[-1]
+
+
+def test_check_all_writes_a_summary_under_admin_runs(fleet, tools):
+    tools()
+    summary, lines = check_all(fleet)
+    found = list((fleet / "admin-runs").glob("check-all-*/summary.json"))
+    assert len(found) == 1 and found[0].parent.name == "check-all-20261211-090000"
+    saved = json.loads(found[0].read_text(encoding="utf-8"))
+    assert saved["total"] == summary["total"] and len(saved["cards"]) == 3
+    assert {item["slug"] for item in saved["cards"]} == {"older", "skill", "trial"}
+    skill_dir = found[0].parent / "2026-W50-skill"
+    assert (skill_dir / "run.log").is_file() and not (skill_dir / "src").exists()
+    steps = json.loads((skill_dir / "result.json").read_text(encoding="utf-8"))["steps"]
+    assert any(step["step"] == "저장소 받기" and step["commands"] for step in steps)
+    assert found[0].parent.name in lines[-1]
+    # a second run in the same second gets its own folder
+    check_all(fleet)
+    assert len(list((fleet / "admin-runs").glob("check-all-*/summary.json"))) == 2
+
+
+def test_check_all_only_takes_slugs_or_week_slugs(fleet, tools):
+    tools()
+    summary, _ = check_all(fleet, only=["trial", "2026-W49/older"])
+    assert sorted(item["slug"] for item in summary["cards"]) == ["older", "trial"]
+    assert not evidence_path(fleet, "skill").read_text(encoding="utf-8").count("repo:")
+    with pytest.raises(ValueError, match="없음"):
+        check_all(fleet, only=["tiny"])  # not a GitHub card
+
+
+def test_check_all_collects_in_parallel_and_applies_in_the_main_thread(fleet, monkeypatch):
+    barrier = threading.Barrier(3, timeout=10)
+    collected, applied = [], []
+
+    def fake_collect(root, card, run_dir, today, steps):
+        barrier.wait()  # only passes when three collections run at the same time
+        collected.append(threading.current_thread().name)
+        steps.append({"step": "저장소 받기", "result": "통과", "note": "fake"})
+        return {"repo": {"collected": today, "license": "MIT"}}
+
+    real_write = admin.write_evidence
+
+    def recording_write(path, auto):
+        applied.append((threading.current_thread() is threading.main_thread(), Path(path).stem))
+        return real_write(path, auto)
+
+    monkeypatch.setattr(admin, "_collect", fake_collect)
+    monkeypatch.setattr(admin, "write_evidence", recording_write)
+    summary, _ = check_all(fleet, jobs=3)
+    assert all(item["ok"] for item in summary["cards"]), summary
+    assert len(set(collected)) == 3
+    assert applied == [(True, "older"), (True, "skill"), (True, "trial")]
+
+
+def test_a_failing_card_is_restored_alone_and_reported(fleet, tools, monkeypatch):
+    tools()
+    real_apply = admin._apply_week
+
+    def apply_but_not_w50(root, week, now):
+        if week == "2026-W50":
+            raise OSError("locked")
+        return real_apply(root, week, now)
+
+    monkeypatch.setattr(admin, "_apply_week", apply_but_not_w50)
+    skill_before = (fleet / "issues" / "2026-W50" / "cards" / "skill.md").read_bytes()
+    operator_before = evidence_path(fleet, "skill").read_bytes()
+    summary, lines = check_all(fleet)
+    skill = card_of(summary, "skill")
+    assert skill["ok"] is False and "예상하지 못한 오류" in skill["message"]
+    assert (fleet / "issues" / "2026-W50" / "cards" / "skill.md").read_bytes() == skill_before
+    assert evidence_path(fleet, "skill").read_bytes() == operator_before  # its evidence file is put back too
+    assert card_of(summary, "older")["ok"] and card_of(summary, "trial")["ok"]
+    assert "repo:" in evidence_path(fleet, "trial").read_text(encoding="utf-8")
+    assert "repo:" in (fleet / "issues" / "2026-W49" / "evidence" / "older.yaml").read_text(encoding="utf-8")
+    assert summary["total"]["failed"] == 1 and "실패 1" in lines[-1]
+    assert any(line.startswith("2026-W50/skill: 실패") for line in lines)
+
+
+def test_an_outside_change_while_applying_fails_only_that_card(fleet, tools, monkeypatch):
+    tools()
+    real_write = admin.write_evidence
+
+    def write_and_stray(path, auto):
+        if Path(path).stem == "trial":
+            (fleet / "notes.txt").write_text("changed while applying\n", encoding="utf-8")
+        return real_write(path, auto)
+
+    monkeypatch.setattr(admin, "write_evidence", write_and_stray)
+    summary, _ = check_all(fleet)
+    trial = card_of(summary, "trial")
+    assert trial["ok"] is False and trial["outside"] == ["notes.txt"] and "notes.txt" in trial["message"]
+    assert not evidence_path(fleet, "trial").exists()
+    assert card_of(summary, "skill")["ok"] and card_of(summary, "older")["ok"]
+    assert "repo:" in evidence_path(fleet, "skill").read_text(encoding="utf-8")
+
+
+def test_an_outside_change_during_collection_fails_every_collected_card(fleet, tools):
+    tools(FAKE_STRAY=str(fleet / "notes.txt"))
+    before = snapshot(fleet)
+    summary, lines = check_all(fleet)
+    assert [item["ok"] for item in summary["cards"]] == [False, False, False]
+    assert all(item["outside"] == ["notes.txt"] for item in summary["cards"])
+    after = snapshot(fleet)
+    after.pop("notes.txt")
+    before.pop("notes.txt")
+    assert {k: v for k, v in after.items() if not k.startswith("admin-runs/")} == \
+        {k: v for k, v in before.items() if not k.startswith("admin-runs/")}
+    assert summary["total"]["failed"] == 3
+
+
+def test_check_all_command(fleet, tools, capsys):
+    tools()
+    assert main(["--root", str(fleet), "check-all", "--jobs", "2", "--only", "trial"], now=NOW) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert any(line.startswith("2026-W50/trial: 근거만") for line in out)
+    assert "합계" in out[-1]
+    assert main(["--root", str(fleet), "check-all", "--jobs", "0"], now=NOW) == 1
+    assert "--jobs" in capsys.readouterr().err

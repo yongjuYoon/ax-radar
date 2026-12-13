@@ -5,7 +5,7 @@ import pytest
 from ax_radar.cli import main
 
 COMMANDS = ["collect", "render", "inbox", "triage-apply", "issue", "judge", "digest", "site", "serve", "admin",
-            "egress-check"]
+            "egress-check", "check-all"]
 
 
 def help_of(capsys, argv):

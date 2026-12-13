@@ -8,7 +8,8 @@ PACKAGE = ROOT / "ax_radar"
 ALLOWED = {"argparse", "calendar", "collections.abc", "dataclasses", "datetime", "gzip", "hashlib", "html",
            "io", "json", "math", "os", "pathlib", "re", "shlex", "shutil", "sys", "time", "typing", "urllib.parse", "yaml"}
 ONLY_IN = {"urllib.request": "collect.py", "feedparser": "collect.py", "http.server": "serve.py",
-           "subprocess": "admin.py", "secrets": "admin.py", "threading": "admin.py"}
+           "subprocess": "admin.py", "secrets": "admin.py", "threading": "admin.py",
+           "concurrent.futures": "admin.py"}
 
 
 def trees():
@@ -65,11 +66,11 @@ def test_feedparser_is_called_once_with_a_byte_stream():
     assert isinstance(argument, ast.Call) and is_attr(argument.func, "io", "BytesIO")
 
 
-def test_os_is_used_only_for_environ_and_killpg_in_admin_and_nothing_is_evaluated():
+def test_os_is_used_only_for_environ_killpg_and_cpu_count_in_admin_and_nothing_is_evaluated():
     for path, tree in trees():
         for node in ast.walk(tree):
             if is_attr(node, "os"):
-                assert node.attr == "environ" or (node.attr == "killpg" and path.name == "admin.py"), \
+                assert node.attr == "environ" or (node.attr in ("killpg", "cpu_count") and path.name == "admin.py"), \
                     f"{path.name}: os.{node.attr}"
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
                 assert node.func.id not in {"eval", "exec", "compile", "__import__"}, f"{path.name}: {node.func.id}"

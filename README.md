@@ -124,7 +124,7 @@ ax-radar admin
 - 읽는 화면의 `운영자 화면` 단추는 `http://127.0.0.1:8001/`를 새 탭으로 연다. `localhost`로 연 읽는 화면에서는 단추가 보이지 않는다(`localhost`에서 `127.0.0.1`로 가는 이동은 다른 사이트 이동이라 쿠키가 가지 않는다). 열쇠가 없으면 403 안내가 나오므로 `ax-radar admin`을 연 터미널에 출력된 열쇠 주소를 한 번 붙여 넣는다.
 - 화면은 항목마다 다음 판정과 올리려면 할 일을 보인다. 시범 항목에는 붙여 넣을 프롬프트(작은 시범 과제 설계, 전후 비교, 사용법 정리)가 있다.
 - 시범 항목에는 "시범 → 채택 체크리스트"가 있다. 다섯 항목을 고르면 서버가 같은 규칙으로 다시 계산해 카드에 적는다. 규칙은 "1과 4, 그리고 2나 3 가운데 하나 이상이면 효과 있음"이다(5는 권장이고 결과에 영향이 없다). 써 본 결과를 적는 메모는 선택이다.
-- 연구 항목의 "자동 확인(규칙)"은 에이전트 없이 `rules/promote.yaml`의 규칙으로 `모름`인 답을 정한다. 공개 GitHub 저장소(릴리스 주소도 된다)를 `git clone`해 라이선스(파일의 제목으로 가린다)와 마지막 커밋을 읽고, 스킬류면 SkillSpector로 검사해 근거 파일에 쓴다. `--agent`는 선택이고 기본값이 없다. 줬을 때만 "에이전트로 확인" 단추가 따로 보이고, 그 단추가 에이전트 명령을 저장소 폴더에서 한 번 실행해 `skills/radar-promote/SKILL.md`를 따르게 한다. 에이전트 확인의 작업 화면은 왼쪽에 단계 레일(준비, 에이전트 실행, 바뀐 파일 점검, 다시 판정, 결과)과 "n/N" 진행 막대를 두고, 2초마다 새로 고쳐 지금 진행 중인 단계를 펼쳐 보인다. 실패하면 무엇을 하면 되는지 안내가 나온다.
+- 연구 항목의 "자동 확인(규칙)"은 에이전트 없이 `rules/promote.yaml`의 규칙으로 `모름`인 답을 정한다. 공개 GitHub 저장소(릴리스 주소도 된다)를 `git clone`해 라이선스(파일의 제목으로 가린다), 마지막 커밋, 저장소 형태를 읽고, `SKILL.md` 폴더는 SkillSpector로, lockfile은 OSV-Scanner로 검사하고, 내장 점검(Application Inspector가 있으면 그 태그도)으로 밖으로 나가는 신호를 찾아 근거 파일에 쓴다. 작업 화면의 단계를 펼치면 실행한 명령, 종료 코드, 걸린 시간, 출력 끝 40줄이 보인다. 카드 전부를 한 번에 돌리려면 아래 "전수 검사"를 본다. `--agent`는 선택이고 기본값이 없다. 줬을 때만 "에이전트로 확인" 단추가 따로 보이고, 그 단추가 에이전트 명령을 저장소 폴더에서 한 번 실행해 `skills/radar-promote/SKILL.md`를 따르게 한다. 에이전트 확인의 작업 화면은 왼쪽에 단계 레일(준비, 에이전트 실행, 바뀐 파일 점검, 다시 판정, 결과)과 "n/N" 진행 막대를 두고, 2초마다 새로 고쳐 지금 진행 중인 단계를 펼쳐 보인다. 실패하면 무엇을 하면 되는지 안내가 나온다.
 - 작업 전후로 `issues/`, `radar.yaml`, `RADAR.md`의 내용과 git 상태를 비교한다. 카드 밖에서 git status가 보여 주는 파일이 바뀌었거나 에이전트가 커밋을 만들었거나 카드가 검증을 통과하지 못하거나 `proof`나 이미 정해진 답이 바뀌면 작업이 실패하고, `issues/`, `radar.yaml`, `RADAR.md`는 처음대로 되돌린다. 그 밖의 파일은 되돌리지 않고 작업 화면에 목록으로 보이니 운영자가 git으로 되돌린다.
 - 시간 제한을 넘기면 어느 운영체제에서나 에이전트와 그 자식 프로세스를 모두 끝낸다(스스로 새 세션으로 떨어져 나간 프로세스는 끝내지 못한다). 에이전트가 스스로 끝난 뒤에는 Linux와 macOS에서만 남은 프로세스를 정리한다. Windows에서는 에이전트가 끝난 뒤 남은 자식 프로세스가 계속 돌 수 있다.
 - 이 점검이 보지 못하는 것: `.git/` 안(훅, `.git/config`, 같은 커밋에 만든 새 브랜치와 태그), git이 무시하는 파일(`.venv/`, `site/`, `admin-runs/`, `.claude/settings.local.json`), 내용이 같은 채로 index만 바뀐 것, 저장소 밖(전역 설정, 다른 폴더). git이 없거나 저장소가 아니면 `issues/`, `radar.yaml`, `RADAR.md`만 본다.
@@ -147,15 +147,44 @@ ax-radar admin
 
 규칙 파일에 오류가 있으면 운영자 화면이 자동 확인 단추를 끄고 오류를 보인다. 규칙이 보는 값은 근거 파일 `issues/<주차>/evidence/<slug>.yaml`에 있다.
 
-- `repo`: 받은 저장소에서 읽은 `license`, `last_commit`.
+- `repo`: 받은 저장소에서 읽은 `license`, `last_commit`, `collected`(모은 날), `repo.kind`(`marketplace`는 `.claude-plugin/marketplace.json`, `plugin`은 `.claude-plugin/plugin.json`, `skills`는 `SKILL.md` 폴더가 하나 이상, 그 밖은 `none`), `repo.skills`(`SKILL.md` 수). `repo.kind`가 `none`이 아니면 화면에 "스킬로 바로 사용" 배지가 붙는다.
 - `scan`: SkillSpector 결과. `applies`(보안 검사가 필요한가), `complete`(끝까지 했는가), `coverage`(검사 범위 %), `code_critical`, `code_high`, `recommendation`.
+- `deps`: OSV-Scanner 결과. `deps.applies`(lockfile이 있으면 `예`, 없으면 `아니오`), `deps.lockfiles`, `deps.vulns`(취약점 묶음 수), `deps.high`(점수 7.0 이상), `deps.critical`(9.0 이상), `deps.runtime_critical`(dev 그룹이 아니고 경로에 `test`, `bench`, `example`, `docs`가 없는 lockfile의 9.0 이상), `deps.top`(상위 5개 "패키지@버전 (점수)").
+- `net`: 내장 점검(`ax_radar/netcheck.py`)과 Application Inspector 결과. `net.checked`, `net.files`(본 파일 수), `net.telemetry`(사용 통계와 오류 보고 SDK), `net.model_hosts`(외부 모델 API 주소), `net.model_sdks`(외부 모델 SDK의 import와 의존성), `net.hosts`(그 밖의 외부 주소, 상위 20개), `net.opt_out`(끄는 방법의 흔적), `net.signals`(telemetry, model_hosts, model_sdks, hosts 수의 합), `net.truncated`(파일 수나 시간 한도에서 멈췄으면 `예`), `net.doc_mentions`(문서와 테스트에만 나온 이름. 신호로 세지 않는다), `net.tags`(Application Inspector의 `OS.Network.Connection.*`, `AI.*`, `CloudServices.*` 태그. 도구가 없으면 빈 목록).
 - `operator`: 운영자가 화면에서 적은 `archived`, `advisories`, `data_out`, `source_link`, 그리고 다른 곳에서 한 검사를 적는 `scan_tool`, `scan_date`, `scan_recommendation`, `scan_code_critical`, `scan_code_high`. 이 값으로 `clean-operator-scan-critical`, `clean-operator-scan-high`, `clean-ok-operator-scan` 규칙이 돈다.
 
-보안 검사가 필요한 항목(`scan.applies: 예`)은 저장소 루트에 `SKILL.md`, `skills/`, `.claude-plugin/plugin.json` 가운데 하나가 있거나, 카드의 제목, 요약(`one_liner`), 태그에 MCP, 스킬(skill), 플러그인(plugin)이 있거나, 카드의 `install`이 `필요`인 것이다. SkillSpector는 루트 표시가 있는 저장소에만 `--no-llm`으로 돌고, 시간 제한은 1800초다. 루트 표시 없이 카드만 해당하면 일반 저장소에서는 오래 걸리고 지적이 많아 돌리지 않는다. 이때 단계는 "건너뜀"이고 `clean`은 `모름`으로 남으니, 다른 곳에서 한 검사 결과를 근거 폼(`operator.scan_*`)에 적으면 `clean-ok-operator-scan`이 볼 수 있다. SkillSpector가 상태를 `complete`로 알리거나 검사 범위가 80% 이상이면 끝까지 한 검사(`scan.complete: 예`)로 세고, 그렇지 않은 부분 검사의 지적은 세지 않는다. 끝까지 한 자동 검사 뒤에는 카드 머리말의 `scan:`을 `권고 (점수점)` 꼴(예: `SAFE (12점)`)로 고친다. 그 줄이 한 줄 값이 아니면 고치지 않고 결과 화면에 적는다. SkillSpector와 git은 저장소 밖에 설치한다. 저장소 안(예: `.venv`)에 있는 것은 쓰지 않고 단계 메모에 그렇게 적는다. SkillSpector는 `pipx install skillspector`처럼 저장소 밖에 설치해 PATH에 둔다.
+규칙 파일은 v1.1이다. `clean`의 ok 규칙은 운영자판과 `-auto`판 두 벌이다. `-auto`판은 운영자의 `advisories: 없음` 대신 `deps.applies: 예`와 `deps.runtime_critical: 0`을 본다. 의존성 취약점만으로는 자동으로 `아니오`를 주지 않는다(lockfile이 설치할 버전과 다를 수 있다). `deps.runtime_critical`이 0보다 크면 `clean`은 `모름`으로 남고 안내에 `deps.top`이 보인다. `clean-ok-operator-scan`은 `operator.scan_tool`이 있고 `operator.scan_date`가 1년 안일 때만 맞는다. `data-local-auto`는 `net.checked: 예`, `net.truncated: 아니오`, `net.signals: 0`, `net.tags: []`이면 `data`를 `예`로 한다. 신호가 있어도 자동 `아니오`는 없고 안내에 찾은 신호를 보인다. 운영자 규칙(`data-out`, `data-local`)이 자동 규칙보다 앞에 온다. `source`의 허용 목록에는 0BSD와 Unlicense도 있다.
+
+보안 검사가 필요한 항목(`scan.applies: 예`)은 받은 저장소에 `SKILL.md` 폴더가 있거나, 루트에 `skills/`나 `.claude-plugin/plugin.json`이 있거나, 카드의 제목, 요약(`one_liner`), 태그에 MCP, 스킬(skill), 플러그인(plugin)이 있거나, 카드의 `install`이 `필요`인 것이다. SkillSpector는 `SKILL.md` 폴더만 `--no-llm`으로 검사하고 저장소 전체는 검사하지 않는다. 루트에 `SKILL.md`가 있으면 루트를 스킬 하나로, 아니면 `SKILL.md` 폴더들의 부모 폴더마다 `--recursive`로 돌리고(한 부모에 32개가 넘으면 `--max-skills`) 결과를 합친다(권고는 가장 나쁜 것, 지적 수는 합, 범위는 파일 수로 가중한 평균). 시간 제한은 1800초다. `SKILL.md` 폴더 없이 카드만 해당하면 단계는 "건너뜀"이고 `clean`은 `모름`으로 남으니, 다른 곳에서 한 검사 결과를 근거 폼(`operator.scan_*`)에 적으면 `clean-ok-operator-scan`이 볼 수 있다. SkillSpector가 상태를 `complete`로 알리거나 검사 범위가 80% 이상이면 끝까지 한 검사(`scan.complete: 예`)로 세고, 그렇지 않은 부분 검사의 지적은 세지 않는다. 끝까지 한 자동 검사 뒤에는 카드 머리말의 `scan:`을 `권고 (점수점)` 꼴(예: `SAFE (12점)`)로 고친다. 그 줄이 한 줄 값이 아니면 고치지 않고 결과 화면에 적는다. SkillSpector, OSV-Scanner, Application Inspector와 git은 저장소 밖에 설치한다. 저장소 안(예: `.venv`)에 있는 것은 쓰지 않고 단계 메모에 그렇게 적는다. 설치는 아래 "검사 도구 설치"를 본다.
 
 규칙이 답을 바꾸면 그 질문의 "판정과 근거" 줄을 맞은 규칙의 `reason`, 규칙 이름, 근거 파일, 날짜로 다시 쓴다. 카드 머리말의 `reason`은 자동으로 고치지 않는다. `judge`가 그 값을 `radar.yaml`과 `RADAR.md`에 옮기므로, 결과 화면의 안내대로 `reason`을 사람이 고쳐야 한다.
 
-밖으로 접속하는 곳은 셋이다. `collect`의 `fetch_url`(공개 피드), 자동 확인의 `git clone`(공개 GitHub 저장소), SkillSpector `--no-llm`(공개 의존성 이름 조회). 사내 데이터는 어느 것으로도 나가지 않는다.
+#### 검사 도구 설치
+
+도구는 모두 선택이다. 없으면 그 단계가 "건너뜀"이 되고 그 답은 근거가 모자라 `모름`으로 남는다. 셋 다 LLM과 GPU를 쓰지 않는다. 저장소 밖에 설치해 PATH에 둔다.
+
+| 도구 | 설치 | 보는 것 | 밖으로 가는 것 |
+| --- | --- | --- | --- |
+| SkillSpector | `uv tool install skillspector`(또는 `pipx install skillspector`) | `SKILL.md` 폴더 | 의존성 이름(OSV.dev 조회) |
+| OSV-Scanner | Windows는 `winget install Google.OSVScanner`, 그 밖은 GitHub 릴리스의 실행 파일 | lockfile 의존성의 알려진 취약점 | 패키지 이름과 버전(api.osv.dev 조회) |
+| Application Inspector | GitHub 릴리스 zip을 내려받아 해시를 확인하고 사용자 폴더에 푼 뒤 그 폴더를 PATH에 더한다. .NET 10 런타임이 필요하다. 실행 파일 이름은 `ApplicationInspector.CLI`나 `appinspector` | 기능 태그(네트워크, AI, 클라우드) | 없음(로컬 분석) |
+
+외부 전송 확인은 Application Inspector 없이 내장 점검만으로도 돈다. 사내에 .NET이 없으면 Application Inspector는 설치하지 않아도 된다.
+
+#### 전수 검사
+
+```
+ax-radar check-all
+ax-radar check-all --jobs 4 --only skill-tool --only 2026-W49/other-tool
+```
+
+- 대상은 주소가 GitHub 저장소인 카드다. 판정이 AI가 정한 연구인 카드는 운영자 화면의 자동 확인(규칙)과 같은 흐름 전체(근거 수집, 규칙, 카드 쓰기, 그 주차 다시 판정)를 돈다. 그 밖의 GitHub 카드(시범, 보류, 사람 판정 등)는 근거 파일만 쓴다. 답, 판정, 카드는 바꾸지 않는다.
+- 근거 수집(받기, SkillSpector, OSV-Scanner, 내장 점검, Application Inspector)은 `--jobs N`개씩 병렬로 한다. 기본은 CPU 수 - 1이고 최대 8이다. 근거 파일 쓰기, 규칙, 카드 쓰기, 다시 판정은 한 장씩 차례로 한다. `--only`는 `<slug>`나 `<주차>/<slug>`로 고른 카드만 검사하고 여러 번 줄 수 있다.
+- 카드마다 `<주차>/<slug>: <결과>` 한 줄, 끝에 합계 한 줄을 출력한다. 요약은 `admin-runs/check-all-<시각>/summary.json`에, 카드마다 단계 기록(`result.json`)과 로그는 같은 폴더의 `<주차>-<slug>/`에 남는다. 실패한 카드가 있으면 1로 끝난다.
+- 운영자 화면과 같은 보호를 쓴다. 한 장을 적용하다 오류가 나거나 `issues/`, `radar.yaml`, `RADAR.md`, `data/runs.jsonl`(판정이 쓰는 기록) 밖의 파일이 바뀌면 그 카드만 실패하고 그 카드가 바꾼 것만 되돌린다. 병렬 수집 중에 바깥 파일이 바뀌면 어느 카드의 도구가 바꿨는지 가릴 수 없으므로 그때 수집한 카드를 모두 실패로 적는다. 바깥 파일은 되돌리지 않고 목록으로 보이니 운영자가 git으로 되돌린다.
+- 모델을 쓰지 않아 토큰이 들지 않는다. 밖으로 가는 것은 자동 확인과 같다.
+
+밖으로 접속하는 곳은 넷이다. `collect`의 `fetch_url`(공개 피드), 자동 확인의 `git clone`(공개 GitHub 저장소), SkillSpector `--no-llm`(공개 의존성 이름 조회), OSV-Scanner(받은 공개 저장소 lockfile의 패키지 이름과 버전을 api.osv.dev에 조회). Application Inspector와 내장 점검은 밖으로 보내지 않는다. 사내 데이터는 어느 것으로도 나가지 않는다. 사내 코드와 문서는 어느 검사 도구에도 넣지 않는다. 이 도구들은 `ax-radar egress-check`가 보는 것(환경 변수, git 원격)이 아니라서 egress-check는 바뀌지 않았다.
 
 ### 명령
 
@@ -171,6 +200,7 @@ ax-radar admin
 | `ax-radar site` | 읽는 화면을 `site/index.html` 한 파일로 쓴다 | |
 | `ax-radar serve` | 읽는 화면을 HTTP로 내준다 | `--host`(기본 `127.0.0.1`), `--port`(기본 8000) |
 | `ax-radar admin` | 운영자 화면을 `127.0.0.1`에만 연다. 판정을 올리는 할 일, "자동 확인", 시범 → 채택 체크리스트가 있다 | `--port`(기본 8001), `--agent`(선택, 기본 없음) |
+| `ax-radar check-all` | GitHub 카드 전부의 근거를 병렬로 모은다. AI가 판정한 연구 카드는 규칙으로 답을 정하고 다시 판정하며, 나머지는 근거 파일만 쓴다 | `--jobs`(기본 CPU 수 - 1, 최대 8), `--only`(여러 번) |
 | `ax-radar egress-check` | 이 복제본에서 밖으로 나가는 경로가 막혀 있는지 본다 | 모든 명령 공통의 `--root`는 하위 명령 앞에 쓴다(`ax-radar --root DIR egress-check`) |
 
 모든 명령은 `--root`로 저장소 루트를 받는다. 기본은 현재 폴더다. `--root`는 하위 명령 앞에 쓴다(`ax-radar --root DIR collect`). `--out FILE`과 `triage-apply`의 파일 경로는 `--root`가 아니라 현재 폴더 기준이다.
@@ -201,7 +231,7 @@ ax-radar admin
 
 구역별로 하는 일은 아직 정해지지 않았다(잠정). 사내로 옮기기 전에는 공개 구역에서 수집, 분류, 카드, 판정을 모두 한다. 옮긴 뒤에는 공개 구역은 수집만 하고, 분류와 카드와 판정은 사내 구역에서만 한다.
 
-네트워크는 기본으로 막혀 있다. 환경 변수 `AX_RADAR_ALLOW_NETWORK=1`이 있을 때만 `ax-radar collect`가 밖으로 접속한다. 이 변수는 공개 피드만 읽게 하므로 사내 구역에서도 켤 수 있다. 토큰 변수(`GITHUB_TOKEN`, `GH_TOKEN`)는 사내 구역에 두지 않는다. 밖으로 접속하는 곳은 위 "자동 확인 규칙과 근거 파일"에 적은 셋뿐이다.
+네트워크는 기본으로 막혀 있다. 환경 변수 `AX_RADAR_ALLOW_NETWORK=1`이 있을 때만 `ax-radar collect`가 밖으로 접속한다. 이 변수는 공개 피드만 읽게 하므로 사내 구역에서도 켤 수 있다. 토큰 변수(`GITHUB_TOKEN`, `GH_TOKEN`)는 사내 구역에 두지 않는다. 밖으로 접속하는 곳은 위 "자동 확인 규칙과 근거 파일"에 적은 넷뿐이다.
 
 복제본이 밀봉됐는지는 `ax-radar egress-check`로 확인한다. 이 명령은 시작 폴더와 그 부모 폴더에서 저장소를 찾는다. 저장소가 전혀 없으면 `git 저장소가 아님`이 나오는데 그때는 푸시 점검이 적용되지 않은 것이다. 복제본을 확인하는 사람은 `원격 저장소 푸시` 줄이 `공개 호스트로 가는 푸시 주소 없음`처럼 그 복제본의 결과를 말하는지 본다. `.git/config`가 다른 파일을 끌어오면(`[include]`) 그 파일을 읽지 못하므로 `설정 포함 규칙` 줄이 열림으로 나온다. 사내 구역에서는 0으로 끝나야 하고, 공개 구역에서는 1로 끝나는 것이 정상이다. 경로 목록과 사내 설치 절차는 `docs/egress.md`에 있다.
 
@@ -243,7 +273,7 @@ aidlc.sh 추천기에서 고른 Superpowers 워크플로(설계, 계획, 서브�
 ## 파일 구조
 
 ```
-ax_radar/            vocab.py  rubric.py  store.py  collect.py  render.py  triage.py  issue.py  textfmt.py  site.py  serve.py  admin.py  trial.py  egress.py  cli.py  __main__.py
+ax_radar/            vocab.py  rubric.py  store.py  collect.py  render.py  triage.py  issue.py  textfmt.py  site.py  serve.py  admin.py  netcheck.py  rules.py  trial.py  egress.py  cli.py  __main__.py
 tests/               fixtures/ 포함
 skills/              radar-triage/SKILL.md  radar-card/SKILL.md  radar-card/card-template.md  radar-promote/SKILL.md
 CONTEXT.md           조직 맥락 (분류와 카드 작성 때 에이전트가 읽는다)
@@ -251,7 +281,8 @@ sources.yaml         수집 소스와 키워드
 radar.yaml           판정 목록 (사람이 관리)
 RADAR.md             판정 목록 (render가 생성)
 data/                items.jsonl  triage.jsonl  runs.jsonl
-issues/<주차>/        README.md  cards/<slug>.md
+issues/<주차>/        README.md  cards/<slug>.md  evidence/<slug>.yaml
+rules/promote.yaml   자동 확인 규칙(v1.1)
 .github/workflows/   ci.yml  collect.yml
 docs/process/       DEVELOPMENT.md  (개발 절차)
 docs/egress.md       외부 전송 점검표와 사내 설치 절차

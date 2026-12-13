@@ -53,7 +53,7 @@ description: Use when the operator page's 자동 확인 hands you one research-v
 
 `--agent`는 선택이다. 주지 않으면 운영자 화면의 "자동 확인(규칙)" 단추가 `rules/promote.yaml`의 규칙으로 `모름`인 답만 정한다. 이 스킬은 `--agent`를 줬을 때의 순서이고, 아래는 두 길이 같이 쓰는 규칙 파일과 근거 파일이다.
 
-규칙 파일 `rules/promote.yaml`은 `version`과 `rules` 목록이다. 규칙의 필드는 다음과 같다.
+규칙 파일 `rules/promote.yaml`은 `version`(지금 v1.1)과 `rules` 목록이다. 규칙의 필드는 다음과 같다.
 
 | 필드 | 뜻 |
 | --- | --- |
@@ -69,13 +69,17 @@ description: Use when the operator page's 자동 확인 hands you one research-v
 - 예(줄 하나): `{field: scan.code_high, op: gt, value: 0}`. 필드는 `repo.license`, `repo.last_commit`, `scan.code_high`, `operator.archived`, `card.trial.verified`처럼 근거 파일의 절 이름과 항목 이름을 점으로 잇는다.
 - 규칙을 고치면 파일을 읽을 때 검사하고, 오류가 있으면 운영자 화면이 자동 확인 단추를 끄고 오류를 보인다.
 
-규칙은 근거 파일 `issues/<주차>/evidence/<slug>.yaml`을 본다. 절은 셋이다.
+규칙은 근거 파일 `issues/<주차>/evidence/<slug>.yaml`을 본다. 절은 다섯이다. `operator` 밖의 넷은 자동 확인과 `ax-radar check-all`이 다시 모을 때마다 통째로 바뀐다.
 
-- `repo`: 받은 저장소에서 읽은 `license`, `last_commit` 등.
+- `repo`: 받은 저장소에서 읽은 `license`, `last_commit`, `collected`, `repo.kind`(`marketplace`, `plugin`, `skills`, `none`), `repo.skills`(`SKILL.md` 수).
 - `scan`: SkillSpector 결과. `applies`(보안 검사가 필요한가), `complete`(끝까지 했는가), `coverage`(검사 범위 %), `code_critical`, `code_high`, `recommendation` 등.
+- `deps`: OSV-Scanner 결과. `applies`(lockfile이 있으면 `예`), `lockfiles`, `vulns`, `high`, `critical`, `runtime_critical`(실행에 쓰는 의존성의 9.0 이상), `top`.
+- `net`: 내장 점검과 Application Inspector 결과. `checked`, `files`, `telemetry`, `model_hosts`, `model_sdks`, `hosts`, `opt_out`, `signals`(telemetry, model_hosts, model_sdks, hosts 수의 합), `truncated`, `doc_mentions`(문서에만 나온 이름, 신호가 아니다), `tags`.
 - `operator`: 운영자가 화면에서 적은 값. `archived`, `advisories`, `data_out`, `source_link`와 다른 곳에서 한 검사 결과 `scan_tool`, `scan_date`, `scan_recommendation`, `scan_code_critical`, `scan_code_high`.
 
-`scan.applies`는 저장소 루트에 `SKILL.md`, `skills/`, `.claude-plugin/plugin.json` 가운데 하나가 있거나, 카드의 제목, 요약, 태그에 MCP, 스킬(skill), 플러그인(plugin)이 있거나, 카드의 `install`이 `필요`이면 `예`다. SkillSpector는 루트 표시가 있는 저장소에만 `--no-llm`으로 돌고, 시간 제한은 1800초다. 루트 표시 없이 카드만 해당하면 검사를 건너뛰고 `clean`은 `모름`으로 남는다. SkillSpector가 상태를 `complete`로 알리거나 검사 범위가 80% 이상이면 `scan.complete`가 `예`이고, 그 밖의 부분 검사는 `아니오`라서 지적 수를 세지 않는다(규칙이 `scan.complete = 예`를 요구한다). 이때는 운영자가 다른 곳에서 끝까지 한 검사 결과를 `operator.scan_*`에 적을 수 있다. 저장소 안(예: `.venv`)에 설치한 SkillSpector와 git은 쓰지 않는다(`pipx install skillspector`처럼 저장소 밖에 설치한다).
+`scan.applies`는 받은 저장소에 `SKILL.md` 폴더가 있거나, 루트에 `skills/`나 `.claude-plugin/plugin.json`이 있거나, 카드의 제목, 요약, 태그에 MCP, 스킬(skill), 플러그인(plugin)이 있거나, 카드의 `install`이 `필요`이면 `예`다. SkillSpector는 `SKILL.md` 폴더만 `--no-llm`으로 검사하고(부모 폴더마다 `--recursive`, 결과는 합친다), 시간 제한은 1800초다. `SKILL.md` 폴더 없이 카드만 해당하면 검사를 건너뛰고 `clean`은 `모름`으로 남는다. SkillSpector가 상태를 `complete`로 알리거나 검사 범위가 80% 이상이면 `scan.complete`가 `예`이고, 그 밖의 부분 검사는 `아니오`라서 지적 수를 세지 않는다(규칙이 `scan.complete = 예`를 요구한다). 이때는 운영자가 다른 곳에서 끝까지 한 검사 결과를 `operator.scan_*`에 적을 수 있다. 저장소 안(예: `.venv`)에 설치한 도구와 git은 쓰지 않는다(`uv tool install skillspector`처럼 저장소 밖에 설치한다).
+
+v1.1의 바뀐 점: `clean`의 ok 규칙마다 `-auto`판이 있어 운영자의 `advisories: 없음` 대신 `deps.applies: 예`와 `deps.runtime_critical: 0`을 본다. 의존성 취약점만으로 자동 `아니오`는 주지 않는다. `data-local-auto`는 `net.checked: 예`, `net.truncated: 아니오`, `net.signals: 0`, `net.tags: []`이면 `data`를 `예`로 한다. 신호가 있으면 `data`는 `모름`으로 남는다. 운영자 규칙(`data-out`, `data-local`)이 앞에 온다. 에이전트로 확인할 때도 근거 파일에 `net` 신호(사용 통계, 외부 모델 API, 모델 SDK, 외부 주소)가 있으면 질문 3에서 그 신호가 실제로 사내 자료를 내보내는지 1차 출처로 본다.
 
 규칙이 답을 바꾸면 화면이 그 질문의 "판정과 근거" 줄을 맞은 규칙의 `reason`으로 다시 쓴다. 카드 머리말의 `reason`은 고치지 않으므로 `reason`을 사람이 고쳐야 한다. 결과 화면도 그렇게 안내한다.
 

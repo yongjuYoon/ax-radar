@@ -3,6 +3,7 @@
 Bound to 127.0.0.1 only and guarded by a random key. This module is the only one that starts a process.
 """
 import html
+import concurrent.futures
 import hashlib
 import json
 import os
@@ -385,7 +386,7 @@ def _run_agent(exe: str, args: list[str], prompt: str, root: Path, log_path: Pat
 def _locate(root: Path, name: str) -> tuple[str | None, bool]:
     """(the first `name` on PATH outside the repository or None, whether one inside the repository was passed over)."""
     inside = False
-    separator = ";" if sys.platform == "win32" else ":"  # os.pathsep; this module uses os only for environ and killpg
+    separator = ";" if sys.platform == "win32" else ":"  # os.pathsep; this module uses os only for environ, killpg, cpu_count
     for folder in os.environ.get("PATH", "").split(separator):
         found = shutil.which(name, path=folder) if folder else None
         if found is None:
@@ -979,7 +980,8 @@ def _net_scan(root: Path, src: Path, run_dir: Path, steps: list[dict]) -> dict:
     """The built-in data-out check, then Application Inspector's tags when it is installed (optional)."""
     net = netcheck.scan_tree(src)
     shown = [f"{label} {', '.join(net[key][:5])}" for key, label in
-             (("telemetry", "사용 통계"), ("model_hosts", "외부 모델 API"), ("hosts", "외부 주소")) if net[key]]
+             (("telemetry", "사용 통계"), ("model_hosts", "외부 모델 API"), ("model_sdks", "모델 SDK"),
+              ("hosts", "외부 주소")) if net.get(key)]
     steps.append({"step": "외부 전송 확인(내장 점검)", "result": "통과",
                   "note": f"파일 {net['files']}개, 신호 {net['signals']}개" + (f": {'; '.join(shown)}" if shown else "")
                   + (". 점검이 한도에서 멈췄으니 신호 0개가 반출이 없다는 증거가 아니다" if net.get("truncated") == "예" else "")})
@@ -1251,8 +1253,8 @@ def _hints(rules: dict, outcome: dict, evidence: dict, card: dict) -> dict[str, 
     net = evidence.get("net") if isinstance(evidence.get("net"), dict) else {}
     if "data" in hints and net.get("checked") == "예" and (net.get("signals") or net.get("tags")):
         found = [f"{label} {', '.join(str(v) for v in net.get(key) or [])}"
-                 for key, label in (("telemetry", "사용 통계"), ("model_hosts", "외부 모델 API"), ("hosts", "외부 주소"),
-                                    ("tags", "기능 태그"), ("opt_out", "끄는 방법"))
+                 for key, label in (("telemetry", "사용 통계"), ("model_hosts", "외부 모델 API"), ("model_sdks", "모델 SDK"),
+                                    ("hosts", "외부 주소"), ("tags", "기능 태그"), ("opt_out", "끄는 방법"))
                  if net.get(key)]
         hints["data"].insert(0, "코드에서 밖으로 나가는 신호를 찾아 자동 규칙이 정하지 않는다: " + "; ".join(found)
                                 + ". 사내 자료가 실제로 나가는지 보고 근거 폼의 사내 자료 반출에 적는다.")
@@ -1263,76 +1265,57 @@ def _hints(rules: dict, outcome: dict, evidence: dict, card: dict) -> dict[str, 
     return hints
 
 
-def run_rules(root: Path, card_path: Path, rules: dict, run_dir: Path, now: datetime | None = None,
-              progress=_no_progress) -> dict:
-    """Collect evidence for one card, answer its open questions by the rules, write the card and judge its week.
-
-    issues/, radar.yaml and RADAR.md (the evidence file too) are restored on failure. A change the tools made
-    elsewhere in the checkout, or a new commit, fails the job and is listed in `outside`, as in `run_promote`.
-    `progress` follows RULE_STAGES.
-    """
-    progress(0, "run")
-    root = root.resolve()
-    card_path = card_path.resolve()
-    week, _ = _card_ref(root, card_path)
-    card = _read_card(card_path)
-    before = _entry_verdict(root, card["title"]) or card["verdict"]
-    today = (now or datetime.now().astimezone()).date()
-    run_dir = run_dir.resolve()  # the tools run inside it, so a relative path would point elsewhere
-    run_dir.mkdir(parents=True, exist_ok=True)
-    (run_dir / "run.log").write_bytes(b"")
-    saved = _guarded(root)
-    tree = _tree_state(root)
-    target = evidence_path(root, card_path)
-    steps: list[dict] = []
-    outside: list[str] = []
-    notes: list[str] = []
-    progress(0, "ok")
-    stage = 1
-    progress(1, "run")
+def _collect_into(root: Path, card: dict, run_dir: Path, today: date, steps: list[dict], notes: list[str]) -> dict:
+    """Collect one card's evidence in its own run folder (tools write only there), then delete the clone."""
     try:
-        auto = _collect(root, card, run_dir, today, steps)
+        return _collect(root, card, run_dir, today, steps)
+    finally:
         if (run_dir / "src").exists() and not _remove_tree(run_dir / "src"):
             notes.append(f"받은 저장소({_rel(root, run_dir / 'src')})를 지우지 못했다. 직접 지운다.")
-        if tree is not None:
-            after_tree = _tree_state(root)
-            if after_tree is None:
-                raise ValueError("근거 수집 뒤에 git 상태를 읽지 못함")
-            outside = [rel for rel in _changed_outside(root, tree, after_tree)
-                       if not rel.startswith("issues/") and rel not in ("radar.yaml", "RADAR.md")]
-            if after_tree["head"] != tree["head"]:
-                raise ValueError("근거 수집 중에 커밋이 생김: git으로 되돌려야 함")
-            if outside:
-                raise ValueError("근거 수집 중에 다른 파일이 바뀜: " + ", ".join(outside))
-        write_evidence(target, auto)
-        evidence = read_evidence(target)
-        progress(1, "ok")
-        stage = 2
-        progress(2, "run")
-        outcome = evaluate(rules, evidence, card, today)
-        _set_answers(card_path, {question: answer for question, (answer, _, _) in outcome["answers"].items()})
-        answered = _read_card(card_path)["criteria"]
-        _set_grounds(card_path, [(q, a, rid, why) for q, (a, rid, why) in outcome["answers"].items()
-                                 if answered.get(q) != card["criteria"].get(q)], _rel(root, target), today)
-        scan_text = _scan_text(evidence.get("scan") if isinstance(evidence.get("scan"), dict) else {})
-        scan_set = scan_text is not None and scan_text != card["scan"] and _set_scan_line(card_path, scan_text)
-        if scan_text is not None and scan_text != card["scan"] and not scan_set:
-            notes.append(f"카드 머리말의 scan 줄이 한 줄 값이 아니라 고치지 않았다. 검사 결과({scan_text})를 직접 적는다.")
-        changed = _read_card(card_path)
-        progress(2, "ok")
-        stage = 3
-        if outcome["answers"] or scan_set:
-            progress(3, "run")
-            _apply_week(root, week, now)
-            progress(3, "ok")
-        else:
-            progress(3, "skip")
-    except Exception as error:
-        progress(stage, "fail")
-        restored = _restore(root, saved)
-        lines = str(error).splitlines()
-        text = lines[0] if lines and isinstance(error, ValueError) else f"예상하지 못한 오류: {type(error).__name__}"
-        return {**_fail(before, steps, text, outside, restored), "warnings": notes}
+
+
+def _outside_paths(root: Path, before: dict, after: dict, allowed: tuple[str, ...] = ()) -> list[str]:
+    """Changed paths outside issues/, radar.yaml, RADAR.md (and `allowed`)."""
+    return [rel for rel in _changed_outside(root, before, after)
+            if not rel.startswith("issues/") and rel not in ("radar.yaml", "RADAR.md", *allowed)]
+
+
+def _decide(root: Path, card_path: Path, card: dict, rules: dict, auto: dict, today: date, now: datetime | None,
+            notes: list[str], progress, stage: list[int]) -> tuple[dict, dict, dict]:
+    """Write the evidence, answer the open questions by the rules, write the card, judge its week.
+
+    (evidence, outcome, card after). `stage[0]` follows RULE_STAGES so the caller can mark the failed one.
+    """
+    week, _ = _card_ref(root, card_path)
+    target = evidence_path(root, card_path)
+    write_evidence(target, auto)
+    evidence = read_evidence(target)
+    progress(1, "ok")
+    stage[0] = 2
+    progress(2, "run")
+    outcome = evaluate(rules, evidence, card, today)
+    _set_answers(card_path, {question: answer for question, (answer, _, _) in outcome["answers"].items()})
+    answered = _read_card(card_path)["criteria"]
+    _set_grounds(card_path, [(q, a, rid, why) for q, (a, rid, why) in outcome["answers"].items()
+                             if answered.get(q) != card["criteria"].get(q)], _rel(root, target), today)
+    scan_text = _scan_text(evidence.get("scan") if isinstance(evidence.get("scan"), dict) else {})
+    scan_set = scan_text is not None and scan_text != card["scan"] and _set_scan_line(card_path, scan_text)
+    if scan_text is not None and scan_text != card["scan"] and not scan_set:
+        notes.append(f"카드 머리말의 scan 줄이 한 줄 값이 아니라 고치지 않았다. 검사 결과({scan_text})를 직접 적는다.")
+    changed = _read_card(card_path)
+    progress(2, "ok")
+    stage[0] = 3
+    if outcome["answers"] or scan_set:
+        progress(3, "run")
+        _apply_week(root, week, now)
+        progress(3, "ok")
+    else:
+        progress(3, "skip")
+    return evidence, outcome, changed
+
+
+def _rules_result(root: Path, card: dict, before: str, rules: dict, evidence: dict, outcome: dict, changed: dict,
+                  steps: list[dict], notes: list[str]) -> dict:
     answer_of = {rule["id"]: rule["answer"] for rule in rules["rules"]}
     after = _entry_verdict(root, card["title"]) or changed["verdict"]
     answers = _changed_answers(card["criteria"], changed["criteria"])
@@ -1350,6 +1333,266 @@ def run_rules(root: Path, card_path: Path, rules: dict, run_dir: Path, now: date
                       "fired": [{"question": q, "answer": a, "id": rid, "reason": why}
                                 for q, (a, rid, why) in outcome["answers"].items()]},
             "warnings": _warnings(evidence) + notes, "evidence": evidence}
+
+
+def _error_text(error: Exception) -> str:
+    lines = str(error).splitlines()
+    return lines[0] if lines and isinstance(error, ValueError) else f"예상하지 못한 오류: {type(error).__name__}"
+
+
+def run_rules(root: Path, card_path: Path, rules: dict, run_dir: Path, now: datetime | None = None,
+              progress=_no_progress) -> dict:
+    """Collect evidence for one card, answer its open questions by the rules, write the card and judge its week.
+
+    issues/, radar.yaml and RADAR.md (the evidence file too) are restored on failure. A change the tools made
+    elsewhere in the checkout, or a new commit, fails the job and is listed in `outside`, as in `run_promote`.
+    `progress` follows RULE_STAGES.
+    """
+    progress(0, "run")
+    root = root.resolve()
+    card_path = card_path.resolve()
+    _card_ref(root, card_path)
+    card = _read_card(card_path)
+    before = _entry_verdict(root, card["title"]) or card["verdict"]
+    today = (now or datetime.now().astimezone()).date()
+    run_dir = run_dir.resolve()  # the tools run inside it, so a relative path would point elsewhere
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "run.log").write_bytes(b"")
+    saved = _guarded(root)
+    tree = _tree_state(root)
+    steps: list[dict] = []
+    outside: list[str] = []
+    notes: list[str] = []
+    progress(0, "ok")
+    stage = [1]
+    progress(1, "run")
+    try:
+        auto = _collect_into(root, card, run_dir, today, steps, notes)
+        if tree is not None:
+            after_tree = _tree_state(root)
+            if after_tree is None:
+                raise ValueError("근거 수집 뒤에 git 상태를 읽지 못함")
+            outside = _outside_paths(root, tree, after_tree)
+            if after_tree["head"] != tree["head"]:
+                raise ValueError("근거 수집 중에 커밋이 생김: git으로 되돌려야 함")
+            if outside:
+                raise ValueError("근거 수집 중에 다른 파일이 바뀜: " + ", ".join(outside))
+        evidence, outcome, changed = _decide(root, card_path, card, rules, auto, today, now, notes, progress, stage)
+    except Exception as error:
+        progress(stage[0], "fail")
+        restored = _restore(root, saved)
+        return {**_fail(before, steps, _error_text(error), outside, restored), "warnings": notes}
+    return _rules_result(root, card, before, rules, evidence, outcome, changed, steps, notes)
+
+
+# ---- check-all: the rule check over every GitHub card ----
+
+MAX_JOBS = 8
+RUNS_LOG = "data/runs.jsonl"  # judge appends here; it is the one file outside issues/ that applying may change
+
+
+def default_jobs() -> int:
+    """Collections at once by default: one less than the CPUs, at least 1 and at most MAX_JOBS."""
+    return min(MAX_JOBS, max(1, (os.cpu_count() or 1) - 1))
+
+
+def _is_ai_research(root: Path, title: str) -> bool:
+    """The same check as the operator page: only AI-judged research entries go through the rules."""
+    entry = _entry(root, title)
+    return entry is not None and entry["verdict"] == "연구" and entry["judged_by"] == "AI"
+
+
+def _check_targets(root: Path, only: list[str] | None) -> list[dict]:
+    """Every card whose URL points into a GitHub repository, by week then file; `only` keeps slugs or week/slugs."""
+    targets = []
+    issues = root / "issues"
+    for week_dir in sorted(issues.iterdir()) if issues.is_dir() else []:
+        if not WEEK_NAME.fullmatch(week_dir.name) or not (week_dir / "cards").is_dir():
+            continue
+        for card in read_cards(week_dir / "cards"):
+            if github_repo(card["url"]) is None:
+                continue
+            slug = Path(card["file"]).stem
+            targets.append({"week": week_dir.name, "file": card["file"], "slug": slug, "title": card["title"],
+                            "path": week_dir / "cards" / card["file"], "card": card,
+                            "mode": "rules" if _is_ai_research(root, card["title"]) else "evidence"})
+    if only:
+        wanted = set(only)
+        unknown = sorted(name for name in wanted
+                         if not any(name in (t["slug"], f"{t['week']}/{t['slug']}") for t in targets))
+        if unknown:
+            raise ValueError("--only에 맞는 GitHub 카드가 없음: " + ", ".join(unknown))
+        targets = [t for t in targets if t["slug"] in wanted or f"{t['week']}/{t['slug']}" in wanted]
+    return targets
+
+
+def _gather_one(root: Path, card: dict, run_dir: Path, today: date) -> dict:
+    """One card's collection, run in a worker thread; it writes only into its own run folder."""
+    started = time.monotonic()
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "run.log").write_bytes(b"")
+    steps: list[dict] = []
+    notes: list[str] = []
+    auto = _collect_into(root, card, run_dir, today, steps, notes)
+    return {"auto": auto, "steps": steps, "notes": notes, "seconds": round(time.monotonic() - started, 2)}
+
+
+def _apply_one(root: Path, item: dict, collected: dict, rules: dict | None, today: date, now: datetime | None) -> dict:
+    """Apply one card's collected evidence in the main thread, guarded like the operator page.
+
+    Only this card's changes are put back on failure: the snapshot is taken just before it.
+    """
+    saved = _guarded(root)
+    tree = _tree_state(root)
+    steps, notes = collected["steps"], list(collected["notes"])
+    outside: list[str] = []
+    before = item["card"]["verdict"]
+    try:
+        card = _read_card(item["path"])
+        before = _entry_verdict(root, card["title"]) or card["verdict"]
+        if item["mode"] == "rules" and rules is not None and _is_ai_research(root, card["title"]):
+            evidence, outcome, changed = _decide(root, item["path"], card, rules, collected["auto"], today, now, notes,
+                                                 _no_progress, [1])
+            result = {**_rules_result(root, card, before, rules, evidence, outcome, changed, steps, notes),
+                      "mode": "rules"}
+        else:
+            write_evidence(evidence_path(root, item["path"]), collected["auto"])
+            result = {"ok": True, "mode": "evidence", "steps": steps, "before": before, "after": before,
+                      "message": "근거 파일만 썼다. 답과 판정은 그대로다", "outside": [], "restored": [],
+                      "answers": [], "warnings": notes}
+        if tree is not None:
+            after_tree = _tree_state(root)
+            if after_tree is None:
+                raise ValueError("적용 뒤에 git 상태를 읽지 못함")
+            outside = _outside_paths(root, tree, after_tree, (RUNS_LOG,))
+            if after_tree["head"] != tree["head"]:
+                raise ValueError("적용 중에 커밋이 생김: git으로 되돌려야 함")
+            if outside:
+                raise ValueError("적용 중에 다른 파일이 바뀜: " + ", ".join(outside))
+    except Exception as error:
+        restored = _restore(root, saved)
+        return {**_fail(before, steps, _error_text(error), outside, restored), "warnings": notes, "mode": item["mode"]}
+    return result
+
+
+def _card_line(item: dict, result: dict) -> str:
+    """`<week>/<slug>: <result>` in Korean, one line."""
+    if not result["ok"]:
+        text = f"실패, {result['message']}"
+        if result.get("restored"):
+            text += f" (되돌린 파일 {len(result['restored'])}개)"
+    elif result["mode"] == "rules":
+        text = f"규칙 확인, {result['message']}"
+        if result["answers"]:
+            text += f" ({'; '.join(result['answers'])})"
+    else:
+        text = f"근거만 수집, {result['message']}"
+    return f"{item['week']}/{item['slug']}: {text}"
+
+
+def _run_folder(root: Path, now: datetime) -> Path:
+    base = root / "admin-runs" / f"check-all-{now.strftime('%Y%m%d-%H%M%S')}"
+    folder, number = base, 1
+    while True:
+        try:
+            folder.mkdir(parents=True)
+            return folder
+        except FileExistsError:
+            number += 1
+            folder = base.with_name(f"{base.name}-{number}")
+
+
+def _dump_json(path: Path, data: object) -> None:
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8")
+
+
+def run_check_all(root: Path, jobs: int, now: datetime | None, out=print, only: list[str] | None = None) -> dict:
+    """The rule check over every GitHub card: AI-judged research cards get the full rule flow, the others only
+    their evidence file (answers, verdicts and cards unchanged).
+
+    Collection (clone, tools, built-in check) runs `jobs` at a time in threads, each in its own folder under
+    admin-runs/check-all-<stamp>/; applying runs one card at a time here. A change outside issues/, radar.yaml and
+    RADAR.md during collection fails every collected card (any could have made it); a failure or an outside change
+    while applying fails and restores only that card. `out` gets one Korean line per card and a total; the summary
+    is written to summary.json in the run folder and returned.
+    """
+    if jobs < 1:
+        raise ValueError("--jobs는 1 이상이어야 함")
+    started = time.monotonic()
+    root = root.resolve()
+    now = now or datetime.now().astimezone()
+    today = now.date()
+    targets = _check_targets(root, only)
+    rules = None
+    if any(item["mode"] == "rules" for item in targets):
+        try:
+            rules = load_rules(root / RULES_FILE)
+        except RulesError as error:
+            raise ValueError(f"규칙 파일 오류({RULES_FILE}): {error}") from None
+    folder = _run_folder(root, now)
+    for item in targets:
+        item["run_dir"] = folder / f"{item['week']}-{item['slug']}"
+    out(f"전수 검사: GitHub 카드 {len(targets)}장(규칙 {sum(t['mode'] == 'rules' for t in targets)}, "
+        f"근거만 {sum(t['mode'] == 'evidence' for t in targets)}), 동시 수집 {jobs}개")
+    saved = _guarded(root)
+    tree = _tree_state(root)
+    collected: dict[str, dict | Exception] = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+        futures = {pool.submit(_gather_one, root, item["card"], item["run_dir"], today): item for item in targets}
+        for done, future in enumerate(concurrent.futures.as_completed(futures), 1):
+            item = futures[future]
+            try:
+                collected[item["run_dir"].name] = future.result()
+                note = f"{collected[item['run_dir'].name]['seconds']}초"
+            except Exception as error:  # one card's collection must not stop the others
+                collected[item["run_dir"].name] = error
+                note = "오류"
+            out(f"  수집 {done}/{len(targets)}: {item['week']}/{item['slug']} ({note})")
+    # The tools ran at the same time, so a change outside cannot be pinned on one card: every card fails.
+    problem, outside = None, []
+    if tree is not None:
+        after_tree = _tree_state(root)
+        if after_tree is None:
+            problem = "근거 수집 뒤에 git 상태를 읽지 못함"
+        else:
+            outside = _outside_paths(root, tree, after_tree)
+            if after_tree["head"] != tree["head"]:
+                problem = "근거 수집 중에 커밋이 생김: git으로 되돌려야 함"
+    current = _guarded(root)
+    outside = sorted(set(outside) | {rel for rel in saved.keys() | current.keys() if saved.get(rel) != current.get(rel)})
+    if outside and problem is None:
+        problem = "근거 수집 중에 다른 파일이 바뀜: " + ", ".join(outside)
+    restored = _restore(root, saved) if problem else []
+    cards = []
+    for item in targets:
+        gathered = collected.get(item["run_dir"].name)
+        verdict = _entry_verdict(root, item["title"]) or item["card"]["verdict"]
+        if problem is not None:
+            steps = gathered["steps"] if isinstance(gathered, dict) else []
+            result = {**_fail(verdict, steps, problem, outside, restored), "mode": item["mode"], "warnings": []}
+        elif isinstance(gathered, Exception):
+            result = {**_fail(verdict, [], _error_text(gathered)), "mode": item["mode"], "warnings": []}
+        else:
+            result = _apply_one(root, item, gathered, rules, today, now)
+        _dump_json(item["run_dir"] / "result.json", result)
+        out(_card_line(item, result))
+        cards.append({"week": item["week"], "file": item["file"], "slug": item["slug"], "title": item["title"],
+                      "mode": item["mode"], "ok": result["ok"], "message": result["message"],
+                      "before": result["before"], "after": result["after"], "answers": result["answers"],
+                      "outside": result["outside"], "restored": result["restored"],
+                      "warnings": result.get("warnings", []), "run_dir": _rel(root, item["run_dir"]),
+                      "collect_seconds": gathered["seconds"] if isinstance(gathered, dict) else None})
+    ok = sum(card["ok"] for card in cards)
+    total = {"cards": len(cards), "rules": sum(card["mode"] == "rules" for card in cards),
+             "evidence": sum(card["mode"] == "evidence" for card in cards), "ok": ok, "failed": len(cards) - ok,
+             "changed": sum(card["ok"] and card["after"] != card["before"] for card in cards)}
+    seconds = round(time.monotonic() - started, 1)
+    summary = {"started": now.isoformat(), "seconds": seconds, "jobs": jobs,
+               "rules": f"{RULES_FILE} v{rules['version']}" if rules else None, "cards": cards, "total": total}
+    _dump_json(folder / "summary.json", summary)
+    out(f"합계: 카드 {total['cards']}장, 성공 {total['ok']}, 실패 {total['failed']}, 판정 바뀜 {total['changed']}, "
+        f"{seconds}초. 요약: {_rel(root, folder / 'summary.json')}")
+    return summary
 
 
 class Jobs:
@@ -1805,7 +2048,7 @@ EVIDENCE_ROWS = (("repo", "license", "라이선스"), ("repo", "last_commit", "�
                  ("deps", "applies", "의존성 검사 대상"), ("deps", "runtime_critical", "실행 의존성 CRITICAL"),
                  ("deps", "top", "의존성 주요 취약점"), ("net", "checked", "외부 전송 점검"),
                  ("net", "signals", "외부 전송 신호"), ("net", "truncated", "외부 전송 점검 중단"), ("net", "telemetry", "사용 통계 도구"),
-                 ("net", "model_hosts", "외부 모델 API"), ("net", "hosts", "외부 주소"), ("net", "tags", "기능 태그"),
+                 ("net", "model_hosts", "외부 모델 API"), ("net", "model_sdks", "모델 SDK"), ("net", "hosts", "외부 주소"), ("net", "tags", "기능 태그"),
                  ("operator", "archived", "보관 여부"), ("operator", "advisories", "보안 공지"),
                  ("operator", "data_out", "자료 반출"), ("operator", "source_link", "출처"),
                  ("operator", "scan_tool", "다른 곳에서 한 검사"), ("operator", "scan_date", "그 검사를 한 날"),

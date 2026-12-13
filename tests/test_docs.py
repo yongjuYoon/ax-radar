@@ -13,6 +13,7 @@ REQUIRED = {
         "python tools/clone_setup.py", "정본", "주석은 남지 않는다",
         "ax-radar admin", "바로 써 보기", "127.0.0.1", "그 주차 안에", "skills/radar-promote/SKILL.md",
         "사내 데이터", "공개 자료를 읽으러 웹에 접속하는 것은 된다", "git clone", "--no-llm", "rules/promote.yaml",
+        "ax-radar check-all", "OSV-Scanner",
     ],
     "README.md": [
         "ax-radar serve", "--host 0.0.0.0", "ax-radar site", "ax-radar egress-check",
@@ -25,6 +26,9 @@ REQUIRED = {
         "사내 데이터", "공개 자료를 읽으러 웹에 접속하는 것은 된다", "rules/promote.yaml", "issues/<주차>/evidence/<slug>.yaml",
         "git clone", "--no-llm", "within_days", "older_than_days", "matches", "첫 번째로 맞는 규칙", "80%", "1800초",
         "`--agent`는 선택", "clean-ok-operator-scan",
+        "ax-radar check-all", "--jobs", "--only", "uv tool install skillspector", "winget install Google.OSVScanner",
+        "Application Inspector", ".NET 10", "deps.runtime_critical", "net.model_sdks", "net.truncated", "net.doc_mentions",
+        "repo.kind", "repo.skills", "data-local-auto", "v1.1", "check-all-<시각>/summary.json",
     ],
     "docs/process/DEVELOPMENT.md": [
         "feature", "fix", "docs/superpowers/specs/", "docs/superpowers/plans/",
@@ -44,10 +48,12 @@ REQUIRED = {
         "푸시 풂", "구역 기록", "git 저장소가 아님: 설정을 바꾸지 않음", "git을 찾지 못함", "설정 스크립트 오류",
         "`env`와 `permissions`를 더하지 않는다", "tools/session_start.sh",
         "운영자 화면", "--agent", "사내 데이터", "SkillSpector", "git clone", "공개 자료 읽기 허용",
+        "OSV-Scanner", "api.osv.dev", "Application Inspector", "밖으로 보내지 않는다", "ax-radar check-all",
     ],
     "skills/radar-promote/SKILL.md": [
         "사내 데이터", "rules/promote.yaml", "evidence", "within_days", "older_than_days", "matches", "missing",
         "첫 번째로 맞는 규칙", "80%", "1800초", "scan_code_critical",
+        "v1.1", "deps", "net", "repo.kind", "model_sdks", "data-local-auto", "ax-radar check-all",
     ],
 }
 
@@ -62,9 +68,13 @@ def test_in_house_rule_blocks_data_not_the_web(name):
     assert "웹을 열지 말라고" not in text
 
 
-def test_agents_names_the_three_outbound_paths():
+def test_agents_names_the_four_outbound_paths():
     text = read("AGENTS.md")
-    assert "밖으로 접속하는 곳은 셋이다" in text
+    assert "밖으로 접속하는 곳은 넷이다" in text and "밖으로 접속하는 곳은 셋이다" not in text
+    assert "OSV-Scanner" in text
+    readme = read("README.md")
+    assert "밖으로 접속하는 곳은 넷이다" in readme and "밖으로 접속하는 곳은 셋이다" not in readme
+    assert "위 \"자동 확인 규칙과 근거 파일\"에 적은 셋뿐이다" not in readme
     assert "밖으로 접속하는 코드는 `ax_radar/collect.py`의 `fetch_url`뿐이다" not in text
 
 
