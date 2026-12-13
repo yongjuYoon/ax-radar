@@ -47,6 +47,12 @@ v0.6을 쓴 사용자가 다섯 가지를 말했다.
   - **스킬 검사:** 결과. 스킬 저장소가 아니면 "해당 없음(스킬 폴더가 없다)".
   - **의존성:** 취약점 수와 실행에 쓰는 치명 취약점 수.
   - **외부 전송:** 찾은 신호와 끄는 방법.
+- 사람이 한 판단이 이긴다(최종 고침에서 정함).
+  - `operator.scan_reviewed 아니오`나 운영자가 적은 실행 코드 지적(`scan_code_critical/high` > 0)은 스킬 검사 줄을 "읽어 볼 것"으로 한다.
+  - `scan_reviewed 예`는 스킬 검사 줄과 의존성 줄을 "문제 없음(사람이 검토했다)"으로 한다. 검사하지 못한 것은 그대로 "확인 못 함"이다.
+  - 스킬 검사기가 볼 것이 없는 저장소(MCP 서버, 플러그인)를 사람이 검토하지 않았으면 스킬 검사 줄은 "확인 못 함(코드 검사를 하지 않았다)"이다.
+  - 실행 의존성의 점수 없는 취약점, 코드에 적힌 외부 주소, Application Inspector의 네트워크 꼬리표도 "읽어 볼 것"이다. 규칙이 자동으로 정하지 않는 신호와 같다.
+  - 규칙이 결격 사유를 아니오로 내는 근거에서는 요약이 "문제 없음"이 되지 않는다(`tests/test_safety.py`의 일관성 시험).
 - "미검사"라는 말은 실제로 아무 검사도 하지 않았을 때만 쓴다.
 - `check-all`은 스킬 검사 결과가 있는 모든 카드의 `scan:` 줄을 판정과 상관없이 고친다. 답과 판정은 지금처럼 연구 카드만 바꾼다.
 
@@ -86,7 +92,7 @@ v0.6을 쓴 사용자가 다섯 가지를 말했다.
 운영자가 GitHub에서 눈으로 보던 두 가지를 자동 확인이 읽는다.
 
 - **보관 여부:** GitHub REST `GET https://api.github.com/repos/{owner}/{repo}`의 `archived`.
-- **고쳐지지 않은 보안 공지:** `GET https://api.github.com/repos/{owner}/{repo}/security-advisories?state=published`. 공지마다 `vulnerabilities[].patched_versions`가 비어 있는 것을 센다.
+- **고쳐지지 않은 보안 공지:** `GET https://api.github.com/repos/{owner}/{repo}/security-advisories?state=published`. `vulnerabilities[]` 가운데 `patched_versions`가 적힌 것이 하나도 없는 공지를 센다. 지금 줄에 고친 버전이 있고 버려진 옛 줄(예: 날짜 버전)에만 없는 공지는 고쳐진 것이다.
 
 읽은 값은 근거 파일에 쓴다. `repo.archived`(예/아니오), `repo.advisories`(없음/있음), `repo.advisories_open`(수), `repo.meta_source`("GitHub API"), `repo.meta_date`.
 

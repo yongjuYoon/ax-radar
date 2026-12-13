@@ -2471,13 +2471,27 @@ def test_github_meta_archived_repository(network_on):
 
 def test_github_meta_counts_advisories_without_a_patch(network_on):
     fixed = {"vulnerabilities": [{"package": {"name": "a"}, "patched_versions": "1.2.3"}]}
-    open_one = {"vulnerabilities": [{"package": {"name": "a"}, "patched_versions": "1.0"},
+    open_one = {"vulnerabilities": [{"package": {"name": "a"}, "patched_versions": None},
                                     {"package": {"name": "b"}, "patched_versions": None}]}
     got = admin.read_github_meta("https://github.com/o/r", FakeGitHub(advisories=[fixed, open_one]))
     assert got["archived"] == "아니오" and got["advisories"] == "있음" and got["advisories_open"] == 1
     blank = {"vulnerabilities": [{"patched_versions": ""}]}
     assert admin.read_github_meta("https://github.com/o/r", FakeGitHub(advisories=[fixed, blank]))["advisories_open"] == 1
     assert admin.read_github_meta("https://github.com/o/r", FakeGitHub(advisories=[fixed]))["advisories"] == "없음"
+
+
+def test_github_meta_an_advisory_with_a_patched_line_is_fixed(network_on):
+    """The modelcontextprotocol/servers shape: the current line has a patched version, an old date-versioned line
+    has none. The notice is fixed for anyone who installs the current line."""
+    notice = {"ghsa_id": "GHSA-xxxx", "vulnerabilities": [
+        {"package": {"ecosystem": "npm", "name": "@modelcontextprotocol/server-filesystem"},
+         "vulnerable_version_range": "< 0.6.4", "patched_versions": "0.6.4"},
+        {"package": {"ecosystem": "npm", "name": "@modelcontextprotocol/server-filesystem"},
+         "vulnerable_version_range": "<= 2025.7.1", "patched_versions": None}]}
+    got = admin.read_github_meta("https://github.com/o/r", FakeGitHub(advisories=[notice] * 9))
+    assert got["advisories"] == "없음" and got["advisories_open"] == 0
+    no_package = {"vulnerabilities": []}  # nothing says it was fixed: count it as open
+    assert admin.read_github_meta("https://github.com/o/r", FakeGitHub(advisories=[no_package]))["advisories_open"] == 1
 
 
 @pytest.mark.parametrize("error,word", [(http_error(403), "한도"), (http_error(404), "찾지"), (OSError("boom"), "접속")])
@@ -2843,3 +2857,43 @@ def test_clean_gaps_read_iso_dates_and_name_a_missing_dependency_check():
 def test_strange_card_answers_do_not_break_the_reading():
     job = reading_job(criteria={**OPEN_CRITERIA, "fit": ["예"]}, before="")
     assert "질문 5개 중" in reading_block(admin.render_job(job, KEY, True))
+
+
+# --- v0.6.1 final fix wave: one sentence source for safety, the reading and the form ---
+
+def test_clean_gaps_skip_an_operator_value_the_rules_do_not_accept():
+    evidence = {"repo": {"last_commit": "2026-12-01", "archived": "아니오", "advisories": "없음", "kind": "skills"},
+                "operator": {"archived": "모름", "advisories": "?"},
+                "scan": {"applies": "예", "complete": "예"}, "deps": {"applies": "아니오"}}
+    assert "meta" not in [kind for kind, _ in admin._clean_gaps(evidence)]
+
+
+def test_clean_gaps_use_the_safety_sentences():
+    deps = {"applies": "예", "vulns": 3, "runtime_critical": 0, "unscored": 3}
+    evidence = {"repo": {"last_commit": "2026-12-01", "archived": "아니오", "advisories": "없음", "kind": "none"},
+                "scan": {"applies": "예"}, "deps": deps}
+    gaps = dict(admin._clean_gaps(evidence))
+    assert admin.safety.deps_row(deps, {})["text"] in gaps["review"]
+    assert admin.safety.scan_row({"applies": "예"}, evidence["repo"], {})["text"] in gaps["review"]
+    assert "위험도를 모르는 취약점 3건" in gaps["review"]
+    unread = {"repo": {"meta_error": "GitHub에 접속하지 못했다"}}
+    assert admin.safety.meta_unknown_text(unread["repo"]) == dict(admin._clean_gaps(unread))["meta"]
+    failed = {"deps": {"applies": "확인 못함"}}
+    assert admin.safety.deps_row(failed["deps"], {})["text"] == dict(admin._clean_gaps(failed))["deps"]
+
+
+def test_open_data_reason_and_form_value_match_the_safety_row():
+    net = {"checked": "예", "signals": 1, "hosts": ["registry.example.com"], "telemetry": [], "model_hosts": [],
+           "model_sdks": [], "truncated": "아니오", "tags": []}
+    evidence = {"repo": {"collected": "2026-12-11"}, "net": net}
+    expected = admin.safety.net_row(net, {})
+    assert expected["state"] == "read"
+    assert admin._open_reason("data", evidence, []) == expected["text"]
+    assert expected["text"] in admin._auto_value("data_out", evidence)
+    assert "문제 없음" not in admin._auto_value("data_out", evidence)
+
+
+def test_open_clean_reason_reads_as_whole_sentences():
+    evidence = {"repo": {"meta_error": "GitHub에 접속하지 못했다", "kind": "none"}, "scan": {"applies": "예"}}
+    reason = admin._open_reason("clean", evidence, [])
+    assert ".." not in reason and reason.endswith(".")

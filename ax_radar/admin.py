@@ -28,6 +28,7 @@ from ax_radar.rubric import CHECK_TODO, CRITERIA, next_steps
 from ax_radar.collect import NETWORK_ENV, fetch_url, network_allowed
 from ax_radar.rules import (RulesError, evaluate, load_rules, read_evidence, rule_context, skill_repo, write_evidence,
                             write_operator_evidence)
+from ax_radar.rules import pick as rule_pick
 from ax_radar.serve import make_app_server
 from ax_radar.site import CARD_SECTIONS
 from ax_radar.textfmt import COPY_CSS, COPY_SCRIPT, _code_block, render_text
@@ -1141,7 +1142,9 @@ def read_github_meta(url: str, fetch: Callable[[str, dict], bytes], today: date 
     Only the owner and name of a public repository are sent; no token is read. Never raises: a failure gives
     `{"meta_error": <plain reason>}` and no other key, so an old value cannot survive a new collection.
     After the first 403/429 (`GITHUB_LIMIT`) it makes no more calls until a run clears the flag. Advisories are
-    read from the first 100 only; unfixed ones past the first page are not seen.
+    read from the first 100 only; unfixed ones past the first page are not seen. An advisory is open only when none
+    of its `vulnerabilities[]` names a patched version: a notice fixed in the current line but not in an old,
+    abandoned line is fixed.
     """
     repo_url = github_repo(url)
     if repo_url is None:
@@ -1158,8 +1161,8 @@ def read_github_meta(url: str, fetch: Callable[[str, dict], bytes], today: date 
         notices = json.loads(fetch(f"{api}/security-advisories?state=published&per_page=100", headers))
         if not isinstance(info, dict) or not isinstance(info.get("archived"), bool) or not isinstance(notices, list):
             raise ValueError("unexpected shape")
-        unfixed = sum(1 for notice in notices if isinstance(notice, dict) and any(
-            isinstance(item, dict) and not str(item.get("patched_versions") or "").strip()
+        unfixed = sum(1 for notice in notices if isinstance(notice, dict) and not any(
+            isinstance(item, dict) and str(item.get("patched_versions") or "").strip()
             for item in notice.get("vulnerabilities") or []))
     except Exception as error:  # a failed read must never fail the collection
         if getattr(error, "code", None) in (403, 429):
@@ -2538,7 +2541,7 @@ def _auto_value(field: str, evidence: dict) -> str:
         shown = f"{repo['advisories']}" + (f", 고쳐지지 않은 공지 {count}건" if isinstance(count, int) else "")
         return shown + (f" ({stamp})" if stamp else "")
     if field == "data_out" and net.get("checked") == "예":
-        row = safety.summarize({"net": net}, "")["rows"][3]
+        row = safety.net_row(net, {})
         collected = repo.get("collected")
         return (f"{safety.STATE_LABELS[row['state']]}: {row['text']} (내장 점검"
                 + (f", {collected}" if collected else "") + ")")
@@ -2552,7 +2555,7 @@ FIELD_GUIDE = {
                  "예: 띠가 있다(결격 사유가 된다). 아니오: 띠가 없다. 확인하지 못했으면 적지 않음으로 둔다."),
     "advisories": (("security", "advisories"), "", "공개된 보안 공지(Security advisories)마다 고친 버전(Patched versions)이 "
                    "적혀 있는지.",
-                   "있음: 고친 버전이 없는 공지가 하나라도 있다(결격 사유가 된다). 없음: 공지가 없거나 모두 고쳐졌다. "
+                   "있음: 고친 버전이 하나도 적혀 있지 않은 공지가 있다(결격 사유가 된다). 지금 버전 줄에 고친 버전이 있으면 고쳐진 것이다. 없음: 공지가 없거나 모두 고쳐졌다. "
                    "애매하면 있음으로 적는다."),
     "data_out": (("repo",), "왼쪽 근거 표의 외부 전송 줄",
                  "README의 사용 통계(telemetry)와 외부 서비스 접속 설명, 근거의 외부 전송 신호(사용 통계, 외부 AI 주소).",
@@ -2915,34 +2918,24 @@ def _parts(evidence: dict) -> tuple[dict, dict, dict, dict, dict]:
                  for name in ("repo", "scan", "deps", "net", "operator"))
 
 
-def _int(value: object) -> int:
-    return value if isinstance(value, int) and not isinstance(value, bool) else 0
-
-
 def _clean_gaps(evidence: dict) -> list[tuple[str, str]]:
     """Why 알려진 결격 사유 is still open, as (kind, plain sentence): meta, last_commit, review, scan."""
     repo, scan, deps, net, operator = _parts(evidence)
     gaps = []
-    archived = operator.get("archived") or repo.get("archived")
-    advisories = operator.get("advisories") or repo.get("advisories")
-    if archived not in ("예", "아니오") or advisories not in ("있음", "없음"):
-        reason = repo.get("meta_error")
-        gaps.append(("meta", "보관 여부와 고쳐지지 않은 보안 공지를 아직 모른다"
-                     + (f"(자동으로 읽지 못함: {reason})" if reason else "")))
+    # The rules' own pick: a value the rules do not accept falls back to the automatic one.
+    if (rule_pick(operator, repo, "archived", ("예", "아니오")) is None
+            or rule_pick(operator, repo, "advisories", ("있음", "없음")) is None):
+        gaps.append(("meta", safety.meta_unknown_text(repo)))
     if safety._day(repo.get("last_commit")) is None:  # a date, a YAML timestamp or an ISO string, as the rules read it
-        gaps.append(("last_commit", "마지막 갱신 날짜를 모른다"))
+        gaps.append(("last_commit", "마지막 갱신 날짜를 모른다."))
     if deps.get("applies") not in ("예", "아니오"):
-        gaps.append(("deps", "의존성(가져다 쓰는 부품)의 알려진 취약점을 조회하지 못했다"))
-    flagged = _int(scan.get("code_critical")) + _int(scan.get("code_high"))
-    runtime = _int(deps.get("runtime_critical")) + _int(deps.get("unscored"))
-    causes = ([f"스킬 검사 지적 {flagged}건"] if flagged else []) + (
-        [f"실행에 쓰는 부품의 치명·점수 없는 취약점 {runtime}건"] if runtime else []) + (
-        ["스킬 검사기가 볼 것이 없는 저장소"] if repo.get("kind") == "none" and scan.get("applies") == "예" else [])
+        gaps.append(("deps", safety.DEPS_UNKNOWN))
+    causes = safety.review_causes(evidence)  # the same sentences as the safety rows
     if operator.get("scan_reviewed") is None and causes:
-        gaps.append(("review", f"사람이 아직 보안 검토를 하지 않았다({', '.join(causes)})"))
+        gaps.append(("review", "사람이 아직 보안 검토를 하지 않았다. " + " ".join(causes)))
     if (scan.get("applies") == "예" and scan.get("complete") != "예" and repo.get("kind") not in (None, "none")
             and not operator.get("scan_tool")):
-        gaps.append(("scan", "스킬 검사를 끝까지 하지 못했다"))
+        gaps.append(("scan", "스킬 검사를 끝까지 하지 못했다."))
     return gaps
 
 
@@ -2957,18 +2950,15 @@ def _plain_hint(hints: list[str]) -> str:
 
 
 def _open_reason(question: str, evidence: dict, hints: list[str]) -> str:
-    repo, _, _, net, _ = _parts(evidence)
+    repo, _, _, net, operator = _parts(evidence)
     if question == "usable":
         return "카드에 실제로 돌려 본 기록(trial.verified)이 없다. 자동 확인은 받은 코드를 돌리지 않는다."
     if question == "fit":
         return "업무에 맞는지는 사람이 정한다. 자동 확인은 이 질문을 정하지 않는다."
     if question == "data":
-        if net.get("checked") != "예":
-            return "밖으로 자료를 보내는 코드가 있는지 점검하지 못했다."
-        if net.get("signals") or net.get("tags"):
-            return "코드에서 밖으로 나가는 신호를 찾았다. 사내 자료가 실제로 나가는지는 사람이 본다."
-        if net.get("truncated") == "예":
-            return "파일이 많아 외부 전송 점검이 중간에 멈췄다."
+        row = safety.net_row(net, operator)  # the same sentence as the safety row
+        if row["state"] in ("read", "unknown"):
+            return row["text"]
     if question == "source":
         license_ = repo.get("license")
         if not license_ or license_ == LICENSE_UNKNOWN:
@@ -2977,7 +2967,7 @@ def _open_reason(question: str, evidence: dict, hints: list[str]) -> str:
     if question == "clean":
         gaps = _clean_gaps(evidence)
         if gaps:
-            return ". ".join(text for _, text in gaps) + "."
+            return " ".join(text if text.endswith(".") else text + "." for _, text in gaps)
     criterion = next(c for c in CRITERIA if c["id"] == question)
     return _plain_hint(hints) or criterion["unknown"]
 

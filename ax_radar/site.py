@@ -1725,7 +1725,7 @@ def _trial_details(card: dict, verdict: str) -> list[str]:
     lines.append("</section>")
     lines += _copy_step("내 PC에 설치하고 점검하기", agent_prompt(card, verdict, questions))
     lines += _copy_step("써 보기 예시", trial["prompt"])
-    lines += _commands_section(card, "trial-step")
+    # The setup and check commands are shown once, in the card body just above; not again here.
     return lines + ["</div>", "</details>"]
 
 

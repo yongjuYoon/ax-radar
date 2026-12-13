@@ -137,7 +137,8 @@ def _hint(rule: dict, fields: list) -> str:
     return rule.get("missing") or "부족한 근거: " + ", ".join(fields)
 
 
-def _pick(operator: object, repo: object, name: str, allowed: tuple[str, ...]):
+def pick(operator: object, repo: object, name: str, allowed: tuple[str, ...]):
+    """The operator's value when it is one of `allowed`, else the automatic one (`repo`), else None."""
     for source in (operator, repo):
         value = source.get(name) if isinstance(source, dict) else None
         if value in allowed:
@@ -155,7 +156,7 @@ def rule_context(evidence: dict, card: dict) -> dict:
     operator, repo = evidence.get("operator"), evidence.get("repo")
     check = {}
     for name, allowed in (("archived", ("예", "아니오")), ("advisories", ("없음", "있음"))):
-        value = _pick(operator, repo, name, allowed)
+        value = pick(operator, repo, name, allowed)
         if value is not None:
             check[name] = value
     return {**evidence, "card": card, "check": check}

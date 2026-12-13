@@ -63,16 +63,71 @@ def test_skill_scan_findings_need_a_reader():
     assert "스킬 검사" in result["headline"]
 
 
-def test_not_a_skill_repository_is_not_applicable_not_unchecked():
+def test_a_repository_that_needs_no_scan_is_not_applicable():
+    evidence = clean(repo__kind="none", repo__skills=0)
+    evidence["scan"] = {"applies": "아니오"}
+    result = summarize(evidence, GITHUB, today=TODAY)
+    scan = row(result, "스킬 검사")
+    assert scan["state"] == "na" and "해당 없음" in scan["text"] and "스킬 폴더가 없다" in scan["text"]
+    assert "미검사" not in str(result) and result["level"] == "ok"
+
+
+def test_mcp_server_without_a_code_review_is_unknown_not_ok():
+    """An MCP server or plugin the skill scanner cannot read: nobody looked at its code yet."""
     evidence = clean(repo__kind="none", repo__skills=0)
     evidence["scan"] = {"applies": "예"}
     result = summarize(evidence, GITHUB, today=TODAY)
     scan = row(result, "스킬 검사")
-    assert scan["state"] == "na" and "해당 없음" in scan["text"] and "스킬 폴더가 없다" in scan["text"]
-    assert "미검사" not in str(result)
+    assert scan["state"] == "unknown" and "코드 검사를 하지 않았다" in scan["text"] and "사람이 검토" in scan["text"]
+    assert result["level"] == "unknown" and "미검사" not in str(result)
+
+
+def test_operator_review_bad_makes_the_scan_row_read():
+    evidence = clean(repo__kind="none", repo__skills=0)
+    evidence["scan"] = {"applies": "예"}
+    evidence["operator"] = {"scan_reviewed": "아니오"}
+    result = summarize(evidence, GITHUB, today=TODAY)
+    scan = row(result, "스킬 검사")
+    assert scan["state"] == "read" and "실제 문제" in scan["text"] and result["level"] == "read"
+    flagged = clean(scan__recommendation="CAUTION", scan__code_high=1)
+    flagged["operator"] = {"scan_reviewed": "아니오"}
+    assert row(summarize(flagged, GITHUB, today=TODAY), "스킬 검사")["state"] == "read"
+
+
+def test_human_review_turns_findings_and_runtime_dependencies_ok():
+    evidence = clean(scan__recommendation="CAUTION", scan__code_high=3, deps__vulns=4, deps__critical=1,
+                     deps__runtime_critical=1, deps__unscored=2)
+    evidence["operator"] = {"scan_reviewed": "예"}
+    result = summarize(evidence, GITHUB, today=TODAY)
+    scan, deps = row(result, "스킬 검사"), row(result, "의존성")
+    assert scan["state"] == "ok" and "사람이 검토했다" in scan["text"]
+    assert deps["state"] == "ok" and "사람이 검토했다" in deps["text"]
     assert result["level"] == "ok"
-    evidence["scan"] = {"applies": "아니오"}
-    assert row(summarize(evidence, GITHUB, today=TODAY), "스킬 검사")["state"] == "na"
+    mcp = clean(repo__kind="none", repo__skills=0)
+    mcp["scan"] = {"applies": "예"}
+    mcp["operator"] = {"scan_reviewed": "예"}
+    assert row(summarize(mcp, GITHUB, today=TODAY), "스킬 검사")["state"] == "ok"
+    partial = clean(scan__recommendation="CAUTION", scan__code_high=3, scan__complete="아니오")
+    partial["operator"] = {"scan_reviewed": "예"}  # the person read the findings, but the scan saw only a part
+    assert row(summarize(partial, GITHUB, today=TODAY), "스킬 검사")["state"] == "unknown"
+    missing = clean(deps__applies="확인 못함")
+    missing["operator"] = {"scan_reviewed": "예"}  # a review does not stand in for a check that never ran
+    assert row(summarize(missing, GITHUB, today=TODAY), "의존성")["state"] == "unknown"
+
+
+@pytest.mark.parametrize("field", ["scan_code_critical", "scan_code_high"])
+def test_operator_scan_findings_without_a_recommendation_need_a_reader(field):
+    evidence = clean()
+    evidence["operator"] = {field: 1}
+    scan = row(summarize(evidence, GITHUB, today=TODAY), "스킬 검사")
+    assert scan["state"] == "read" and "운영자" in scan["text"]
+
+
+def test_unscored_runtime_vulnerabilities_need_a_reader():
+    result = summarize(clean(deps__vulns=5, deps__runtime_critical=0, deps__unscored=5), GITHUB, today=TODAY)
+    deps = row(result, "의존성")
+    assert deps["state"] == "read" and "위험도를 모르는 취약점 5건" in deps["text"]
+    assert "점수 없는 취약점 5건" in deps["numbers"] and result["level"] == "read"
 
 
 def test_half_empty_evidence_is_unknown():
@@ -126,8 +181,11 @@ def test_data_out_signals_and_how_to_turn_them_off():
                        GITHUB, today=TODAY)
     net = row(result, "외부 전송")
     assert net["state"] == "read" and "DO_NOT_TRACK" in net["text"]
-    hosts_only = summarize(clean(net__hosts=["docs.example.com"], net__signals=1), GITHUB, today=TODAY)
-    assert row(hosts_only, "외부 전송")["state"] == "ok"
+    hosts_only = row(summarize(clean(net__hosts=["api.example.com"], net__signals=1), GITHUB, today=TODAY), "외부 전송")
+    assert hosts_only["state"] == "read" and "외부 주소 1곳" in hosts_only["text"]
+    assert "문서 링크" not in hosts_only["text"]
+    tags = row(summarize(clean(net__tags=["OS.Network.Connection.Inbound.HTTP"]), GITHUB, today=TODAY), "외부 전송")
+    assert tags["state"] == "read" and "OS.Network.Connection.Inbound.HTTP" in tags["text"]
     cut = summarize(clean(net__truncated="예"), GITHUB, today=TODAY)
     assert row(cut, "외부 전송")["state"] == "unknown"
     told = clean(net__telemetry=["telemetry"])
@@ -184,3 +242,68 @@ def test_open_advisories_count_wins_over_a_hand_edited_none():
     operator = clean(repo__advisories="없음", repo__advisories_open=2)
     operator["operator"] = {"advisories": "없음"}  # the operator read the advisories: their value wins
     assert row(summarize(operator, GITHUB, today=TODAY), "저장소 상태")["state"] == "ok"
+
+
+# --- v0.6.1 final fix wave: the reader page never says more than the rules ---
+
+def _meta_unread():
+    evidence = clean()
+    for key in ("archived", "advisories", "advisories_open", "meta_source", "meta_date"):
+        del evidence["repo"][key]
+    return evidence
+
+
+def _mcp(**changes):
+    evidence = clean(repo__kind="none", repo__skills=0, **changes)
+    evidence["scan"] = {"applies": "예"}
+    return evidence
+
+
+def _not_skill():
+    evidence = clean(repo__kind="none", repo__skills=0)
+    evidence["scan"] = {"applies": "아니오"}
+    return evidence
+
+
+BASES = {
+    "clean": clean, "mcp": _mcp, "not-skill": _not_skill, "meta-unread": _meta_unread,
+    "mcp-hosts": lambda: _mcp(net__hosts=["registry.example.com"], net__signals=1),
+    "findings": lambda: clean(scan__recommendation="CAUTION", scan__code_high=2),
+    "partial": lambda: clean(scan__complete="아니오", scan__coverage=40.0),
+    "runtime-critical": lambda: clean(deps__vulns=3, deps__critical=1, deps__runtime_critical=1),
+    "unscored": lambda: clean(deps__vulns=3, deps__unscored=3),
+    "no-lockfile": lambda: clean(deps__applies="아니오"),
+    "stale": lambda: clean(repo__last_commit="2024-01-02"),
+    "advisories": lambda: clean(repo__advisories="있음", repo__advisories_open=1),
+    "archived": lambda: clean(repo__archived="예"),
+}
+OPERATORS = {
+    "none": {}, "reviewed-ok": {"scan_reviewed": "예"}, "reviewed-bad": {"scan_reviewed": "아니오"},
+    "op-critical": {"scan_code_critical": 1}, "op-high": {"scan_code_high": 2},
+    "op-archived": {"archived": "예"}, "op-advisories": {"advisories": "있음"},
+    "op-clear": {"archived": "아니오", "advisories": "없음", "scan_reviewed": "예"},
+    "op-safe": {"scan_tool": "외부 검사기", "scan_date": TODAY, "scan_recommendation": "SAFE",
+                "scan_code_critical": 0, "scan_code_high": 0},
+    "op-caution": {"scan_tool": "외부 검사기", "scan_date": TODAY, "scan_recommendation": "CAUTION",
+                   "scan_code_critical": 0, "scan_code_high": 0},
+}
+
+
+@pytest.mark.parametrize("operator", OPERATORS)
+@pytest.mark.parametrize("base", BASES)
+def test_summary_never_says_more_than_the_rules(base, operator):
+    """Where the rules answer clean 아니오, the summary is never "문제 없음"; where a human review made it 예,
+    the skill scan row says so."""
+    from pathlib import Path
+
+    from ax_radar import rules
+    promote = rules.load_rules(Path(__file__).resolve().parents[1] / "rules" / "promote.yaml")
+    evidence = BASES[base]()
+    if OPERATORS[operator]:
+        evidence["operator"] = dict(OPERATORS[operator])
+    answer = rules.evaluate(promote, evidence, {"criteria": {}}, today=TODAY)["answers"].get("clean")
+    result = summarize(evidence, GITHUB, today=TODAY)
+    if answer and answer[0] == "아니오":
+        assert result["level"] != "ok", (answer, result)
+    if answer and answer[1] in ("clean-ok-reviewed", "clean-ok-reviewed-none"):
+        assert row(result, "스킬 검사")["state"] == "ok", (answer, result)

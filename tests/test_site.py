@@ -1024,7 +1024,7 @@ def test_drawer_shows_setup_and_check_commands_as_visible_code_blocks():
     assert 'class="code"' in outside and "data-copy" not in outside.split("설치와 확인 명령")[1].split("</section>")[0]
     assert "설치와 확인 명령" in outside
     assert esc(TRIAL["setup"][0]) in outside and 'class="copy"' in outside
-    assert "설치와 확인 명령" in fold
+    assert "설치와 확인 명령" not in fold and detail.count("설치와 확인 명령") == 1  # shown once, not again in the fold
 
 
 def test_anchor_refuses_a_non_http_url():
@@ -1113,8 +1113,9 @@ def test_criteria_is_titled_blocks_each_a_list():
 def test_trial_commands_are_a_copyable_code_block():
     page = render([], [week("2026-W50", [trial_card("도구")])])
     (fold,) = folded(page)
-    assert ('<div class="code"><pre><code>pip install x\nx --version</code></pre>'
-            '<button type="button" class="copy" hidden>복사</button></div>') in fold
+    block = ('<div class="code"><pre><code>pip install x\nx --version</code></pre>'
+             '<button type="button" class="copy" hidden>복사</button></div>')
+    assert page.count(block) == 1 and block not in fold  # in the card body once, not again in the fold
     assert fold.count("data-copy") == 2
     style, script = collect(page).code["style"], collect(page).code["script"]
     assert ".copy" in style and "복사됨" in script and page.count("<script>") == 1
