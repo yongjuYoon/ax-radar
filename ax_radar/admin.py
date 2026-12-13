@@ -612,25 +612,26 @@ def _scan_extent(data: dict) -> tuple[object, float | int | None, list[str]]:
     `files` are the paths SkillSpector saw only in part or not at all, in first-seen order.
     """
     top = data.get("analysis_completeness") if isinstance(data.get("analysis_completeness"), dict) else {}
-    rows, files = [], []
+    rows, files, unusable = [], [], False
     for skill in data.get("skills") if isinstance(data.get("skills"), list) else []:
         done = skill.get("analysis_completeness") if isinstance(skill, dict) else None
         if not isinstance(done, dict):
             continue
-        for item in done.get("ledger_exceptions") or []:
+        exceptions = done.get("ledger_exceptions")
+        for item in exceptions if isinstance(exceptions, list) else []:
             path = item.get("path") if isinstance(item, dict) else None
             if (isinstance(path, str) and path and str(item.get("outcome") or "").lower() in PARTIAL_OUTCOMES
                     and path not in files):
                 files.append(path)
         total, scanned, percent = (_number(done.get(key)) for key in
                                    ("total_components", "scanned_components", "coverage_percent"))
-        if not total or total <= 0:
-            continue
-        if scanned is not None:
+        if scanned is not None and total and 0 <= scanned <= total:
             percent = scanned / total * 100
-        if percent is not None:
-            rows.append((percent, total, str(done.get("status") or "").lower()))
-    if not rows:
+        if not total or total <= 0 or percent is None or not 0 <= percent <= 100:
+            unusable = True  # a skill without a usable value: the top value speaks for the whole report
+            continue
+        rows.append((percent, total, str(done.get("status") or "").lower()))
+    if not rows or unusable:
         return top.get("status"), _number(top.get("coverage_percent")), files[:MAX_PARTIAL_FILES]
     weight = sum(total for _, total, _ in rows)
     coverage = round(sum(percent * total for percent, total, _ in rows) / weight, 2)

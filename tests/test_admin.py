@@ -3261,3 +3261,18 @@ def test_the_stylesheet_keeps_wide_values_inside_their_cells():
     assert re.search(r"\.rule-id \{[^}]*white-space: nowrap", css)
     for selector in (".note", ".todo", ".facts", "td"):  # one size for the helper text
         assert re.search(re.escape(selector) + r"[^{}]*\{[^}]*font-size: var\(--text-aux\)", css), selector
+
+
+def test_scan_extent_survives_odd_report_values_and_falls_back_to_the_top(tmp_path):
+    odd = skill_part(total=9, scanned=7)
+    odd["analysis_completeness"]["ledger_exceptions"] = 5  # not a list
+    got = read_report(tmp_path, real_report([odd]))
+    assert got["coverage"] == 77.78 and "partial_files" not in got
+    for bad in (skill_part(total=9, scanned=-5, percent=-55.0), skill_part(total=-3, scanned=1, percent=10.0)):
+        got = read_report(tmp_path, real_report([bad], top_percent=33.0))
+        assert got["coverage"] == 33.0  # a negative count says nothing: the top value is used
+    over = skill_part(total=4, scanned=9, percent=50.0)  # scanned beyond total: the skill's own percent is used
+    assert read_report(tmp_path, real_report([over]))["coverage"] == 50.0
+    good, nodata = skill_part(total=4, scanned=4, percent=100.0, status="complete"), {"name": "b", "analysis_completeness": {}}
+    got = read_report(tmp_path, real_report([good, nodata], top_percent=10.0, top_status="partial"))
+    assert got["coverage"] == 10.0 and got["complete"] == "아니오"
