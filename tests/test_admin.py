@@ -1531,6 +1531,13 @@ def test_find_skill_parents_root_skill(tmp_path):
     assert admin.find_skill_parents(tmp_path) == (True, [])
 
 
+def test_find_skill_parents_root_parent_is_reported_so_callers_can_avoid_a_whole_repo_scan(tmp_path):
+    touch(tmp_path, "foo/SKILL.md")
+    touch(tmp_path, "skills/a/SKILL.md")
+    root_skill, parents = admin.find_skill_parents(tmp_path)
+    assert root_skill is False and tmp_path in parents
+
+
 def test_find_skill_parents_nested_parents_and_skips(tmp_path):
     for rel in ("skills/a/SKILL.md", "skills/b/SKILL.md", "plugins/p/skills/c/SKILL.md",
                 "node_modules/n/SKILL.md", ".hidden/h/SKILL.md", ".git/g/SKILL.md"):

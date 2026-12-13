@@ -1,32 +1,60 @@
 """Data-out check: look through a downloaded source tree for telemetry, external model APIs and other external hosts.
 
-Reads text files only and never touches the network. The result is evidence, not a verdict.
+Reads text files only and never touches the network. The result is evidence, not a verdict. Only code and
+configuration count as signals; docs and tests do not (what docs name is listed apart as `doc_mentions`).
 """
 import re
+import time
 from pathlib import Path
 
-SKIP_DIRS = {".git", "node_modules", "vendor", "dist", "test", "tests", "__tests__", "testdata"}
+SKIP_DIRS = {".git", "node_modules", "vendor", "dist"}
 SKIP_FILES = {"package-lock.json", "go.sum", "yarn.lock", "pnpm-lock.yaml", "poetry.lock", "cargo.lock"}
+TEST_DIRS = {"test", "tests", "__tests__", "spec", "specs", "testdata"}
+DOC_DIRS = {"docs", "doc", "documentation"}
+DOC_EXTS = {".md", ".mdx", ".rst", ".txt", ".adoc"}
+CODE_EXTS = {".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".go", ".rs", ".java", ".kt", ".rb", ".php", ".sh",
+             ".bash", ".zsh", ".ps1", ".bat", ".cmd", ".c", ".h", ".cc", ".cpp", ".hpp", ".cs", ".swift", ".lua",
+             ".pl", ".r", ".scala", ".dart", ".vue", ".svelte", ".json", ".toml", ".yaml", ".yml", ".ini", ".cfg",
+             ".conf", ".env"}
 TOP_HOSTS = 20
+MAX_FILES = 20_000
+MAX_SECONDS = 120.0
 
+# Telemetry counts only as an import, a package name, an SDK init call or a service URL, never as a bare word.
+# (label, package names, service URLs, SDK objects with .init( , other code forms)
 TELEMETRY = (
-    ("PostHog", r"posthog"),
-    ("Segment", r"analytics-node|segment\.io|cdn\.segment\.com|@segment/|analytics\.js"),
-    ("Mixpanel", r"mixpanel"),
-    ("Amplitude", r"amplitude"),
-    ("Sentry", r"sentry[_-]sdk|@sentry/|sentry\.io|sentry_dsn"),
-    ("Bugsnag", r"bugsnag"),
-    ("Rollbar", r"rollbar"),
-    ("Datadog RUM", r"datadog[-/]rum|@datadog/browser-rum|dd_rum|datadogrum"),
-    ("Application Insights", r"applicationinsights|application\s+insights"),
-    ("Google Analytics", r"google-analytics|googletagmanager|\bgtag\b|\bga\(\s*['\"]create"),
-    ("Statsig", r"statsig"),
-    ("LaunchDarkly", r"launchdarkly"),
-    ("OpenTelemetry exporter", r"otel_exporter|opentelemetry[\w.-]*exporter|\botlp\b"),
-    ("Plausible", r"plausible"),
-    ("telemetry", r"(?<![\w-])telemetry[\"']?\s*[:=(]"),
+    ("PostHog", r"posthog(?:-js|-node|-python)?", r"posthog\.com", "posthog", ""),
+    ("Segment", r"analytics-node|analytics-next|@segment/[\w.-]+", r"api\.segment\.io|cdn\.segment\.com", "", ""),
+    ("Mixpanel", r"mixpanel(?:-browser)?", r"api\.mixpanel\.com", "mixpanel", ""),
+    ("Amplitude", r"@amplitude/[\w.-]+|amplitude-js", r"api\.amplitude\.com", "amplitude", ""),
+    ("Sentry", r"sentry_sdk|sentry-sdk|@sentry/[\w.-]+", r"ingest\.sentry\.io", "Sentry|sentry_sdk", ""),
+    ("Bugsnag", r"@bugsnag/[\w.-]+|bugsnag(?:-js)?", r"notify\.bugsnag\.com", "Bugsnag", ""),
+    ("Rollbar", r"rollbar", r"api\.rollbar\.com", "Rollbar", ""),
+    ("Datadog RUM", r"@datadog/browser-rum|datadog-rum", r"browser-intake-datadoghq\.com", "datadogRum", ""),
+    ("Application Insights", r"applicationinsights|@microsoft/applicationinsights-[\w-]+",
+     r"dc\.services\.visualstudio\.com", "", ""),
+    ("Google Analytics", r"react-ga\d?|ga-gtag", r"google-analytics\.com|googletagmanager\.com", "", r"\bgtag\("),
+    ("Statsig", r"statsig(?:-\w+)?|@statsig/[\w.-]+", r"statsigapi\.net|featuregates\.org", "statsig", ""),
+    ("LaunchDarkly", r"@launchdarkly/[\w.-]+|launchdarkly-[\w.-]+", r"launchdarkly\.com", "", ""),
+    ("OpenTelemetry exporter", r"opentelemetry[\w./-]*exporter[\w./-]*", "", "", r"\botel_exporter_\w+"),
+    ("Plausible", r"plausible-tracker", r"plausible\.io", "", ""),
 )
-TELEMETRY_RE = [(name, re.compile(pattern, re.IGNORECASE)) for name, pattern in TELEMETRY]
+
+
+def _telemetry_pattern(packages: str, urls: str, inits: str, other: str) -> re.Pattern:
+    forms = [rf"(?:import|from|require|using|use)\b[^\n]{{0,80}}?(?:{packages})", rf"[\"'](?:{packages})[\"']"]
+    if urls:
+        forms.append(rf"(?:{urls})")
+    if inits:
+        forms.append(rf"\b(?:{inits})\.init\(")
+    if other:
+        forms.append(other)
+    return re.compile("|".join(forms), re.IGNORECASE)
+
+
+TELEMETRY_RE = [(entry[0], _telemetry_pattern(*entry[1:])) for entry in TELEMETRY]
+# The word `telemetry` as a key or call: counted in code and configuration only.
+TELEMETRY_KEY_RE = re.compile(r"(?<![\w-])telemetry[\"']?\s*[:=(]", re.IGNORECASE)
 OPT_OUT = (
     ("DO_NOT_TRACK", r"do_not_track"),
     ("--no-telemetry", r"--no-telemetry"),
@@ -35,24 +63,37 @@ OPT_OUT = (
 )
 OPT_OUT_RE = [(name, re.compile(pattern, re.IGNORECASE)) for name, pattern in OPT_OUT]
 
-MODEL_HOSTS = ("api.openai.com", "api.anthropic.com", "generativelanguage.googleapis.com", "api.mistral.ai",
-               "api.cohere.ai", "api.cohere.com", "api.groq.com", "openrouter.ai", "api.deepseek.com",
+MODEL_HOSTS = ("api.openai.com", "api.anthropic.com", "generativelanguage.googleapis.com", "aiplatform.googleapis.com",
+               "api.mistral.ai", "api.cohere.ai", "api.cohere.com", "api.groq.com", "openrouter.ai", "api.deepseek.com",
                "api.together.xyz", "api.x.ai", "api.perplexity.ai", "api.fireworks.ai", "api.replicate.com",
                "api-inference.huggingface.co", "openai.azure.com")
-# Hosts that only appear as links, docs, badges, schemas or package registries.
+# Hosts that only appear as links, docs, badges, schemas, package registries or vendor homepages, never as an API.
+# (Model API hosts are matched first, so api.openai.com stays a signal although openai.com is listed here.)
 IGNORED_HOSTS = ("github.com", "githubusercontent.com", "github.io", "githubassets.com", "localhost", "example.com",
                  "example.org", "example.net", "w3.org", "json-schema.org", "schemas.xmlsoap.org", "xmlns.com",
-                 "schemas.microsoft.com", "purl.org", "shields.io", "npmjs.org", "npmjs.com", "yarnpkg.com",
-                 "pypi.org", "pythonhosted.org", "readthedocs.io", "wikipedia.org", "creativecommons.org",
-                 "opensource.org", "apache.org", "gnu.org", "python.org", "nodejs.org", "stackoverflow.com",
-                 "youtube.com", "twitter.com", "x.com", "linkedin.com", "medium.com", "docs.anthropic.com",
-                 "anthropic.com", "claude.ai", "code.claude.com", "modelcontextprotocol.io")
+                 "schemas.microsoft.com", "purl.org", "shields.io", "badgen.net", "codecov.io", "coveralls.io",
+                 "circleci.com", "badge.fury.io", "bestpractices.dev", "scorecard.dev", "npmjs.org", "npmjs.com",
+                 "yarnpkg.com", "pypi.org", "pythonhosted.org", "pkg.go.dev", "crates.io", "docs.rs", "rubygems.org",
+                 "readthedocs.io", "readthedocs.org", "wikipedia.org", "creativecommons.org", "opensource.org",
+                 "apache.org", "gnu.org", "python.org", "nodejs.org", "stackoverflow.com", "youtube.com", "twitter.com",
+                 "x.com", "linkedin.com", "medium.com", "anthropic.com", "claude.ai", "claude.com",
+                 "modelcontextprotocol.io", "openai.com", "aws.amazon.com", "amazon.com", "ai.google.dev", "google.dev",
+                 "cloud.google.com", "azure.microsoft.com", "learn.microsoft.com", "huggingface.co", "mistral.ai",
+                 "groq.com", "deepseek.com", "cohere.com", "perplexity.ai", "x.ai")
+IGNORED_TLDS = (".test", ".invalid", ".example", ".localhost", ".local", ".corp", ".internal", ".lan", ".home", ".svc",
+                ".cluster", ".intranet")
+HOMEPAGE_PREFIXES = ("www.", "docs.", "doc.", "blog.", "help.", "support.", "developer.", "developers.", "platform.",
+                     "console.", "learn.")
 URL_RE = re.compile(r"https?://([A-Za-z0-9][A-Za-z0-9.-]*)", re.IGNORECASE)
 IPV4_RE = re.compile(r"^\d{1,3}(?:\.\d{1,3}){3}$")
 
 
 def _on_host(host: str, names: tuple[str, ...]) -> bool:
     return any(host == name or host.endswith("." + name) for name in names)
+
+
+def _placeholder(host: str) -> bool:
+    return host.endswith(IGNORED_TLDS) or host.rsplit(".", 1)[-1].isdigit() or host.startswith(HOMEPAGE_PREFIXES) or _on_host(host, IGNORED_HOSTS)
 
 
 def _private_ip(host: str) -> bool:
@@ -95,35 +136,74 @@ def _files(src: Path):
                 yield entry
 
 
-def scan_tree(src: Path, max_bytes: int = 1_048_576) -> dict:
-    """Signals of data leaving the machine found in the text files under `src`."""
+def _kind(path: Path, src: Path) -> str | None:
+    """`code` (code and configuration), `doc`, or None for a file that is not looked at (tests, minified, other)."""
+    name = path.name.lower()
+    if name in SKIP_FILES or name.endswith(".lock") or ".min." in name:
+        return None
+    try:
+        folders = {part.lower() for part in path.relative_to(src).parts[:-1]}
+    except ValueError:
+        folders = set()
+    if (folders & TEST_DIRS or name.startswith("test_") or name == "conftest.py"
+            or any(mark in name for mark in ("_test.", ".test.", ".spec."))):
+        return None
+    suffix = Path(name).suffix
+    if suffix in DOC_EXTS or (folders & DOC_DIRS and suffix in CODE_EXTS):
+        return "doc"
+    if suffix in CODE_EXTS or name.startswith(".env"):
+        return "code"
+    return None
+
+
+def scan_tree(src: Path, max_bytes: int = 1_048_576, max_files: int = MAX_FILES,
+              max_seconds: float = MAX_SECONDS) -> dict:
+    """Signals of data leaving the machine found in the code and configuration under `src`.
+
+    Docs and tests do not count: what docs name goes to `doc_mentions`, which is not part of `signals`. At most
+    `max_files` files and `max_seconds` seconds are spent; when a cap hits, `truncated` is 예.
+    """
+    src = Path(src)
     telemetry: set[str] = set()
     model_hosts: set[str] = set()
     opt_out: set[str] = set()
+    doc_names: set[str] = set()
     counts: dict[str, int] = {}
-    files = 0
-    for path in _files(Path(src)):
-        name = path.name
-        if name.lower() in SKIP_FILES or name.lower().endswith(".lock"):
-            continue
-        text = _text(path, max_bytes)
+    files = seen = 0
+    truncated = False
+    start = time.monotonic()
+    for path in _files(src):
+        seen += 1
+        if seen > max_files or time.monotonic() - start > max_seconds:
+            truncated = True
+            break
+        kind = _kind(path, src)
+        text = _text(path, max_bytes) if kind else None
         if text is None:
             continue
         files += 1
-        telemetry.update(label for label, pattern in TELEMETRY_RE if pattern.search(text))
         opt_out.update(label for label, pattern in OPT_OUT_RE if pattern.search(text))
-        for match in URL_RE.finditer(text):
-            host = match.group(1).lower().rstrip(".-")
-            if "." not in host:
+        found = {label for label, pattern in TELEMETRY_RE if pattern.search(text)}
+        hosts = [match.group(1).lower().rstrip(".-") for match in URL_RE.finditer(text)]
+        models = {host for host in hosts if _on_host(host, MODEL_HOSTS)}
+        if kind == "doc":
+            doc_names.update(found | models)
+            continue
+        if TELEMETRY_KEY_RE.search(text):
+            found.add("telemetry")
+        telemetry.update(found)
+        model_hosts.update(models)
+        for host in hosts:
+            if "." not in host or host in models:
                 continue
-            if _on_host(host, MODEL_HOSTS):
-                model_hosts.add(host)
-            elif IPV4_RE.match(host):
-                if not _private_ip(host):
-                    counts[host] = counts.get(host, 0) + 1
-            elif not _on_host(host, IGNORED_HOSTS):
-                counts[host] = counts.get(host, 0) + 1
+            if IPV4_RE.match(host):
+                if _private_ip(host):
+                    continue
+            elif _placeholder(host):
+                continue
+            counts[host] = counts.get(host, 0) + 1
     top = sorted(counts, key=lambda host: (-counts[host], host))[:TOP_HOSTS]
     hosts = sorted(top)
     return {"checked": "예", "files": files, "telemetry": sorted(telemetry), "model_hosts": sorted(model_hosts),
-            "hosts": hosts, "opt_out": sorted(opt_out), "signals": len(telemetry) + len(model_hosts) + len(hosts)}
+            "hosts": hosts, "opt_out": sorted(opt_out), "doc_mentions": sorted(doc_names - telemetry - model_hosts),
+            "signals": len(telemetry) + len(model_hosts) + len(hosts), "truncated": "예" if truncated else "아니오"}
