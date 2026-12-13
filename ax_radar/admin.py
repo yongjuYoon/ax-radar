@@ -2207,6 +2207,9 @@ th { color: var(--muted); font-size: 0.8125rem; font-weight: 800; border-top: 0;
 .read-result h3 { color: var(--muted); }
 .read-line { margin: -1.25rem 0 0; }
 .questions { list-style: none; display: grid; gap: 0.625rem; }
+.q-ok { --s-bg: var(--status-ok-bg); --s-ink: var(--status-ok-ink); }
+.q-read { --s-bg: var(--status-read-bg); --s-ink: var(--status-read-ink); }
+.q-unknown { --s-bg: var(--status-unknown-bg); --s-ink: var(--status-unknown-ink); }
 .question { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr) auto; gap: 0.125rem 0.625rem; align-items: start; }
 .q-mark { display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; border-radius: 50%;
   background: var(--s-bg); color: var(--s-ink); font-weight: 800; }
@@ -2571,8 +2574,9 @@ def _field_guide(field: str, url: str, evidence: dict) -> str:
              f"<p><b>무엇을 적나:</b> {_e(write)}</p>"]
     auto = _auto_value(field, evidence)
     if auto:
-        lines.append(f'<p class="auto"><b>자동으로 읽은 값:</b> {_e(auto)}. 맞는지 확인만 하면 된다. '
-                     "적지 않으면 이 값을 쓴다.</p>")
+        use = ("참고용이다. 규칙은 밖으로 나가는 신호가 하나도 없을 때만 자동으로 정하고, 신호가 있으면 이 칸에 적은 "
+               "값으로만 정한다." if field == "data_out" else "맞는지 확인만 하면 된다. 적지 않으면 이 값을 쓴다.")
+        lines.append(f'<p class="auto"><b>자동으로 읽은 값:</b> {_e(auto)}. {use}</p>')
     return '<div class="field-guide">' + "".join(lines) + "</div>"
 
 
@@ -2580,7 +2584,8 @@ def _manual_check(url: str, reason: str) -> str:
     """The order to check by hand what the automatic check could not read (archived and advisories)."""
     links = github_links(url)
     page = (lambda name: f'<a href="{_e(links[name])}" target="_blank" rel="noopener noreferrer">'
-            f"{_e(LINK_NAMES[name])}</a>") if links else (lambda name: _e(f"카드 주소({url})의 {LINK_NAMES[name]}"))
+            f"{_e(LINK_NAMES[name])}</a>") if links else (lambda name: _e(f"카드 주소({url})의 {LINK_NAMES[name]}" if url
+                                                             else f"1차 출처의 {LINK_NAMES[name]}"))
     steps = [f"{page('repo')}을 연다. 이름 위에 \"This repository has been archived\" 띠가 있으면 '보관 여부'에 예, "
              "없으면 아니오를 고른다.",
              f"{page('advisories')}을 연다. 공지마다 Patched versions가 비어 있으면 고쳐지지 않은 공지다. 하나라도 있으면 "
@@ -2900,7 +2905,8 @@ def _rule_report(result: dict) -> list[str]:
 
 # ---- reading a finished check: the five questions in plain words ----
 
-ANSWER_MARK = {"예": ("s-ok", "✔"), "아니오": ("s-read", "✖"), "모름": ("s-unknown", "?")}
+ANSWER_MARK = {"예": ("ok", "✔"), "아니오": ("read", "✖"), "모름": ("unknown", "?")}  # a line is q-<tone>, its chip s-<tone>
+CHANGED_ANSWER = re.compile(r"질문 (\d+) ")
 HINT_RULE = re.compile(r"[\w-]+\((?:예|아니오)\): ")
 
 
@@ -2923,8 +2929,10 @@ def _clean_gaps(evidence: dict) -> list[tuple[str, str]]:
         reason = repo.get("meta_error")
         gaps.append(("meta", "보관 여부와 고쳐지지 않은 보안 공지를 아직 모른다"
                      + (f"(자동으로 읽지 못함: {reason})" if reason else "")))
-    if not isinstance(repo.get("last_commit"), date):
+    if safety._day(repo.get("last_commit")) is None:  # a date, a YAML timestamp or an ISO string, as the rules read it
         gaps.append(("last_commit", "마지막 갱신 날짜를 모른다"))
+    if deps.get("applies") not in ("예", "아니오"):
+        gaps.append(("deps", "의존성(가져다 쓰는 부품)의 알려진 취약점을 조회하지 못했다"))
     flagged = _int(scan.get("code_critical")) + _int(scan.get("code_high"))
     runtime = _int(deps.get("runtime_critical")) + _int(deps.get("unscored"))
     causes = ([f"스킬 검사 지적 {flagged}건"] if flagged else []) + (
@@ -2979,8 +2987,8 @@ def _todo(text: str, url: str, names: tuple[str, ...] = (), place: str = "", for
     return f"<li>{_e(text)}" + (f'<span class="where">어디서 보나: {where}</span>' if where else "") + "</li>"
 
 
-def _question_todos(question: str, evidence: dict, url: str, form: str) -> list[str]:
-    """Numbered things to do for one open question, each with where to look."""
+def _question_todos(question: str, evidence: dict | None, url: str, form: str) -> list[str]:
+    """Numbered things to do for one open question, each with where to look; evidence None: general to-dos only."""
     if question == "usable":
         return [_todo("카드의 '시작하는 법'과 '바로 써 보기' 명령을 승인된 PC에서 직접 돌려 본다. 내려받은 스크립트를 "
                       "바로 실행하는 명령은 쓰지 않는다.", url, ("repo",)),
@@ -3003,13 +3011,16 @@ def _question_todos(question: str, evidence: dict, url: str, form: str) -> list[
                 _todo("업무 사용을 막지 않으면 카드의 source 답을 예로, 막으면 아니오로 고치고 다시 판정한다. 확인한 "
                       "주소는 근거 폼의 '확인한 출처 주소'에 남긴다.", url, form=form)]
     todos = []
-    for kind, _ in _clean_gaps(evidence):
+    for kind, _ in _clean_gaps(evidence) if evidence is not None else []:
         if kind == "meta":
-            reason = _parts(evidence)[0].get("meta_error")
+            reason = _parts(evidence or {})[0].get("meta_error")
             todos.append(_todo((f"자동으로 읽지 못함: {reason}. " if reason else "")
                                + "저장소 이름 위의 'This repository has been archived' 띠와 Security 탭의 보안 공지를 "
                                "보고 근거 폼의 '보관 여부'와 '고쳐지지 않은 보안 공지'에 적는다.", url,
                                ("repo", "security", "advisories"), form=form))
+        elif kind == "deps":
+            todos.append(_todo("OSV-Scanner를 저장소 밖에 설치해 PATH에 두고 자동 확인을 다시 한다. 설치할 수 없으면 의존성을 "
+                               "사람이 읽고 근거 폼의 '보안 검토(사람)'에 적는다.", url, ("repo",), form=form))
         elif kind == "last_commit":
             todos.append(_todo("저장소 첫 화면에서 마지막 커밋 날짜를 본다. 자동 확인을 다시 하면 근거 수집이 읽는다.", url,
                                ("repo",)))
@@ -3025,7 +3036,7 @@ def _question_todos(question: str, evidence: dict, url: str, form: str) -> list[
     return todos + [_todo("근거 폼에 적었으면 '저장하고 규칙으로 확인'을 눌러 다시 확인한다.", url, form=form)]
 
 
-def _evidence_detail(evidence: dict, url: str) -> str:
+def _evidence_detail(evidence: dict, url: str, note: str = "") -> str:
     """The folded "근거 자세히": the same four checks and sentences as the reader page's "안전한가"."""
     report = safety.summarize(evidence, url)
     level = report["level"]
@@ -3034,7 +3045,8 @@ def _evidence_detail(evidence: dict, url: str) -> str:
                    + (f'<p class="check-numbers">{_e(row["numbers"])}</p>' if row["numbers"] else "") + "</li>"
                    for row in sorted(report["rows"], key=lambda row: ("read", "unknown", "ok", "na").index(row["state"])))
     return ('<details class="fold read-detail"><summary>근거 자세히</summary><div class="fold-body">'
-            f'<p class="safety-line"><span class="status s-{level}">{_e(safety.LABELS[level])}</span>'
+            + (f'<p class="t-aux">{_e(note)}</p>' if note else "")
+            + f'<p class="safety-line"><span class="status s-{level}">{_e(safety.LABELS[level])}</span>'
             f"<span>{_e(report['headline'])}</span></p>"
             f'<ul class="checks">{rows}</ul><p class="check-limit">{_e(safety.LIMITS)}</p></div></details>')
 
@@ -3051,9 +3063,14 @@ def _result_reading(job: dict, key: str) -> list[str]:
     fired = {item["question"]: item for item in rules.get("fired") or []}
     missing = rules.get("missing") or {}
     form = f"/?k={quote(key)}#promote"
+    by_rules = job.get("mode") == "rules"
+    # The agent flow's evidence file is an older rule run's (or none): it does not say what the agent checked.
+    changed = {CRITERIA[int(m.group(1)) - 1]["id"] for line in result.get("answers") or []
+               if (m := CHANGED_ANSWER.match(str(line))) and 1 <= int(m.group(1)) <= len(CRITERIA)}
     before, after = result.get("before") or job.get("before") or "", result.get("after") or ""
     ids = [c["id"] for c in CRITERIA[:5]]
-    answers = {qid: criteria.get(qid) if criteria.get(qid) in ANSWER_MARK else "모름" for qid in ids}
+    answers = {qid: value if isinstance(value := criteria.get(qid), str) and value in ANSWER_MARK else "모름"
+               for qid in ids}
     open_ids = [qid for qid in ids if answers[qid] == "모름"]
     done = len(ids) - len(open_ids)
     verdict = f"{after} 유지" if after == before or not before else f"{before} → {after}"
@@ -3062,27 +3079,39 @@ def _result_reading(job: dict, key: str) -> list[str]:
            f'<p class="read-line t-title">{_e(verdict)}. {_e(count)}</p>', '<ul class="questions">']
     for criterion in CRITERIA[:5]:
         qid, answer = criterion["id"], answers[criterion["id"]]
-        state, mark = ANSWER_MARK[answer]
+        tone, mark = ANSWER_MARK[answer]
         if qid in fired:
             why = f"이번에 정함: {fired[qid]['reason']}"
+        elif qid in changed and not by_rules:
+            why = "이번에 에이전트가 정함. 이유는 카드의 '판정과 근거' 절에 있다."
         elif answer != "모름":
             why = "카드에 이미 적힌 답이다."
-        else:
+        elif by_rules or qid in ("usable", "fit"):
             why = "남은 이유: " + _open_reason(qid, evidence, missing.get(qid) or [])
-        out.append(f'<li class="question {state}"><span class="q-mark" aria-hidden="true">{mark}</span>'
+        else:
+            why = f"남은 이유: 에이전트가 확인하지 못했다({criterion['unknown']})."
+        out.append(f'<li class="question q-{tone}"><span class="q-mark" aria-hidden="true">{mark}</span>'
                    f'<span class="q-text">{_e(criterion["question"])}</span>'
-                   f'<span class="status {state}">{_e(answer)}</span><span class="q-why">{_e(why)}</span></li>')
+                   f'<span class="status s-{tone}">{_e(answer)}</span><span class="q-why">{_e(why)}</span></li>')
     out.append("</ul>")
     if open_ids:
         out.append('<div class="next-todos"><h4>남은 질문마다 할 일</h4>')
         for criterion in CRITERIA[:5]:
             if criterion["id"] in open_ids:
                 out.append(f'<div class="todo-group"><h5>{_e(criterion["question"])}</h5><ol class="todo-steps">'
-                           + "".join(_question_todos(criterion["id"], evidence, url, form)) + "</ol></div>")
+                           + "".join(_question_todos(criterion["id"], evidence if by_rules else None, url, form))
+                           + "</ol></div>")
         out.append("</div>")
     else:
         out.append('<p class="note">남은 질문이 없다.</p>')
-    out += [_evidence_detail(evidence, url), "</section>"]
+    if by_rules:
+        out.append(_evidence_detail(evidence, url))
+    elif evidence:
+        collected = _parts(evidence)[0].get("collected")
+        out.append(_evidence_detail(evidence, url, "근거 파일은 자동 확인(규칙)이 모은 것이다"
+                                    + (f"(수집한 날 {collected})" if collected else "")
+                                    + ". 에이전트가 확인한 것은 들어 있지 않다."))
+    out.append("</section>")
     return out
 
 

@@ -135,7 +135,7 @@ rules:
       - {field: check.archived, op: eq, value: 아니오}
       - {field: check.advisories, op: eq, value: 없음}
     reason: 스킬 검사기가 볼 것이 없는 저장소를 운영자가 읽고 문제없다고 봤고 최근 1년 안에 갱신됐으며 보관·보안 공지가 없다
-    missing: 운영자의 보안 검토(예), 마지막 커밋 날짜, 보관 여부, 보안 공지 여부가 필요하다
+    missing: 운영자의 보안 검토(사람)(예), 마지막 커밋 날짜, 보관 여부, 보안 공지 여부가 필요하다
   - id: clean-ok-not-skill
     question: clean
     answer: 예

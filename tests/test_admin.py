@@ -2643,12 +2643,12 @@ def test_result_reading_conclusion_counts_the_five_questions():
 def test_result_reading_has_five_question_lines_with_marks():
     block = reading_block(admin.render_job(reading_job(fired=[{"question": "fit", "answer": "예", "id": "x",
                                                                "reason": "이유 문장"}]), KEY, True))
-    lines = re.findall(r'<li class="question (s-\w+)">(.*?)</li>', block, re.S)
+    lines = re.findall(r'<li class="question (q-\w+)">(.*?)</li>', block, re.S)
     assert len(lines) == 5
     from ax_radar.rubric import CRITERIA
     for (state, text), criterion in zip(lines, CRITERIA[:5]):
         assert criterion["question"] in text
-    assert [state for state, _ in lines] == ["s-unknown", "s-ok", "s-ok", "s-read", "s-unknown"]
+    assert [state for state, _ in lines] == ["q-unknown", "q-ok", "q-ok", "q-read", "q-unknown"]
     assert "?" in lines[0][1] and "✔" in lines[1][1] and "✖" in lines[3][1]
     assert "이번에 정함" in lines[1][1] and "이유 문장" in lines[1][1]
     assert "카드에 이미" in lines[2][1]
@@ -2796,3 +2796,50 @@ def test_hint_names_the_renamed_field(repo, skill, tools, tmp_path):
 def test_prompts_read_the_fit_section_under_new_and_old_names(heading):
     body = f"## 이런 일을 해 준다\n\n- 정리\n\n## {heading}\n\n- **공정:** 불량 보고서 요약\n\n## 출처\n\n- x\n"
     assert "불량 보고서 요약" in admin._fit_text(body) and "정리" not in admin._fit_text(body)
+
+
+# --- v0.6.1 Task 3 fix round 1 ---
+
+def test_question_lines_do_not_take_the_step_chip_style():
+    page = admin.render_job(reading_job(), KEY, True)
+    classes = re.findall(r'<li class="question ([^"]*)"', reading_block(page))
+    assert len(classes) == 5 and not any("s-" in c for c in classes)
+    # the old step-chip rules (.s-ok background and its ✓) must not reach a question line
+    assert re.search(r"\.q-ok\s*\{[^}]*--s-bg", admin.STYLE)
+
+
+def test_agent_reading_names_the_answers_the_agent_changed():
+    job = reading_job(mode="agent", criteria={**OPEN_CRITERIA, "usable": "예"})
+    job["result"]["answers"] = ["질문 1 지금 쓸 수 있는 물건인가: 모름 → 예"]
+    lines = re.findall(r'<li class="question (q-\w+)">(.*?)</li>', reading_block(admin.render_job(job, KEY, True)), re.S)
+    assert "이번에 에이전트가 정함" in lines[0][1] and "카드에 이미" not in lines[0][1]
+
+
+def test_agent_reading_does_not_speak_from_old_evidence():
+    block = reading_block(admin.render_job(reading_job(mode="agent"), KEY, True))
+    clean = re.findall(r'<li class="question (q-\w+)">(.*?)</li>', block, re.S)[4][1]
+    assert "보관 여부" not in clean and "보안 검토" not in clean
+    assert "에이전트가 확인한 것은 들어 있지 않다" in block and "2026-12-11" in block
+    empty = reading_block(admin.render_job(reading_job(mode="agent", evidence={}), KEY, True))
+    assert "근거 자세히" not in empty
+
+
+def test_data_out_automatic_value_is_for_reference_only():
+    evidence = {"repo": {"archived": "아니오", "meta_source": "GitHub API", "meta_date": date(2026, 12, 11)},
+                "net": {"checked": "예", "signals": 2, "telemetry": ["posthog"], "truncated": "아니오", "tags": []}}
+    form = evidence_form(evidence)
+    data = field_of(form, "data_out")
+    assert "자동으로 읽은 값" in data and "적지 않으면 이 값을 쓴다" not in data and "참고" in data
+    assert "적지 않으면 이 값을 쓴다" in field_of(form, "archived")
+
+
+def test_clean_gaps_read_iso_dates_and_name_a_missing_dependency_check():
+    evidence = {"repo": {"last_commit": "2026-12-01", "archived": "아니오", "advisories": "없음", "kind": "none"},
+                "scan": {"applies": "아니오"}}
+    kinds = [kind for kind, _ in admin._clean_gaps(evidence)]
+    assert "last_commit" not in kinds and "deps" in kinds
+
+
+def test_strange_card_answers_do_not_break_the_reading():
+    job = reading_job(criteria={**OPEN_CRITERIA, "fit": ["예"]}, before="")
+    assert "질문 5개 중" in reading_block(admin.render_job(job, KEY, True))
