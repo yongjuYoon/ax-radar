@@ -165,3 +165,22 @@ def test_labels_and_advice_cover_every_level():
     assert set(safety.LABELS) == set(safety.LEVELS) == set(safety.ADVICE)
     assert set(safety.STATE_LABELS) == set(safety.ROW_STATES)
     assert all("미검사" not in text for text in [*safety.LABELS.values(), *safety.ADVICE.values()])
+
+
+# --- v0.6.1 Task 3: review fixes ---
+
+def test_datetime_last_commit_is_read_as_its_date():
+    from datetime import datetime, timezone
+    result = summarize(clean(repo__last_commit=datetime(2026, 12, 1, 9, 30, tzinfo=timezone.utc)), GITHUB, today=TODAY)
+    assert result["level"] == "ok" and row(result, "저장소 상태")["state"] == "ok"
+    assert "마지막 갱신 2026-12-01" in row(result, "저장소 상태")["numbers"]
+    stale = summarize(clean(repo__last_commit=datetime(2024, 1, 1, 0, 0)), GITHUB, today=TODAY)
+    assert row(stale, "저장소 상태")["state"] == "read"
+
+
+def test_open_advisories_count_wins_over_a_hand_edited_none():
+    result = summarize(clean(repo__advisories="없음", repo__advisories_open=2), GITHUB, today=TODAY)
+    assert row(result, "저장소 상태")["state"] == "read" and "보안 공지" in row(result, "저장소 상태")["text"]
+    operator = clean(repo__advisories="없음", repo__advisories_open=2)
+    operator["operator"] = {"advisories": "없음"}  # the operator read the advisories: their value wins
+    assert row(summarize(operator, GITHUB, today=TODAY), "저장소 상태")["state"] == "ok"

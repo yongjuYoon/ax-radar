@@ -5,7 +5,7 @@ file gives "확인 못 함" for the parts it cannot read. Operator values (`oper
 automatically (`repo.*`), as in the rules.
 """
 import re
-from datetime import date
+from datetime import date, datetime
 
 LEVELS = ("ok", "read", "unknown", "none")
 ROW_STATES = ("ok", "read", "unknown", "na")
@@ -47,6 +47,8 @@ def _plain(value: object) -> str:
 
 
 def _day(value: object) -> date | None:
+    if isinstance(value, datetime):  # a YAML timestamp; datetime is a date subclass but cannot be subtracted from one
+        return value.date()
     if isinstance(value, date):
         return value
     try:
@@ -73,6 +75,8 @@ def _repo_row(repo: dict, operator: dict, today: date) -> dict:
     archived = _pick(operator, repo, "archived", ("예", "아니오"))
     advisories = _pick(operator, repo, "advisories", ("없음", "있음"))
     open_count = _count(repo.get("advisories_open"))
+    if open_count and operator.get("advisories") is None:  # a hand-edited 없음 beside a count: the count wins
+        advisories = "있음"
     numbers = [f"라이선스 {license_}" if license_ else "", f"마지막 갱신 {last.isoformat()}" if last else "",
                f"보관 {archived}" if archived else "",
                (f"보안 공지 {open_count}건" if open_count is not None and operator.get("advisories") is None

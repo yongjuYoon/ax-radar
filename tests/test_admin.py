@@ -2370,7 +2370,7 @@ def test_code_findings_keep_clean_unknown_and_hint_with_scan_top(repo, skill, to
     assert evidence["scan"]["code_high"] == 1 and "findings" not in evidence["scan"]
     assert evidence["scan"]["top"] == ["HIGH Credential Access x/a.py:7 \u2014 os.environ['API_KEY']"]
     hint = " ".join(result["rules"]["missing"]["clean"])
-    assert "보안 검사 지적 1건을 사람이 읽고 근거 폼의 '보안 지적 검토'에 적는다(scan.top)" in hint and "os.environ['API_KEY']" in hint
+    assert "보안 검사 지적 1건을 사람이 읽고 근거 폼의 '보안 검토(사람)'에 적는다(scan.top)" in hint and "os.environ['API_KEY']" in hint
 
 
 def test_scan_top_is_capped_sorted_and_trimmed():
@@ -2592,3 +2592,207 @@ def test_check_all_stops_calling_github_after_a_limit_and_names_the_limit(fleet,
     assert len(fake.calls) == 1  # three GitHub cards, one call: the first answer was the limit
     assert any("60" in line and "시간" in line for line in lines[:2])
     assert "한도" in read_evidence(evidence_path(fleet, "trial"))["repo"]["meta_error"]
+
+
+# --- v0.6.1 Task 3: reading a result, field guidance ---
+
+GH = "https://github.com/example/skill-tool"
+OPEN_CRITERIA = {"usable": "모름", "fit": "예", "data": "예", "source": "아니오", "clean": "모름", "proof": "모름"}
+SOME_EVIDENCE = {"repo": {"license": "MIT", "last_commit": date(2026, 12, 1), "kind": "none", "collected": date(2026, 12, 11),
+                          "meta_error": "GitHub에 접속하지 못했다"},
+                 "scan": {"applies": "예"},
+                 "deps": {"applies": "예", "vulns": 3, "critical": 1, "high": 1, "runtime_critical": 1, "unscored": 0,
+                          "top": ["left-pad@1.0 (9.8)"]},
+                 "net": {"checked": "예", "signals": 0, "truncated": "아니오", "tags": [], "telemetry": [], "hosts": []}}
+
+
+def reading_job(criteria=None, evidence=None, url=GH, fired=(), missing=None, before="연구", after="연구", ok=True,
+                status="done", mode="rules"):
+    result = {"ok": ok, "steps": [], "before": before, "after": after, "message": "m", "outside": [], "restored": [],
+              "answers": [], "todo": [], "warnings": [], "evidence": SOME_EVIDENCE if evidence is None else evidence,
+              "criteria": criteria or OPEN_CRITERIA, "url": url,
+              "rules": {"label": "rules/promote.yaml v1.2", "checked": [], "missing": missing or {}, "fired": list(fired)}}
+    return {"id": "20261212-000000-abcd", "title": "Skill Tool", "status": status, "result": result, "mode": mode,
+            "week": "2026-W50", "file": "skill.md", "before": before,
+            "stages": [{"name": n, "status": "ok", "since": None, "seconds": 0.1} for n in RULE_STAGES]}
+
+
+def reading_block(page):
+    found = re.search(r'<section class="read-result".*?</section>', page, re.S)
+    assert found, "결과 읽기가 없다"
+    return found.group(0)
+
+
+def test_result_reading_sits_above_the_step_rail():
+    page = admin.render_job(reading_job(), KEY, True)
+    block = reading_block(page)
+    assert "결과 읽기" in block
+    assert page.index('class="read-result"') < page.index('class="wizard"') < page.index('class="rail-box"')
+    assert page.count('class="rail-box"') == 1 and "단계별 명령과 출력" not in block  # the rail stays as it was
+
+
+def test_result_reading_conclusion_counts_the_five_questions():
+    block = reading_block(admin.render_job(reading_job(), KEY, True))
+    line = re.search(r'<p class="read-line[^"]*">(.*?)</p>', block, re.S).group(1)
+    assert "연구 유지" in line and "질문 5개 중 3개 확인, 2개 남음" in line
+    moved = reading_block(admin.render_job(reading_job(criteria={**OPEN_CRITERIA, "usable": "예", "clean": "예",
+                                                                  "source": "예"}, after="시범"), KEY, False))
+    assert "연구 → 시범" in moved and "질문 5개 모두 확인" in moved
+
+
+def test_result_reading_has_five_question_lines_with_marks():
+    block = reading_block(admin.render_job(reading_job(fired=[{"question": "fit", "answer": "예", "id": "x",
+                                                               "reason": "이유 문장"}]), KEY, True))
+    lines = re.findall(r'<li class="question (s-\w+)">(.*?)</li>', block, re.S)
+    assert len(lines) == 5
+    from ax_radar.rubric import CRITERIA
+    for (state, text), criterion in zip(lines, CRITERIA[:5]):
+        assert criterion["question"] in text
+    assert [state for state, _ in lines] == ["s-unknown", "s-ok", "s-ok", "s-read", "s-unknown"]
+    assert "?" in lines[0][1] and "✔" in lines[1][1] and "✖" in lines[3][1]
+    assert "이번에 정함" in lines[1][1] and "이유 문장" in lines[1][1]
+    assert "카드에 이미" in lines[2][1]
+    assert "실제로 돌려 본 기록" in lines[0][1]  # why usable is still open, in plain words
+    assert "clean-" not in lines[4][1] and "operator." not in lines[4][1]
+
+
+def test_result_reading_lists_numbered_todos_with_links():
+    block = reading_block(admin.render_job(reading_job(), KEY, True))
+    groups = re.findall(r'<div class="todo-group">(.*?)</div>', block, re.S)
+    assert len(groups) == 2  # usable and clean are open
+    for group in groups:
+        assert re.search(r'<ol class="todo-steps">\s*<li>', group)
+    usable, clean = groups
+    assert "바로 써 보기" in usable and "--agent" in usable and "trial.verified" in usable
+    assert f'href="{GH}"' in clean and f'href="{GH}/security"' in clean and f'href="{GH}/security/advisories"' in clean
+    assert "보안 검토(사람)" in clean and "근거 폼" in clean
+    assert "자동으로 읽지 못함" in clean and "GitHub에 접속하지 못했다" in clean  # meta_error: check by hand
+
+
+def test_fit_todo_points_to_the_card_section_and_context():
+    block = reading_block(admin.render_job(reading_job(criteria={**OPEN_CRITERIA, "fit": "모름"}), KEY, True))
+    fit = next(g for g in re.findall(r'<div class="todo-group">(.*?)</div>', block, re.S) if "업무에 쓸 곳" in g)
+    assert "이런 분께" in fit and "CONTEXT.md" in fit
+
+
+def test_result_reading_without_github_gives_text_only_guidance():
+    block = reading_block(admin.render_job(reading_job(url="https://example.com/x", evidence={}), KEY, True))
+    assert "https://example.com/x/security" not in block and "/security" not in block
+    assert "카드 주소" in block
+
+
+def test_result_reading_folds_the_evidence_detail_with_the_safety_summary():
+    block = reading_block(admin.render_job(reading_job(), KEY, True))
+    fold = re.search(r'<details class="fold[^"]*"><summary>근거 자세히</summary>(.*?)</details>', block, re.S)
+    assert fold and "<details class=\"fold\" open" not in block
+    summary = admin.safety.summarize(SOME_EVIDENCE, GH)
+    for row in summary["rows"]:
+        assert row["name"] in fold.group(1) and html.escape(row["text"]) in fold.group(1)
+    assert 'class="status s-' in fold.group(1)
+
+
+def test_no_result_reading_while_running_or_after_a_failure():
+    running_page = admin.render_job({**reading_job(), "status": "running", "result": None}, KEY)
+    assert 'class="read-result"' not in running_page
+    failed = admin.render_job(reading_job(ok=False), KEY)
+    assert 'class="read-result"' not in failed
+
+
+def test_agent_job_shows_result_reading_when_the_data_exists():
+    page = admin.render_job(reading_job(mode="agent"), KEY, True)
+    assert 'class="read-result"' in page
+    job = reading_job(mode="agent")
+    del job["result"]["criteria"]
+    assert 'class="read-result"' not in admin.render_job(job, KEY, True)
+
+
+def test_rule_job_result_carries_the_card_answers_and_url(repo, skill, tools, tmp_path):
+    tools()
+    result = check_rules(repo, skill, tmp_path)
+    assert result["ok"] is True, result
+    assert result["url"] == GH and set(result["criteria"]) >= {"usable", "fit", "data", "source", "clean", "proof"}
+    job = {"id": "20261212-000000-abcd", "title": "Skill Tool", "status": "done", "result": result, "mode": "rules",
+           "week": "2026-W50", "file": "skill.md", "before": "연구",
+           "stages": [{"name": n, "status": "ok", "since": None, "seconds": 0.1} for n in RULE_STAGES]}
+    assert "질문 5개 중" in reading_block(admin.render_job(job, KEY, True))
+
+
+def evidence_form(evidence, url=GH):
+    return "".join(admin._evidence_form(KEY, {"week": "2026-W50", "file": "skill.md", "url": url}, evidence, True))
+
+
+def field_of(form, name):
+    """The one operator field (its <div class="field">) that holds the input `name`."""
+    (found,) = [chunk.split("<!-- /field -->")[0] for chunk in form.split('<div class="field">')[1:]
+                if f'name="{name}"' in chunk.split("<!-- /field -->")[0]]
+    return found
+
+
+def test_every_operator_field_says_where_what_and_what_to_write():
+    form = evidence_form({})
+    fields = re.findall(r'<div class="field">(.*?)</div>\s*<!-- /field -->', form, re.S)
+    names = [re.search(r'name="(\w+)"', field).group(1) for field in fields]
+    assert names == ["archived", "advisories", "data_out", "source_link", "scan_reviewed"]
+    for field in fields:
+        assert "어디서 보나" in field and "무엇을 보나" in field and "무엇을 적나" in field, field
+
+
+def test_field_links_come_from_the_card_url():
+    form = evidence_form({})
+    for link in (GH, f"{GH}/security", f"{GH}/security/advisories", f"{GH}/blob/HEAD/LICENSE"):
+        assert f'href="{link}"' in form, link
+    assert "This repository has been archived" in form
+    other = evidence_form({}, url="https://example.com/x")
+    assert "/security" not in other and "카드 주소" in other
+
+
+def test_automatic_values_show_with_their_source_and_date():
+    evidence = {"repo": {"archived": "아니오", "advisories": "없음", "advisories_open": 0, "meta_source": "GitHub API",
+                         "meta_date": date(2026, 12, 11)}}
+    form = evidence_form(evidence)
+    archived = field_of(form, "archived")
+    assert "자동으로 읽은 값" in archived and "아니오" in archived and "GitHub API" in archived and "2026-12-11" in archived
+    advisories = field_of(form, "advisories")
+    assert "자동으로 읽은 값" in advisories and "0건" in advisories
+    assert "자동으로 읽은 값" not in field_of(evidence_form({}), "archived")
+    assert "자동으로 읽은 값" not in field_of(form, "source_link")
+
+
+def test_meta_error_gives_a_manual_check_order():
+    form = evidence_form({"repo": {"meta_error": "GitHub에 접속하지 못했다"}})
+    assert "자동으로 읽지 못함" in form and "GitHub에 접속하지 못했다" in form
+    order = re.search(r'<ol class="manual">(.*?)</ol>', form, re.S)
+    assert order and order.group(1).count("<li>") >= 3 and "손으로 확인하는 순서" in form
+    assert '<ol class="manual">' not in evidence_form({})
+
+
+def test_scan_review_field_is_renamed_and_explained():
+    form = evidence_form({})
+    assert "보안 검토(사람)" in form and "보안 지적 검토" not in form
+    review = field_of(form, "scan_reviewed")
+    assert "scan.top" in review and "의존성" in review and "외부 전송" in review and "기능 태그" in review
+    assert "예" in review and "아니오" in review
+    assert "이 PC 밖에서" in form  # the other-scan group is only for a scan done elsewhere
+    assert admin.OPERATOR_LABELS["scan_reviewed"] == "보안 검토(사람)"
+    assert ("operator", "scan_reviewed", "보안 검토(사람)") in admin.EVIDENCE_ROWS
+
+
+def test_evidence_table_shows_the_automatic_repository_meta():
+    table = admin._evidence_table({"repo": {"archived": "아니오", "advisories": "없음", "advisories_open": 0,
+                                            "meta_source": "GitHub API", "meta_date": date(2026, 12, 11)}})
+    for word in ("보관 여부", "보안 공지", "고쳐지지 않은 보안 공지 수", "읽은 곳", "읽은 날", "GitHub API", "2026-12-11"):
+        assert word in table, word
+    assert "자동으로 읽지 못한 이유" in admin._evidence_table({"repo": {"meta_error": "x"}})
+
+
+def test_hint_names_the_renamed_field(repo, skill, tools, tmp_path):
+    report = scan_report([finding("HIGH", "code", "Credential Access", 7, "os.environ['API_KEY']", confidence=0.9)])
+    result, _ = _evidence_after(repo, skill, tools, tmp_path, report)
+    hint = " ".join(result["rules"]["missing"]["clean"])
+    assert "'보안 검토(사람)'" in hint and "보안 지적 검토" not in hint
+
+
+@pytest.mark.parametrize("heading", ["이런 분께", "업무 적용 분야"])
+def test_prompts_read_the_fit_section_under_new_and_old_names(heading):
+    body = f"## 이런 일을 해 준다\n\n- 정리\n\n## {heading}\n\n- **공정:** 불량 보고서 요약\n\n## 출처\n\n- x\n"
+    assert "불량 보고서 요약" in admin._fit_text(body) and "정리" not in admin._fit_text(body)

@@ -21,7 +21,7 @@ from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
-from ax_radar import netcheck
+from ax_radar import netcheck, safety
 from ax_radar.issue import read_cards
 from ax_radar.render import load_radar
 from ax_radar.rubric import CHECK_TODO, CRITERIA, next_steps
@@ -29,6 +29,7 @@ from ax_radar.collect import NETWORK_ENV, fetch_url, network_allowed
 from ax_radar.rules import (RulesError, evaluate, load_rules, read_evidence, rule_context, skill_repo, write_evidence,
                             write_operator_evidence)
 from ax_radar.serve import make_app_server
+from ax_radar.site import CARD_SECTIONS
 from ax_radar.textfmt import COPY_CSS, COPY_SCRIPT, _code_block, render_text
 
 ZONES = ("internal", "public")
@@ -79,7 +80,7 @@ OPERATOR_LABELS = {"archived": "보관(archived) 여부", "advisories": "고쳐�
                    "source_link": "확인한 출처 주소", "scan_tool": "보안 검사 도구(다른 곳에서 한 검사)",
                    "scan_date": "검사한 날", "scan_recommendation": "검사 권고",
                    "scan_code_critical": "실행 코드 CRITICAL 수", "scan_code_high": "실행 코드 HIGH 수",
-                   "scan_reviewed": "보안 지적 검토", "scan_review_note": "검토 메모"}
+                   "scan_reviewed": "보안 검토(사람)", "scan_review_note": "검토 메모"}
 NO_SKILLSPECTOR = "SkillSpector가 설치돼 있지 않아 건너뛴다. 설치해 PATH에 skillspector 명령을 두면 검사한다."
 NOT_SKILL_REPO = ("스킬 저장소(루트의 SKILL.md, skills/, .claude-plugin/plugin.json)가 아니고 카드도 MCP 서버, 스킬, "
                   "플러그인, 설치가 필요한 도구가 아니라 검사하지 않는다. "
@@ -487,8 +488,13 @@ def run_promote(root: Path, card_path: Path, agent_argv: list[str], zone: str, r
         return _fail(before, steps, text, left, restored)
     after = _entry_verdict(root, card["title"]) or changed["verdict"]
     message = "판정이 올랐다" if after != before else "카드는 고쳐졌지만 판정은 그대로다"
+    try:
+        evidence = read_evidence(evidence_path(root, card_path))
+    except Exception:  # the result page then reads without the evidence detail
+        evidence = {}
     return {"ok": True, "steps": steps, "before": before, "after": after, "message": message, "outside": [],
-            "restored": [], "answers": _changed_answers(card["criteria"], changed["criteria"])}
+            "restored": [], "answers": _changed_answers(card["criteria"], changed["criteria"]),
+            "criteria": dict(changed["criteria"]), "url": card.get("url") or "", "evidence": evidence}
 
 
 # ---- the rule job: collect evidence, apply rules/promote.yaml ----
@@ -1409,9 +1415,9 @@ def _hints(rules: dict, outcome: dict, evidence: dict, card: dict) -> dict[str, 
     flagged = sum(scan[key] for key in ("code_critical", "code_high") if isinstance(scan.get(key), int))
     if "clean" in hints and flagged > 0:
         top = "; ".join(str(item) for item in scan.get("top") or [])
-        hints["clean"].insert(0, f"보안 검사 지적 {flagged}건을 사람이 읽고 근거 폼의 '보안 지적 검토'에 적는다(scan.top)"
+        hints["clean"].insert(0, f"보안 검사 지적 {flagged}건을 사람이 읽고 근거 폼의 '보안 검토(사람)'에 적는다(scan.top)"
                                  + (f": {top}" if top else "") + ". 정적 검사의 오탐일 수 있어 자동 규칙이 아니오로 정하지 않는다. "
-                                 "문제없다고 보면 근거 폼의 '보안 지적 검토'를 예로, 실제 문제면 아니오로 적는다.")
+                                 "문제없다고 보면 근거 폼의 '보안 검토(사람)'를 예로, 실제 문제면 아니오로 적는다.")
     deps = evidence.get("deps") if isinstance(evidence.get("deps"), dict) else {}
     if "clean" in hints and isinstance(deps.get("runtime_critical"), int) and deps["runtime_critical"] > 0:
         top = ", ".join(str(item) for item in deps.get("top") or [])
@@ -1503,7 +1509,8 @@ def _rules_result(root: Path, card: dict, before: str, rules: dict, evidence: di
                       "missing": _hints(rules, outcome, evidence, card),
                       "fired": [{"question": q, "answer": a, "id": rid, "reason": why}
                                 for q, (a, rid, why) in outcome["answers"].items()]},
-            "warnings": _warnings(evidence) + notes, "evidence": evidence}
+            "warnings": _warnings(evidence) + notes, "evidence": evidence,
+            "criteria": dict(changed["criteria"]), "url": card.get("url") or ""}
 
 
 def _error_text(error: Exception) -> str:
@@ -1925,6 +1932,10 @@ STYLE = """\
   --연구-bg: #fff3d6; --연구-ink: #8a4b00; --연구-mark: #c27a00;
   --참고-bg: #eef0f3; --참고-ink: #465161; --참고-mark: #7b8798;
   --보류-bg: #ffe9ea; --보류-ink: #b3202c; --보류-mark: #e5484d;
+  --status-ok-bg: #e3f6ec; --status-ok-ink: #0a6b3d; --status-read-bg: #fdece9; --status-read-ink: #a8231a;
+  --status-unknown-bg: #fff3d6; --status-unknown-ink: #8a4b00; --status-na-bg: #eef0f3; --status-na-ink: #465161;
+  --measure: 40em; --leading: 1.7; --space-section: 1.75rem;
+  --text-title: 1.375rem; --text-subtitle: 1.0625rem; --text-body: 1rem; --text-aux: 0.875rem;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -1942,6 +1953,8 @@ STYLE = """\
     --연구-bg: #3a2a08; --연구-ink: #f5c451; --연구-mark: #f0b429;
     --참고-bg: #262b34; --참고-ink: #b6bfcc; --참고-mark: #8793a3;
     --보류-bg: #421a1d; --보류-ink: #ff9aa0; --보류-mark: #f2686d;
+    --status-ok-bg: #12301f; --status-ok-ink: #5fdc98; --status-read-bg: #44201b; --status-read-ink: #ffa294;
+    --status-unknown-bg: #3a2a08; --status-unknown-ink: #f5c451; --status-na-bg: #262b34; --status-na-ink: #b6bfcc;
   }
 }
 .v-채택 { --v-bg: var(--채택-bg); --v-ink: var(--채택-ink); --v-mark: var(--채택-mark); }
@@ -2145,6 +2158,79 @@ th { color: var(--muted); font-size: 0.8125rem; font-weight: 800; border-top: 0;
 .error-box h4 { color: var(--fail-ink); }
 @media (max-width: 62rem) { .evidence-grid { grid-template-columns: minmax(0, 1fr); } }
 
+/* shared text style and status colors: the reader page's names and values (ax_radar/site.py) */
+.prose { max-width: var(--measure); font-size: var(--text-body); line-height: var(--leading); }
+.prose ul, .prose ol { padding-left: 1.25rem; }
+.prose li { margin: 0.3125rem 0; }
+.prose li::marker { color: var(--muted); }
+.prose li > strong:first-child { margin-right: 0.25rem; }
+.prose .more, .more { display: block; margin-top: 0.125rem; color: var(--sub); font-size: var(--text-aux); }
+.t-title { font-size: var(--text-title); font-weight: 800; line-height: 1.35; }
+.t-subtitle { font-size: var(--text-subtitle); font-weight: 800; line-height: 1.4; }
+.t-body { font-size: var(--text-body); line-height: var(--leading); }
+.t-aux { color: var(--muted); font-size: var(--text-aux); }
+.s-ok { --s-bg: var(--status-ok-bg); --s-ink: var(--status-ok-ink); }
+.s-read { --s-bg: var(--status-read-bg); --s-ink: var(--status-read-ink); }
+.s-unknown { --s-bg: var(--status-unknown-bg); --s-ink: var(--status-unknown-ink); }
+.s-na, .s-none { --s-bg: var(--status-na-bg); --s-ink: var(--status-na-ink); }
+.status {
+  display: inline-flex; align-items: center; gap: 0.375rem; padding: 0.0625rem 0.625rem 0.0625rem 0.5rem; border-radius: 999px;
+  background: var(--s-bg, var(--chip)); color: var(--s-ink, var(--chip-ink)); font-size: 0.8125rem; font-weight: 700;
+  line-height: 1.6; white-space: nowrap;
+}
+.status::before { content: ""; width: 0.5rem; height: 0.5rem; flex: none; border-radius: 50%; background: currentColor; }
+.safety-line { display: flex; flex-wrap: wrap; gap: 0.375rem 0.625rem; align-items: center; margin: 0; font-weight: 700; }
+.checks { list-style: none; display: grid; gap: 0.875rem; margin-top: 0.75rem; padding: 0; }
+.checks .check { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 0.125rem 0.75rem; margin: 0; padding: 0; cursor: auto; }
+.checks .check:hover { background: none; }
+.check .status { justify-self: start; align-self: start; }
+.check-name { font-weight: 800; }
+.check-text, .check-numbers { grid-column: 2; margin: 0; }
+.check-numbers { color: var(--muted); font-size: var(--text-aux); font-variant-numeric: tabular-nums; }
+.check-limit { margin: 0.875rem 0 0; color: var(--muted); font-size: var(--text-aux); }
+.fold { border-top: 1px solid var(--line); padding-top: 0.875rem; }
+.fold-body { display: grid; gap: 1rem; margin-top: 0.75rem; }
+.fold > summary {
+  display: flex; align-items: center; gap: 0.4375rem; width: fit-content; color: var(--link); font-size: 0.9375rem; font-weight: 700;
+  list-style: none; cursor: pointer;
+}
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::after {
+  content: ""; width: 0.4375rem; height: 0.4375rem; flex: none; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+}
+.fold[open] > summary::after { transform: translateY(2px) rotate(225deg); }
+
+/* job: reading the result */
+.read-result { display: grid; gap: var(--space-section); margin-top: 1.25rem; padding: 1.25rem 1.5rem 1.5rem; border-radius: 16px;
+  border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow-1); line-height: var(--leading); }
+.read-result h3 { color: var(--muted); }
+.read-line { margin: -1.25rem 0 0; }
+.questions { list-style: none; display: grid; gap: 0.625rem; }
+.question { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr) auto; gap: 0.125rem 0.625rem; align-items: start; }
+.q-mark { display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; border-radius: 50%;
+  background: var(--s-bg); color: var(--s-ink); font-weight: 800; }
+.q-text { font-weight: 700; }
+.question .status { justify-self: end; }
+.q-why { grid-column: 2 / -1; max-width: var(--measure); color: var(--sub); font-size: var(--text-aux); }
+.next-todos h4 { margin: 0 0 0.5rem; color: var(--ink); font-size: var(--text-subtitle); font-weight: 800; }
+.todo-group + .todo-group { margin-top: 1rem; }
+.todo-group h5 { margin: 0 0 0.25rem; font-size: var(--text-body); font-weight: 800; }
+.todo-steps { max-width: var(--measure); padding-left: 1.25rem; }
+.todo-steps li { margin: 0.375rem 0; }
+.todo-steps li::marker { color: var(--muted); font-weight: 700; }
+.where { display: block; margin-top: 0.125rem; color: var(--muted); font-size: var(--text-aux); }
+
+/* evidence form: what each field asks for */
+.evidence-form .field { display: grid; gap: 0.375rem; padding: 0.625rem 0.75rem; border-radius: 12px; background: var(--page); }
+.field-guide { display: grid; gap: 0.125rem; max-width: var(--measure); color: var(--sub); font-size: var(--text-aux); line-height: 1.6; }
+.field-guide b { color: var(--ink); }
+.field-guide .auto { margin-top: 0.25rem; padding: 0.25rem 0.5rem; border-radius: 8px; background: var(--status-ok-bg); color: var(--status-ok-ink); }
+.field-guide .auto b { color: inherit; }
+.manual-box { padding: 0.75rem 1rem; border-radius: 12px; border-left: 3px solid var(--warn-mark); background: var(--warn-bg); font-size: var(--text-aux); }
+.manual { margin-top: 0.25rem; padding-left: 1.25rem; }
+.manual li + li { margin-top: 0.25rem; }
+
 @media (max-width: 62rem) {
   .wizard, .item-body, .lists { grid-template-columns: minmax(0, 1fr); }
 }
@@ -2165,7 +2251,9 @@ th { color: var(--muted); font-size: 0.8125rem; font-weight: 800; border-top: 0;
   .item-body { padding: 0.875rem 1rem 1.25rem; }
   .facts { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .facts dd { margin-bottom: 0.375rem; }
-  .panel, .job-head { padding: 1rem; }
+  .panel, .job-head, .read-result { padding: 1rem; }
+  .checks .check { grid-template-columns: minmax(0, 1fr); }
+  .check-text, .check-numbers { grid-column: 1; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .busy i { animation: slide 1.4s ease-in-out infinite; }
@@ -2281,6 +2369,9 @@ RULE_STAGE_GUIDE = (
 )
 EVIDENCE_ROWS = (("repo", "license", "라이선스"), ("repo", "last_commit", "마지막 커밋"), ("repo", "collected", "수집한 날"),
                  ("repo", "kind", "저장소 형태"), ("repo", "skills", "SKILL.md 폴더"),
+                 ("repo", "archived", "보관 여부"), ("repo", "advisories", "보안 공지"),
+                 ("repo", "advisories_open", "고쳐지지 않은 보안 공지 수"), ("repo", "meta_source", "보관·보안 공지를 읽은 곳"),
+                 ("repo", "meta_date", "보관·보안 공지를 읽은 날"), ("repo", "meta_error", "보관·보안 공지를 자동으로 읽지 못한 이유"),
                  ("scan", "applies", "보안 검사 대상"), ("scan", "tool", "검사 도구"), ("scan", "date", "검사한 날"),
                  ("scan", "recommendation", "검사 권고"), ("scan", "code_critical", "실행 코드 CRITICAL"),
                  ("scan", "code_high", "실행 코드 HIGH"), ("scan", "dependency_critical", "의존성 CRITICAL"),
@@ -2297,14 +2388,14 @@ EVIDENCE_ROWS = (("repo", "license", "라이선스"), ("repo", "last_commit", "�
                  ("operator", "scan_recommendation", "그 검사의 권고"),
                  ("operator", "scan_code_critical", "그 검사의 실행 코드 CRITICAL"),
                  ("operator", "scan_code_high", "그 검사의 실행 코드 HIGH"),
-                 ("operator", "scan_reviewed", "보안 지적 검토"), ("operator", "scan_review_note", "검토 메모"),
+                 ("operator", "scan_reviewed", "보안 검토(사람)"), ("operator", "scan_review_note", "검토 메모"),
                  ("operator", "date", "운영자가 적은 날"))
 PROMPTS = (
     ("작은 시범 과제 설계", "이 도구로 한 시간 안에 끝낼 수 있는 업무 과제 하나와 성공 기준을 정해 달라."),
     ("전후 비교", "같은 과제를 기존 방식과 이 도구로 해 걸린 시간과 결과 품질을 표로 비교해 달라."),
     ("사용법 정리", "써 본 과정을 다른 사람이 따라 할 수 있는 다섯 줄 사용법으로 정리해 달라."),
 )
-FIELD_HEADING = "업무 적용 분야"
+FIT_SECTION = "이런 분께"  # read with its older names from site.CARD_SECTIONS (cards written before v0.6.1)
 
 
 def _page(title: str, current: str, main: list[str], counts: dict[str, int] | None = None, refresh: bool = False,
@@ -2351,8 +2442,15 @@ def _section_text(body: str, heading: str) -> str:
     return " ".join(" ".join(lines).split())
 
 
+def _fit_text(body: str) -> str:
+    """The card's "이런 분께" section (or its older name) as one plain line."""
+    names = next((name, *olds) for name, olds in CARD_SECTIONS if name == FIT_SECTION)
+    text = next((found for found in (_section_text(body, name) for name in names) if found), "")
+    return text.replace("**", "")
+
+
 def _prompts(title: str, url: str, field: str) -> list[str]:
-    head = f"도구: {title}\n주소: {url or '없음'}\n업무 적용 분야: {field or '카드에 적힌 것이 없다'}\n\n"
+    head = f"도구: {title}\n주소: {url or '없음'}\n이런 분께: {field or '카드에 적힌 것이 없다'}\n\n"
     out = ['<div class="prompts wide"><h4>해 볼 만한 것: 붙여 넣을 프롬프트</h4>']
     for name, ask in PROMPTS:
         out += [f"<h5>{_e(name)}</h5>", _code(head + ask)]
@@ -2396,8 +2494,107 @@ def _evidence_table(evidence: dict) -> str:
     return '<table class="evidence-table">' + "".join(rows) + "</table>"
 
 
+LINK_NAMES = {"repo": "저장소 첫 화면", "security": "Security 탭", "advisories": "보안 공지 목록", "license": "LICENSE 파일"}
+
+
+def github_links(url: str) -> dict[str, str] | None:
+    """Direct links built from a GitHub card URL (repository, Security tab, advisories, LICENSE); None otherwise."""
+    repo = github_repo(url or "")
+    if repo is None:
+        return None
+    return {"repo": repo, "security": f"{repo}/security", "advisories": f"{repo}/security/advisories",
+            "license": f"{repo}/blob/HEAD/LICENSE"}
+
+
+def _where(url: str, names: tuple[str, ...] = (), place: str = "", form: str = "") -> str:
+    """The "어디서 보나" part: links from the card URL, text only when it is not a GitHub repository."""
+    links = github_links(url)
+    parts = []
+    if names and links:
+        parts += [f'<a href="{_e(links[name])}" target="_blank" rel="noopener noreferrer">{_e(LINK_NAMES[name])}</a>'
+                  for name in names]
+    elif names:
+        parts.append(_e(f"카드 주소({url})의 공식 페이지" if url else "카드의 1차 출처"))
+    if place:
+        parts.append(_e(place))
+    if form:
+        parts.append(f'<a href="{_e(form)}">근거 폼</a>')
+    return " · ".join(parts)
+
+
+def _auto_value(field: str, evidence: dict) -> str:
+    """What the automatic check read for an operator field, with where and when; "" when nothing was read."""
+    repo = evidence.get("repo") if isinstance(evidence.get("repo"), dict) else {}
+    net = evidence.get("net") if isinstance(evidence.get("net"), dict) else {}
+    source, when = repo.get("meta_source"), repo.get("meta_date")
+    stamp = ", ".join(str(item) for item in (source, when) if item)
+    if field == "archived" and repo.get("archived") in ("예", "아니오"):
+        return f"{repo['archived']}" + (f" ({stamp})" if stamp else "")
+    if field == "advisories" and repo.get("advisories") in ("있음", "없음"):
+        count = repo.get("advisories_open")
+        shown = f"{repo['advisories']}" + (f", 고쳐지지 않은 공지 {count}건" if isinstance(count, int) else "")
+        return shown + (f" ({stamp})" if stamp else "")
+    if field == "data_out" and net.get("checked") == "예":
+        row = safety.summarize({"net": net}, "")["rows"][3]
+        collected = repo.get("collected")
+        return (f"{safety.STATE_LABELS[row['state']]}: {row['text']} (내장 점검"
+                + (f", {collected}" if collected else "") + ")")
+    return ""
+
+
+# (field, where: link names, where: other places, what to look at, what to write) for each operator field.
+FIELD_GUIDE = {
+    "archived": (("repo",), "", "저장소 이름 위의 노란 띠 \"This repository has been archived\". 보관은 만든 쪽이 더 이상 "
+                 "고치지 않는 읽기 전용 상태다.",
+                 "예: 띠가 있다(결격 사유가 된다). 아니오: 띠가 없다. 확인하지 못했으면 적지 않음으로 둔다."),
+    "advisories": (("security", "advisories"), "", "공개된 보안 공지(Security advisories)마다 고친 버전(Patched versions)이 "
+                   "적혀 있는지.",
+                   "있음: 고친 버전이 없는 공지가 하나라도 있다(결격 사유가 된다). 없음: 공지가 없거나 모두 고쳐졌다. "
+                   "애매하면 있음으로 적는다."),
+    "data_out": (("repo",), "왼쪽 근거 표의 외부 전송 줄",
+                 "README의 사용 통계(telemetry)와 외부 서비스 접속 설명, 근거의 외부 전송 신호(사용 통계, 외부 AI 주소).",
+                 "없음: 사내 자료(문서, 코드, 회의 내용, 프롬프트)가 밖으로 나가지 않는다. 있음: 쓰려면 사내 자료가 외부 "
+                 "서비스로 간다(결격 사유가 된다). 애매하면 있음으로 적는다."),
+    "source_link": (("repo", "security", "license"), "", "위 칸을 적을 때 실제로 연 페이지.",
+                    "그 페이지의 주소 하나(https://로 시작). 나중에 다른 사람이 같은 곳을 다시 볼 수 있게 남긴다."),
+    "scan_reviewed": (("repo", "security"), "왼쪽 근거 표",
+                      "실행 코드 주요 지적(scan.top), 의존성 주요 취약점(deps.top), 외부 전송 신호와 기능 태그(net). "
+                      "스킬 검사기가 볼 것이 없는 저장소(저장소 형태 none)면 의존성, 외부 전송, 기능 태그만 읽는다.",
+                      "예: 다 읽었고 실제 문제가 없다(정적 검사의 오탐이거나 개발할 때만 쓰는 부품이다). 아니오: 실제 "
+                      "문제가 있다(결격 사유가 된다). 다 읽지 못했으면 적지 않음으로 둔다. 판단 이유는 검토 메모에 한 줄로 남긴다."),
+}
+
+
+def _field_guide(field: str, url: str, evidence: dict) -> str:
+    names, place, what, write = FIELD_GUIDE[field]
+    lines = [f"<p><b>어디서 보나:</b> {_where(url, names, place)}</p>", f"<p><b>무엇을 보나:</b> {_e(what)}</p>",
+             f"<p><b>무엇을 적나:</b> {_e(write)}</p>"]
+    auto = _auto_value(field, evidence)
+    if auto:
+        lines.append(f'<p class="auto"><b>자동으로 읽은 값:</b> {_e(auto)}. 맞는지 확인만 하면 된다. '
+                     "적지 않으면 이 값을 쓴다.</p>")
+    return '<div class="field-guide">' + "".join(lines) + "</div>"
+
+
+def _manual_check(url: str, reason: str) -> str:
+    """The order to check by hand what the automatic check could not read (archived and advisories)."""
+    links = github_links(url)
+    page = (lambda name: f'<a href="{_e(links[name])}" target="_blank" rel="noopener noreferrer">'
+            f"{_e(LINK_NAMES[name])}</a>") if links else (lambda name: _e(f"카드 주소({url})의 {LINK_NAMES[name]}"))
+    steps = [f"{page('repo')}을 연다. 이름 위에 \"This repository has been archived\" 띠가 있으면 '보관 여부'에 예, "
+             "없으면 아니오를 고른다.",
+             f"{page('advisories')}을 연다. 공지마다 Patched versions가 비어 있으면 고쳐지지 않은 공지다. 하나라도 있으면 "
+             "'고쳐지지 않은 보안 공지'에 있음, 없으면 없음을 고른다.",
+             "연 페이지의 주소를 '확인한 출처 주소'에 붙이고 '저장하고 규칙으로 확인'을 누른다."]
+    return ('<div class="manual-box"><p><b>자동으로 읽지 못함:</b> ' + _e(reason) + "</p>"
+            '<p class="t-aux">손으로 확인하는 순서</p><ol class="manual">' + "".join(f"<li>{step}</li>" for step in steps)
+            + "</ol></div>")
+
+
 def _evidence_form(key: str, card: dict, evidence: dict, rules_ok: bool) -> list[str]:
     operator = evidence.get("operator") if isinstance(evidence.get("operator"), dict) else {}
+    repo = evidence.get("repo") if isinstance(evidence.get("repo"), dict) else {}
+    url = str(card.get("url") or "")
     out = [f'<form class="evidence-form" method="post" action="/evidence">{_hidden(key, card["week"], card["file"])}']
 
     def select(field: str) -> str:
@@ -2413,15 +2610,24 @@ def _evidence_form(key: str, card: dict, evidence: dict, rules_ok: bool) -> list
         return (f'<label>{_e(OPERATOR_LABELS[field])}<input type="{kind}" name="{field}" value="{_e(shown)}" {extra}>'
                 "</label>")
 
-    out += [select("archived"), select("advisories"), select("data_out"),
-            text("source_link", "url", 'maxlength="500" placeholder="https://"'),
+    def field(name: str, *inputs: str) -> str:
+        return f'<div class="field">{"".join(inputs)}{_field_guide(name, url, evidence)}</div>\n<!-- /field -->'
+
+    if repo.get("meta_error"):
+        out.append(_manual_check(url, str(repo["meta_error"])))
+    out += [field("archived", select("archived")), field("advisories", select("advisories")),
+            field("data_out", select("data_out")),
+            field("source_link", text("source_link", "url", 'maxlength="500" placeholder="https://"')),
             '<fieldset class="scan-entry"><legend>다른 곳에서 한 보안 검사(있으면)</legend>',
+            '<p class="note">스킬 검사(SkillSpector)를 이 PC 밖에서 했을 때만 적는다. 이 화면의 자동 확인이 검사했으면 '
+            "비워 둔다.</p>",
             text("scan_tool", "text", 'maxlength="80" placeholder="예: SkillSpector 2.13.8"'),
             text("scan_date", "date", ""), select("scan_recommendation"),
             text("scan_code_critical", "number", 'min="0" step="1"'), text("scan_code_high", "number", 'min="0" step="1"'),
             "</fieldset>",
-            '<fieldset class="scan-entry"><legend>보안 검사 지적을 사람이 읽은 결과(예: 문제없음, 아니오: 실제 문제)</legend>',
-            select("scan_reviewed"), text("scan_review_note", "text", 'maxlength="300"'), "</fieldset>",
+            '<fieldset class="scan-entry"><legend>보안 검토(사람)</legend>',
+            field("scan_reviewed", select("scan_reviewed"), text("scan_review_note", "text", 'maxlength="300"')),
+            "</fieldset>",
             '<p class="note">적지 않음으로 두면 저장된 값을 그대로 둔다.</p>']
     out.append('<div class="actions"><button type="submit" class="secondary">근거 저장</button>')
     if rules_ok:
@@ -2504,7 +2710,7 @@ def _row(entry: dict, card: dict | None, key: str, busy: bool, agent: bool = Fal
                 else _evidence_form(key, card, evidence or {}, rules_ok))
         out += ["</div>", "</div>"]
     if verdict == "시범":
-        out += _prompts(entry["name"], url, _section_text((card or {}).get("body", ""), FIELD_HEADING))
+        out += _prompts(entry["name"], url, _fit_text((card or {}).get("body", "")))
     return out + ["</div>", "</details>"]
 
 
@@ -2692,6 +2898,194 @@ def _rule_report(result: dict) -> list[str]:
     return out
 
 
+# ---- reading a finished check: the five questions in plain words ----
+
+ANSWER_MARK = {"예": ("s-ok", "✔"), "아니오": ("s-read", "✖"), "모름": ("s-unknown", "?")}
+HINT_RULE = re.compile(r"[\w-]+\((?:예|아니오)\): ")
+
+
+def _parts(evidence: dict) -> tuple[dict, dict, dict, dict, dict]:
+    return tuple(evidence.get(name) if isinstance(evidence.get(name), dict) else {}
+                 for name in ("repo", "scan", "deps", "net", "operator"))
+
+
+def _int(value: object) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+def _clean_gaps(evidence: dict) -> list[tuple[str, str]]:
+    """Why 알려진 결격 사유 is still open, as (kind, plain sentence): meta, last_commit, review, scan."""
+    repo, scan, deps, net, operator = _parts(evidence)
+    gaps = []
+    archived = operator.get("archived") or repo.get("archived")
+    advisories = operator.get("advisories") or repo.get("advisories")
+    if archived not in ("예", "아니오") or advisories not in ("있음", "없음"):
+        reason = repo.get("meta_error")
+        gaps.append(("meta", "보관 여부와 고쳐지지 않은 보안 공지를 아직 모른다"
+                     + (f"(자동으로 읽지 못함: {reason})" if reason else "")))
+    if not isinstance(repo.get("last_commit"), date):
+        gaps.append(("last_commit", "마지막 갱신 날짜를 모른다"))
+    flagged = _int(scan.get("code_critical")) + _int(scan.get("code_high"))
+    runtime = _int(deps.get("runtime_critical")) + _int(deps.get("unscored"))
+    causes = ([f"스킬 검사 지적 {flagged}건"] if flagged else []) + (
+        [f"실행에 쓰는 부품의 치명·점수 없는 취약점 {runtime}건"] if runtime else []) + (
+        ["스킬 검사기가 볼 것이 없는 저장소"] if repo.get("kind") == "none" and scan.get("applies") == "예" else [])
+    if operator.get("scan_reviewed") is None and causes:
+        gaps.append(("review", f"사람이 아직 보안 검토를 하지 않았다({', '.join(causes)})"))
+    if (scan.get("applies") == "예" and scan.get("complete") != "예" and repo.get("kind") not in (None, "none")
+            and not operator.get("scan_tool")):
+        gaps.append(("scan", "스킬 검사를 끝까지 하지 못했다"))
+    return gaps
+
+
+def _plain_hint(hints: list[str]) -> str:
+    """The first hint as a plain sentence: a rule line gives only its `missing` text."""
+    for hint in hints:
+        if not HINT_RULE.match(hint):
+            return hint
+        if " - " in hint:
+            return hint.split(" - ", 1)[1]
+    return ""
+
+
+def _open_reason(question: str, evidence: dict, hints: list[str]) -> str:
+    repo, _, _, net, _ = _parts(evidence)
+    if question == "usable":
+        return "카드에 실제로 돌려 본 기록(trial.verified)이 없다. 자동 확인은 받은 코드를 돌리지 않는다."
+    if question == "fit":
+        return "업무에 맞는지는 사람이 정한다. 자동 확인은 이 질문을 정하지 않는다."
+    if question == "data":
+        if net.get("checked") != "예":
+            return "밖으로 자료를 보내는 코드가 있는지 점검하지 못했다."
+        if net.get("signals") or net.get("tags"):
+            return "코드에서 밖으로 나가는 신호를 찾았다. 사내 자료가 실제로 나가는지는 사람이 본다."
+        if net.get("truncated") == "예":
+            return "파일이 많아 외부 전송 점검이 중간에 멈췄다."
+    if question == "source":
+        license_ = repo.get("license")
+        if not license_ or license_ == LICENSE_UNKNOWN:
+            return "라이선스를 확인하지 못했다."
+        return f"라이선스({license_})가 규칙이 자동으로 정하는 목록에 없어 사람이 읽어야 한다."
+    if question == "clean":
+        gaps = _clean_gaps(evidence)
+        if gaps:
+            return ". ".join(text for _, text in gaps) + "."
+    criterion = next(c for c in CRITERIA if c["id"] == question)
+    return _plain_hint(hints) or criterion["unknown"]
+
+
+def _todo(text: str, url: str, names: tuple[str, ...] = (), place: str = "", form: str = "") -> str:
+    where = _where(url, names, place, form)
+    return f"<li>{_e(text)}" + (f'<span class="where">어디서 보나: {where}</span>' if where else "") + "</li>"
+
+
+def _question_todos(question: str, evidence: dict, url: str, form: str) -> list[str]:
+    """Numbered things to do for one open question, each with where to look."""
+    if question == "usable":
+        return [_todo("카드의 '시작하는 법'과 '바로 써 보기' 명령을 승인된 PC에서 직접 돌려 본다. 내려받은 스크립트를 "
+                      "바로 실행하는 명령은 쓰지 않는다.", url, ("repo",)),
+                _todo("돌려서 됐으면 카드 머리말의 trial.verified에 돌린 날짜와 결과를 적고 다시 판정한다. 돌려 보지 "
+                      "않은 것은 적지 않는다.", url, place="카드 머리말(trial 블록)"),
+                _todo("에이전트에게 맡기려면 운영자 화면을 ax-radar admin --agent \"<명령>\"으로 켜고 '에이전트로 확인'을 "
+                      "누른다.", url, place="운영자 화면을 켠 터미널")]
+    if question == "fit":
+        return [_todo("카드의 '이런 분께' 절을 읽고 CONTEXT.md의 직군 업무와 견준다.", url,
+                      place="카드의 '이런 분께' 절 · CONTEXT.md"),
+                _todo("구체적인 업무 하나를 댈 수 있으면 카드의 fit 답을 예로, 댈 수 없으면 아니오로 고치고 판정 이유를 "
+                      "함께 적는다. 그다음 ax-radar judge --week <주차>로 다시 판정한다.", url, place="카드 머리말(criteria)")]
+    if question == "data":
+        return [_todo("README에서 사용 통계(telemetry)와 외부 서비스 접속 설명을 찾고, 근거 자세히의 외부 전송 줄을 읽는다.",
+                      url, ("repo",)),
+                _todo("사내 자료가 밖으로 나가지 않으면 근거 폼의 '사내 자료 반출'에 없음, 나가면 있음을 적는다. 애매하면 "
+                      "있음으로 적는다.", url, form=form)]
+    if question == "source":
+        return [_todo("LICENSE 파일에서 라이선스 이름과 업무 사용 조건을 읽는다.", url, ("license", "repo")),
+                _todo("업무 사용을 막지 않으면 카드의 source 답을 예로, 막으면 아니오로 고치고 다시 판정한다. 확인한 "
+                      "주소는 근거 폼의 '확인한 출처 주소'에 남긴다.", url, form=form)]
+    todos = []
+    for kind, _ in _clean_gaps(evidence):
+        if kind == "meta":
+            reason = _parts(evidence)[0].get("meta_error")
+            todos.append(_todo((f"자동으로 읽지 못함: {reason}. " if reason else "")
+                               + "저장소 이름 위의 'This repository has been archived' 띠와 Security 탭의 보안 공지를 "
+                               "보고 근거 폼의 '보관 여부'와 '고쳐지지 않은 보안 공지'에 적는다.", url,
+                               ("repo", "security", "advisories"), form=form))
+        elif kind == "last_commit":
+            todos.append(_todo("저장소 첫 화면에서 마지막 커밋 날짜를 본다. 자동 확인을 다시 하면 근거 수집이 읽는다.", url,
+                               ("repo",)))
+        elif kind == "review":
+            todos.append(_todo("근거 자세히와 처음 화면의 근거 표에서 스킬 검사 지적(scan.top), 의존성 주요 취약점(deps.top), "
+                               "외부 전송 신호와 기능 태그를 읽는다. 실제 문제가 없으면 근거 폼의 '보안 검토(사람)'에 예, "
+                               "실제 문제면 아니오를 적는다.", url, ("repo", "security"), form=form))
+        elif kind == "scan":
+            todos.append(_todo("이 PC 밖에서 끝까지 한 스킬 검사 결과가 있으면 근거 폼의 '다른 곳에서 한 보안 검사'에 적는다.",
+                               url, ("repo",), form=form))
+    if not todos:
+        todos.append(_todo(CHECK_TODO["clean"] + ". 본 것을 근거 폼에 적는다.", url, ("repo", "security"), form=form))
+    return todos + [_todo("근거 폼에 적었으면 '저장하고 규칙으로 확인'을 눌러 다시 확인한다.", url, form=form)]
+
+
+def _evidence_detail(evidence: dict, url: str) -> str:
+    """The folded "근거 자세히": the same four checks and sentences as the reader page's "안전한가"."""
+    report = safety.summarize(evidence, url)
+    level = report["level"]
+    rows = "".join(f'<li class="check"><span class="status s-{row["state"]}">{_e(safety.STATE_LABELS[row["state"]])}'
+                   f'</span><b class="check-name">{_e(row["name"])}</b><p class="check-text">{_e(row["text"])}</p>'
+                   + (f'<p class="check-numbers">{_e(row["numbers"])}</p>' if row["numbers"] else "") + "</li>"
+                   for row in sorted(report["rows"], key=lambda row: ("read", "unknown", "ok", "na").index(row["state"])))
+    return ('<details class="fold read-detail"><summary>근거 자세히</summary><div class="fold-body">'
+            f'<p class="safety-line"><span class="status s-{level}">{_e(safety.LABELS[level])}</span>'
+            f"<span>{_e(report['headline'])}</span></p>"
+            f'<ul class="checks">{rows}</ul><p class="check-limit">{_e(safety.LIMITS)}</p></div></details>')
+
+
+def _result_reading(job: dict, key: str) -> list[str]:
+    """"결과 읽기" for a finished check: one conclusion, the five questions, numbered to-dos, folded evidence."""
+    result = job["result"]
+    criteria = result.get("criteria")
+    if not result.get("ok") or not isinstance(criteria, dict):
+        return []
+    evidence = result.get("evidence") if isinstance(result.get("evidence"), dict) else {}
+    url = str(result.get("url") or "")
+    rules = result.get("rules") or {}
+    fired = {item["question"]: item for item in rules.get("fired") or []}
+    missing = rules.get("missing") or {}
+    form = f"/?k={quote(key)}#promote"
+    before, after = result.get("before") or job.get("before") or "", result.get("after") or ""
+    ids = [c["id"] for c in CRITERIA[:5]]
+    answers = {qid: criteria.get(qid) if criteria.get(qid) in ANSWER_MARK else "모름" for qid in ids}
+    open_ids = [qid for qid in ids if answers[qid] == "모름"]
+    done = len(ids) - len(open_ids)
+    verdict = f"{after} 유지" if after == before or not before else f"{before} → {after}"
+    count = f"질문 {len(ids)}개 모두 확인" if not open_ids else f"질문 {len(ids)}개 중 {done}개 확인, {len(open_ids)}개 남음"
+    out = ['<section class="read-result" aria-label="결과 읽기">', '<h3 class="t-subtitle">결과 읽기</h3>',
+           f'<p class="read-line t-title">{_e(verdict)}. {_e(count)}</p>', '<ul class="questions">']
+    for criterion in CRITERIA[:5]:
+        qid, answer = criterion["id"], answers[criterion["id"]]
+        state, mark = ANSWER_MARK[answer]
+        if qid in fired:
+            why = f"이번에 정함: {fired[qid]['reason']}"
+        elif answer != "모름":
+            why = "카드에 이미 적힌 답이다."
+        else:
+            why = "남은 이유: " + _open_reason(qid, evidence, missing.get(qid) or [])
+        out.append(f'<li class="question {state}"><span class="q-mark" aria-hidden="true">{mark}</span>'
+                   f'<span class="q-text">{_e(criterion["question"])}</span>'
+                   f'<span class="status {state}">{_e(answer)}</span><span class="q-why">{_e(why)}</span></li>')
+    out.append("</ul>")
+    if open_ids:
+        out.append('<div class="next-todos"><h4>남은 질문마다 할 일</h4>')
+        for criterion in CRITERIA[:5]:
+            if criterion["id"] in open_ids:
+                out.append(f'<div class="todo-group"><h5>{_e(criterion["question"])}</h5><ol class="todo-steps">'
+                           + "".join(_question_todos(criterion["id"], evidence, url, form)) + "</ol></div>")
+        out.append("</div>")
+    else:
+        out.append('<p class="note">남은 질문이 없다.</p>')
+    out += [_evidence_detail(evidence, url), "</section>"]
+    return out
+
+
 def render_job(job: dict, key: str, recheck: bool | None = None) -> str:
     """The job page: a step rail with each stage's status and time, the stage in view, and the result when done.
 
@@ -2715,7 +3109,8 @@ def render_job(job: dict, key: str, recheck: bool | None = None) -> str:
     main = [f'<header class="job-head"><p class="eyebrow">{"자동 확인(규칙)" if by_rules else "에이전트로 확인"}</p>',
             f"<h2>{_e(job['title'])}</h2>",
             f'<p class="goal">지금 {_badge(before) if before else ""} <span class="arrow">→</span> 목표 '
-            f'{_badge(job.get("target") or "시범")}</p></header>', '<div class="wizard">',
+            f'{_badge(job.get("target") or "시범")}</p></header>', *([] if running else _result_reading(job, key)),
+            '<div class="wizard">',
             '<aside class="rail-box" aria-label="단계">',
             f'<p class="rail-count"><b>{finished}/{len(stages)}</b>단계 끝</p>',
             f'<progress max="{len(stages)}" value="{finished}">{finished}/{len(stages)}</progress>', '<ol class="rail">']
