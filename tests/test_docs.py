@@ -18,7 +18,7 @@ REQUIRED = {
         "ax-radar serve", "--host 0.0.0.0", "ax-radar site", "ax-radar egress-check",
         "AX_RADAR_ALLOW_NETWORK=1", "공개 구역", "사내 구역", "docs/egress.md",
         "docs/process/DEVELOPMENT.md", "git config core.hooksPath .githooks", "스태프", "마케팅",
-        "ax-radar judge", "ax-radar digest", "--contact", "python tools/clone_setup.py --zone public", "판정 기준",
+        "ax-radar judge", "ax-radar digest", "python tools/clone_setup.py --zone public", "판정 기준",
         "주간 브리핑", "MIT", "LICENSE", "훅이 꺼져 있으면", "이번 주 소개 카드", "판정 기준 보기",
         "docs/tool-log/README.md", "tools/session_start.sh", ".claude/settings.json", "점검을 돌리지 못함",
         "ax-radar admin", "바로 써 보기", "127.0.0.1", "그 주차 안에",

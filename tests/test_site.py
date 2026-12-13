@@ -3,6 +3,7 @@ import itertools
 import math
 import re
 import shutil
+from pathlib import Path
 from datetime import date, timedelta
 from html.parser import HTMLParser
 from urllib.parse import unquote
@@ -256,8 +257,8 @@ def week(name="2026-W50", cards=(), candidates=()):
     return {"week": name, "cards": list(cards), "candidates": list(candidates)}
 
 
-def render(entries=(), issues=(), contact=""):
-    page = render_site(list(entries), list(issues), TODAY, contact)
+def render(entries=(), issues=()):
+    page = render_site(list(entries), list(issues), TODAY)
     check_structure(page)
     return page
 
@@ -788,19 +789,12 @@ def test_card_without_override_shows_computed_verdict():
         assert text in shown
 
 
-def test_contact_is_text_only_and_trimmed():
-    page = render(contact='  <b>홍</b> "메신저"  ')
-    assert "주소를 &lt;b&gt;홍&lt;/b&gt; &quot;메신저&quot;에게 보낸다." in page and "<b>홍" not in page
-    for blank in ("", "   "):
-        assert "도구 이름과 주소를 운영자에게 보낸다." in render(contact=blank)
-
-
 def test_hostile_text_is_escaped_everywhere():
     bad = "<script>alert(1)</script>\"'>"
     hostile_tags = 'x" onload="y'
     page = render([entry(bad, tags=(hostile_tags, "SW"), what=bad, reason=bad)],
                   [week("2026-W50", [card(bad, one_liner=bad, time=bad, reason=bad, body=f"## 업무 적용 분야\n{bad}")],
-                        [candidate(bad, summary_ko=bad, reason=bad)])], contact=bad)
+                        [candidate(bad, summary_ko=bad, reason=bad)])])
     assert "<script>alert" not in page and page.count("<script>") == 1
     assert "onload=" not in page.replace(esc(hostile_tags), "") and "\"'>" not in page.split("<script>")[0]
 
@@ -933,20 +927,6 @@ def test_site_command(repo, capsys):
     assert b"\r\n" not in first
     assert main(["--root", str(repo), "site"], now=NOW) == 0
     assert (repo / "site" / "index.html").read_bytes() == first
-
-
-def test_site_and_serve_accept_contact(repo, capsys, monkeypatch):
-    assert main(["--root", str(repo), "site", "--contact", "AX 담당"], now=NOW) == 0
-    assert "도구 이름과 주소를 AX 담당에게 보낸다" in (repo / "site" / "index.html").read_text(encoding="utf-8")
-    built = {}
-
-    def fake_server(host, port, build):
-        built["page"] = build()
-        raise OSError("stop")
-
-    monkeypatch.setattr("ax_radar.cli.make_server", fake_server)
-    assert main(["--root", str(repo), "serve", "--port", "0", "--contact", "AX 담당"], now=NOW) == 1
-    assert "도구 이름과 주소를 AX 담당에게 보낸다" in built["page"]
 
 
 def test_build_site_on_real_repo():
@@ -1145,3 +1125,79 @@ def test_card_text_links_open_in_a_new_tab():
     shown = first_card(render([], [week(cards=[card("가", body=body)])]))
     assert '<a href="https://x.example/doc" target="_blank" rel="noopener noreferrer">' in shown
     assert "<code>x --help</code>" in shown
+
+
+# --- v0.6: no review request, the radar keeps sweeping, skill badge ---
+
+
+def test_the_review_request_section_is_gone():
+    page = render([entry()], [week("2026-W50", [card()])])
+    assert "검토 요청" not in page and 'id="request"' not in page and "도구 이름과 주소를" not in page
+    assert ".request" not in collect(page).code["style"]
+
+
+def test_the_sweep_loops_and_stays_off_for_reduced_motion():
+    style = collect(render()).code["style"]
+    rule = re.search(r"@media \(prefers-reduced-motion: no-preference\) \{(.*?)\n\}", style, re.S).group(1)
+    assert re.search(r"\.sweep \{ animation: sweep [^;]*\binfinite;", rule)
+    assert ".sweep { animation" not in style.replace(rule, "")
+
+
+BADGE = "스킬로 바로 사용"
+
+
+def skilled(title="스킬 도구", kind="skills", skills=3, url="https://github.com/own/repo", **extra):
+    return card(title, url=url, file=f"{title}.md", evidence={"repo": {"kind": kind, "skills": skills}}, **extra)
+
+
+def test_skill_badge_on_row_and_drawer_of_the_card_and_its_verdict_entry():
+    page = render([entry("스킬 도구")], [week("2026-W50", [skilled()])])
+    assert BADGE in section(page, "week") and BADGE in section(page, "overview") and BADGE in section(page, "radar")
+    assert BADGE in first_card(page) and BADGE in item_html(page, "스킬 도구")
+    assert "SKILL.md 폴더 3개" in first_card(page)
+    page = render([entry("스킬 도구")], [week("2026-W50", [skilled()])])
+    (row,) = [o for a, o in rows(section(page, "week"))]
+    assert 'class="row-skill"' in row
+
+
+@pytest.mark.parametrize("evidence", [None, {}, {"repo": {"kind": "none", "skills": 0}}, {"repo": "skills"},
+                                      {"repo": {"kind": ["skills"]}}, {"repo": {"kind": "other"}}, "text"])
+def test_no_skill_badge_without_skill_evidence(evidence):
+    extra = {} if evidence is None else {"evidence": evidence}
+    page = render([entry("도구")], [week("2026-W50", [card("도구", **extra)])])
+    assert BADGE not in page and "row-skill" not in page.split("</style>")[1]
+
+
+def test_install_block_by_kind():
+    market = first_card(render([], [week("2026-W50", [skilled(kind="marketplace")])]))
+    assert "/plugin marketplace add own/repo" in market
+    plugin = first_card(render([], [week("2026-W50", [skilled(kind="plugin")])]))
+    assert 'href="https://github.com/own/repo#readme"' in plugin and "marketplace add" not in plugin
+    skills = first_card(render([], [week("2026-W50", [skilled(kind="skills")])]))
+    assert "git clone https://github.com/own/repo" in skills and "~/.claude/skills/" in skills
+
+
+def test_skill_install_block_needs_a_github_address_but_the_badge_stays():
+    page = first_card(render([], [week("2026-W50", [skilled(url="https://x.example/a")])]))
+    assert BADGE in page and "git clone" not in page and "marketplace add" not in page
+
+
+def test_skill_evidence_is_escaped_and_the_owner_is_checked():
+    page = first_card(render([], [week("2026-W50", [skilled(kind="marketplace", skills="<b>x</b>",
+                                                            url="https://github.com/a<b>/r")])]))
+    assert "<b>x" not in page and "marketplace add" not in page
+
+
+def test_load_issues_attaches_evidence_and_survives_bad_files(tmp_path):
+    cards = tmp_path / "issues" / "2026-W50" / "cards"
+    evidence = tmp_path / "issues" / "2026-W50" / "evidence"
+    cards.mkdir(parents=True)
+    evidence.mkdir()
+    source = ROOT / "issues"
+    sample = next(source.glob("*/cards/*.md"))
+    for name in ("a", "b", "c"):
+        shutil.copy(sample, cards / f"{name}.md")
+    (evidence / "a.yaml").write_text("repo:\n  kind: skills\n  skills: 2\n", encoding="utf-8")
+    (evidence / "b.yaml").write_text("repo: [unclosed\n", encoding="utf-8")
+    found = {c["file"]: c["evidence"] for c in load_issues(tmp_path, [], [])[0]["cards"]}
+    assert found == {"a.md": {"repo": {"kind": "skills", "skills": 2}}, "b.md": {}, "c.md": {}}

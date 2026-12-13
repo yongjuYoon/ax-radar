@@ -23,7 +23,8 @@ from ax_radar import netcheck
 from ax_radar.issue import read_cards
 from ax_radar.render import load_radar
 from ax_radar.rubric import CHECK_TODO, CRITERIA, next_steps
-from ax_radar.rules import RulesError, evaluate, load_rules, read_evidence, write_evidence, write_operator_evidence
+from ax_radar.rules import (RulesError, evaluate, load_rules, read_evidence, skill_repo, write_evidence,
+                            write_operator_evidence)
 from ax_radar.serve import make_app_server
 from ax_radar.textfmt import COPY_CSS, COPY_SCRIPT, render_text
 
@@ -981,7 +982,6 @@ def _net_scan(root: Path, src: Path, run_dir: Path, steps: list[dict]) -> dict:
              (("telemetry", "사용 통계"), ("model_hosts", "외부 모델 API"), ("hosts", "외부 주소")) if net[key]]
     steps.append({"step": "외부 전송 확인(내장 점검)", "result": "통과",
                   "note": f"파일 {net['files']}개, 신호 {net['signals']}개" + (f": {'; '.join(shown)}" if shown else "")})
-    net["tags"] = []
     name = "기능 태그(Application Inspector)"
     exe = None
     for program in APPINSPECTOR_NAMES:
@@ -990,6 +990,7 @@ def _net_scan(root: Path, src: Path, run_dir: Path, steps: list[dict]) -> dict:
             break
     if exe is None:
         steps.append({"step": name, "result": "건너뜀", "note": NO_APPINSPECTOR})
+        net["tags"] = []   # only an absent tool or a successful run says "no tags"; a failed run leaves the key out
         return net
     report = run_dir / "appinspector.json"
     code, record = _command([exe, "analyze", "-s", str(src), "-f", "json", "-o", str(report), "-g",
@@ -1003,7 +1004,8 @@ def _net_scan(root: Path, src: Path, run_dir: Path, steps: list[dict]) -> dict:
             raise ValueError(code)
         net["tags"] = _app_tags(report)
     except (OSError, ValueError):
-        steps.append({**step, "result": "실패", "note": f"결과 파일을 읽지 못했다(종료 코드 {code})"})
+        why = "실행하지 못했다" if code == -1 else f"결과 파일을 읽지 못했다(종료 코드 {code})"
+        steps.append({**step, "result": "실패", "note": why})
         return net
     steps.append({**step, "result": "통과",
                   "note": "네트워크, AI, 클라우드 태그 " + (", ".join(net["tags"][:8]) if net["tags"] else "없음")})
@@ -1541,6 +1543,8 @@ h2 { font-size: 1.625rem; font-weight: 800; letter-spacing: -0.02em; }
 .row-name { overflow: hidden; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .row-line { overflow: hidden; color: var(--sub); font-size: 0.9375rem; text-overflow: ellipsis; white-space: nowrap; }
 .row-meta { color: var(--muted); font-size: 0.8125rem; white-space: nowrap; }
+.skill-badge { margin-left: 0.5rem; padding: 0.0625rem 0.5rem; border-radius: 999px; border: 1px solid var(--accent); color: var(--accent);
+  font-size: 0.75rem; font-weight: 700; white-space: nowrap; }
 .row-go { width: 0.5rem; height: 0.5rem; border-right: 2px solid var(--line-strong); border-bottom: 2px solid var(--line-strong); transform: rotate(45deg); }
 .item[open] .row-go { transform: rotate(225deg); }
 .item-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.25rem 2rem; padding: 1rem 1.5rem 1.5rem; border-top: 1px solid var(--line); }
@@ -1619,6 +1623,12 @@ h2 { font-size: 1.625rem; font-weight: 800; letter-spacing: -0.02em; }
 .busy i { position: absolute; top: 0; bottom: 0; left: 0; width: 30%; border-radius: 3px; background: var(--accent); }
 .log { max-height: 22rem; overflow: auto; margin: 0; padding: 0.75rem 1rem; border-radius: 12px; background: #0e1116; color: #d6dde8;
   font: 0.8125rem/1.55 ui-monospace, "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tail { max-height: 16rem; overflow: auto; margin: 0.375rem 0 0; padding: 0.625rem 0.875rem; border-radius: 12px; background: #0e1116;
+  color: #d6dde8; font: 0.8125rem/1.55 ui-monospace, "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.step-detail { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.step-detail > summary { cursor: pointer; padding: 0.5rem 0.875rem; font-weight: 700; }
+.step-detail .step-body { display: grid; gap: 0.625rem; padding: 0 0.875rem 0.875rem; }
+.step-detail .cmd-meta { margin: 0.375rem 0 0; color: var(--muted); font-size: 0.8125rem; font-weight: 700; }
 .guide { padding: 0.75rem 1rem; border-radius: 12px; border-left: 3px solid var(--warn-mark); background: var(--warn-bg); color: var(--ink); }
 .guide h4 { color: var(--warn-ink); }
 .guide ul { padding-left: 1.25rem; }
@@ -1785,11 +1795,16 @@ RULE_STAGE_GUIDE = (
     "- 아래 결과 요약을 복사해 기록에 남긴다.",
 )
 EVIDENCE_ROWS = (("repo", "license", "라이선스"), ("repo", "last_commit", "마지막 커밋"), ("repo", "collected", "수집한 날"),
+                 ("repo", "kind", "저장소 형태"), ("repo", "skills", "SKILL.md 폴더"),
                  ("scan", "applies", "보안 검사 대상"), ("scan", "tool", "검사 도구"), ("scan", "date", "검사한 날"),
                  ("scan", "recommendation", "검사 권고"), ("scan", "code_critical", "실행 코드 CRITICAL"),
                  ("scan", "code_high", "실행 코드 HIGH"), ("scan", "dependency_critical", "의존성 CRITICAL"),
                  ("scan", "docs_high", "문서 HIGH 이상"), ("scan", "coverage", "검사 범위(%)"),
                  ("scan", "complete", "끝까지 검사함"),
+                 ("deps", "applies", "의존성 검사 대상"), ("deps", "runtime_critical", "실행 의존성 CRITICAL"),
+                 ("deps", "top", "의존성 주요 취약점"), ("net", "checked", "외부 전송 점검"),
+                 ("net", "signals", "외부 전송 신호"), ("net", "telemetry", "사용 통계 도구"),
+                 ("net", "model_hosts", "외부 모델 API"), ("net", "hosts", "외부 주소"), ("net", "tags", "기능 태그"),
                  ("operator", "archived", "보관 여부"), ("operator", "advisories", "보안 공지"),
                  ("operator", "data_out", "자료 반출"), ("operator", "source_link", "출처"),
                  ("operator", "scan_tool", "다른 곳에서 한 검사"), ("operator", "scan_date", "그 검사를 한 날"),
@@ -1873,6 +1888,8 @@ def _proof_form(key: str, card: dict) -> list[str]:
 
 
 def _evidence_value(value: object) -> str:
+    if isinstance(value, (list, tuple)):
+        return _e(", ".join(str(item) for item in value) or "없음")
     text = value.isoformat() if isinstance(value, date) else str(value)
     if text.startswith(("http://", "https://")):
         return f'<a href="{_e(text)}" target="_blank" rel="noopener noreferrer">{_e(text)}</a>'
@@ -1948,8 +1965,9 @@ def _row(entry: dict, card: dict | None, key: str, busy: bool, agent: bool = Fal
     week = entry.get("week") or "초기 목록"
     url = (card or {}).get("url") or entry.get("url", "")
     source = (f'<a href="{_e(url)}" target="_blank" rel="noopener noreferrer">{_e(url)}</a>' if url.startswith(("http://", "https://")) else _e(url) or "없음")
+    skill = '<span class="skill-badge">스킬로 바로 사용</span>' if skill_repo(evidence) else ""
     out = [f'<details class="item v-{_e(verdict)}"><summary class="row">{_badge(verdict)}'
-           f'<span class="row-name">{_e(entry["name"])}</span><span class="row-line">{_e(line)}</span>'
+           f'<span class="row-name">{_e(entry["name"])}{skill}</span><span class="row-line">{_e(line)}</span>'
            f'<span class="row-meta">{_e(week)}</span><span class="row-go" aria-hidden="true"></span></summary>',
            '<div class="item-body">', '<div><h4>카드 요약</h4><dl class="facts">',
            f'<dt>제목</dt><dd>{_e(entry["name"])}</dd>',
@@ -2102,6 +2120,35 @@ def _log_tail(run_dir: str | None, name: str = "agent.log") -> list[str]:
     return data.decode("utf-8", errors="replace").splitlines()[-LOG_LINES:]
 
 
+def _command_block(record: dict) -> str:
+    """One command of a step: the command in a copyable code block, its exit code and seconds, and its output tail."""
+    code = record.get("code")
+    shown = "시간 제한으로 끝남" if code is None else f"종료 코드 {code}"
+    seconds = record.get("seconds")
+    meta = shown + (f" · {_seconds(seconds)}" if isinstance(seconds, (int, float)) else "")
+    tail = "\n".join(str(line) for line in record.get("tail") or []) or "출력 없음"
+    return (f'<div class="cmd">{_code(str(record.get("cmd", "")))}<p class="cmd-meta">{_e(meta)}</p>'
+            f'<pre class="tail">{_e(tail)}</pre></div>')
+
+
+def _step_details(steps: list[dict]) -> list[str]:
+    """One closed <details> per step that ran a program; a step with no command has nothing to open."""
+    out = []
+    for step in steps:
+        commands = [c for c in step.get("commands") or [] if isinstance(c, dict)]
+        if commands:
+            out.append(f'<details class="step-detail"><summary>{_e(step["step"])} · {_e(step["result"])}</summary>'
+                       f'<div class="step-body">{"".join(_command_block(c) for c in commands)}</div></details>')
+    return out
+
+
+def _agent_details(command: str, log: list[str]) -> str:
+    return ('<details class="step-detail"><summary>에이전트 실행 · 명령과 로그 끝</summary><div class="step-body">'
+            f'<div class="cmd">{_code(command) if command else ""}'
+            f'<pre class="tail">{_e(chr(10).join(log)) if log else "아직 실행 기록 없음"}</pre></div>'
+            "</div></details>")
+
+
 def _result_text(job: dict, stages: list[dict], steps: list[dict]) -> str:
     result = job["result"]
     lines = ["AX 레이더 자동 확인 결과", f"도구: {job['title']}",
@@ -2210,8 +2257,8 @@ def render_job(job: dict, key: str, recheck: bool | None = None) -> str:
                     f' <span>판정 {_e(result["before"] or before)} → {_e(result["after"] or "바뀌지 않음")}</span></p>')
         if stage["status"] == "fail":
             main.append(f'<div class="guide"><h4>무엇을 하면 되나</h4>{render_text(guide[now])}</div>')
-    if job.get("command"):
-        main += ["<div><h4>실행한 명령</h4>", _code(job["command"]), "</div>"]
+    if not by_rules:
+        main.append(_agent_details(job.get("command") or "", _log_tail(job.get("run_dir"))))
     if not running:
         main.append('<div><h4>단계별 결과</h4><table class="result-table"><tr><th>단계</th><th>상태</th><th>걸린 시간</th></tr>')
         main += [f'<tr><td>{_e(s["name"])}</td><td><span class="state s-{s["status"]}">{STATE_TEXT[s["status"]]}</span></td>'
@@ -2233,11 +2280,15 @@ def render_job(job: dict, key: str, recheck: bool | None = None) -> str:
                     "<table><tr><th>단계</th><th>결과</th><th>메모</th></tr>")
         main += [f'<tr><td>{_e(s["step"])}</td><td>{_e(s["result"])}</td><td>{_e(s["note"])}</td></tr>' for s in steps]
         main.append("</table></div>")
+        details = _step_details(steps)
+        if details:
+            main += ["<div><h4>단계별 명령과 출력</h4>", *details, "</div>"]
     elif not running:
         main.append('<p class="note">단계 기록이 없다.</p>')
-    log = _log_tail(job.get("run_dir"), "run.log" if by_rules else "agent.log")
-    main += [f"<div><h4>실행 기록(마지막 {LOG_LINES}줄)</h4>",
-             f'<pre class="log" role="log">{_e(chr(10).join(log)) if log else "아직 실행 기록 없음"}</pre></div>']
+    if by_rules:
+        log = _log_tail(job.get("run_dir"), "run.log")
+        main += [f"<div><h4>실행 기록(마지막 {LOG_LINES}줄)</h4>",
+                 f'<pre class="log" role="log">{_e(chr(10).join(log)) if log else "아직 실행 기록 없음"}</pre></div>']
     if not running:
         main += [f'<pre id="result-text" hidden>{_e(_result_text(job, stages, steps))}</pre>',
                  '<div class="actions"><button type="button" class="secondary" id="copy-result" hidden>결과 복사</button>',

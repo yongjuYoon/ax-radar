@@ -191,6 +191,22 @@ def read_evidence(path: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+SKILL_KINDS = ("marketplace", "plugin", "skills")
+
+
+def skill_repo(evidence: object) -> tuple[str, int | None] | None:
+    """(kind, number of SKILL.md folders) when the evidence says the repository can be used as skills, else None.
+
+    Anything that is not the expected shape gives None, so screens never break on a hand-edited file.
+    """
+    repo = evidence.get("repo") if isinstance(evidence, dict) else None
+    kind = repo.get("kind") if isinstance(repo, dict) else None
+    if not isinstance(kind, str) or kind not in SKILL_KINDS:
+        return None
+    count = repo.get("skills")
+    return kind, count if isinstance(count, int) and not isinstance(count, bool) and count >= 0 else None
+
+
 AUTO_SECTIONS = ("repo", "scan", "deps", "net")
 
 

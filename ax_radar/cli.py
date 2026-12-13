@@ -256,15 +256,15 @@ def _judge(args, ctx: Context) -> int:
     return 0
 
 
-def build_site(ctx: Context, contact: str = "") -> tuple[str, int, int]:
+def build_site(ctx: Context) -> tuple[str, int, int]:
     entries = load_radar(ctx.root / "radar.yaml")
     issues = load_issues(ctx.root, read_jsonl(ctx.root / "data" / "items.jsonl"),
                          read_jsonl(ctx.root / "data" / "triage.jsonl"))
-    return render_site(entries, issues, ctx.now.date(), contact), len(entries), len(issues)
+    return render_site(entries, issues, ctx.now.date()), len(entries), len(issues)
 
 
 def _site(args, ctx: Context) -> int:
-    page, verdicts, issues = build_site(ctx, args.contact)
+    page, verdicts, issues = build_site(ctx)
     write_text(ctx.root / "site" / "index.html", page)
     print(f"화면 생성: site/index.html (판정 {verdicts}건, 주간 브리핑 {issues}개)")
     return 0
@@ -273,7 +273,7 @@ def _site(args, ctx: Context) -> int:
 def _serve(args, ctx: Context) -> int:
     clock = ctx.clock or (lambda: ctx.now)
     try:
-        server = make_server(args.host, args.port, lambda: build_site(replace(ctx, now=clock()), args.contact)[0])
+        server = make_server(args.host, args.port, lambda: build_site(replace(ctx, now=clock()))[0])
     except OSError as error:
         lines = str(error).strip().splitlines()
         reason = lines[0] if lines else type(error).__name__
@@ -348,12 +348,10 @@ def main(argv=None, *, now=None, fetch=None) -> int:
     digest_parser.add_argument("--url", default="", help="화면 주소 (있으면 마지막 줄에 적는다)")
     digest_parser.set_defaults(run=_digest)
     site_parser = commands.add_parser("site", help="읽는 화면을 site/index.html로 만든다")
-    site_parser.add_argument("--contact", default="", help="검토 요청을 받을 곳 (기본: 운영자)")
     site_parser.set_defaults(run=_site)
     serve_parser = commands.add_parser("serve", help="읽는 화면을 브라우저로 볼 수 있게 제공한다")
     serve_parser.add_argument("--host", default="127.0.0.1", help="묶을 주소 (기본: 127.0.0.1)")
     serve_parser.add_argument("--port", type=int, default=8000, help="포트 (기본: 8000)")
-    serve_parser.add_argument("--contact", default="", help="검토 요청을 받을 곳 (기본: 운영자)")
     serve_parser.set_defaults(run=_serve)
     admin_parser = commands.add_parser("admin", help="운영자 화면을 연다(이 컴퓨터에서만)")
     admin_parser.add_argument("--port", type=int, default=8001, help="포트 (기본: 8001)")

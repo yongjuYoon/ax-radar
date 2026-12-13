@@ -1825,7 +1825,7 @@ def test_a_failed_application_inspector_never_fails_the_job(repo, skill, tools, 
     tools(names=ALL_TOOLS, FAKE_APPINSPECTOR_EXIT="3")
     result = check_rules(repo, skill, tmp_path)
     assert result["ok"] is True and step_of(result, "Application Inspector")["result"] == "실패"
-    assert read_evidence(evidence_path(repo, "skill"))["net"]["tags"] == []
+    assert "tags" not in read_evidence(evidence_path(repo, "skill"))["net"]
 
 
 @pytest.mark.parametrize("kind, expected", [("marketplace", ("marketplace", 1)), ("plugin", ("plugin", 1)),
@@ -1874,3 +1874,108 @@ def test_no_clone_replaces_dependency_and_data_out_evidence(repo, skill, tools, 
 ])
 def test_0bsd_and_unlicense_are_detected(text, expected):
     assert admin.detect_license(text) == expected
+
+
+# --- v0.6 screens: step details, no tags unless Application Inspector ran, skill badge ---
+
+def test_failed_or_unreadable_inspector_leaves_net_tags_out(repo, skill, tools, tmp_path):
+    tools(names=ALL_TOOLS, FAKE_APPINSPECTOR_EXIT="3")
+    check_rules(repo, skill, tmp_path)
+    assert "tags" not in read_evidence(evidence_path(repo, "skill"))["net"]
+    tools(names=ALL_TOOLS, appinspector="not json")
+    result = check_rules(repo, skill, tmp_path, run="second")
+    assert step_of(result, "Application Inspector")["result"] == "실패"
+    assert "tags" not in read_evidence(evidence_path(repo, "skill"))["net"]
+
+
+def test_a_successful_inspector_with_no_matching_tags_writes_an_empty_list(repo, skill, tools, tmp_path):
+    tools(names=ALL_TOOLS, appinspector={"metaData": {"uniqueTags": ["Metadata.Application.Name"]}})
+    check_rules(repo, skill, tmp_path)
+    assert read_evidence(evidence_path(repo, "skill"))["net"]["tags"] == []
+
+
+def test_an_inspector_that_cannot_start_says_so(repo, skill, tools, tmp_path, monkeypatch):
+    tools(names=ALL_TOOLS)
+    real = admin._find_exe
+    monkeypatch.setattr(admin, "_find_exe", lambda root, name: str(tmp_path / "missing.exe")
+                        if name == "ApplicationInspector.CLI" else real(root, name))
+    result = check_rules(repo, skill, tmp_path)
+    step = step_of(result, "Application Inspector")
+    assert step["result"] == "실패" and "실행하지 못했다" in step["note"] and "읽지 못했다" not in step["note"]
+    assert "tags" not in read_evidence(evidence_path(repo, "skill"))["net"]
+
+
+def job_with(steps, **extra):
+    result = {"ok": True, "message": "끝", "before": "연구", "after": "시범", "steps": steps, "answers": [],
+              "restored": [], "outside": []}
+    return {"id": "20261212-000000-abcd", "title": "T", "status": "done", "result": result, "mode": "rules", **extra}
+
+
+def command(cmd="git clone <u>", code=0, seconds=1.5, tail=("line one", "line two")):
+    return {"cmd": cmd, "code": code, "seconds": seconds, "tail": list(tail)}
+
+
+def test_job_page_has_one_closed_details_per_step_with_command_code_seconds_and_tail():
+    steps = [{"step": "저장소 받기", "result": "통과", "note": "n", "commands": [command()]},
+             {"step": "라이선스", "result": "통과", "note": "n", "commands": []},
+             {"step": "보안 검사", "result": "통과", "note": "n",
+              "commands": [command("skillspector scan a", 1, 12.25, ["<b>x</b>", "</pre><script>y"]),
+                           command("skillspector scan b", 0, 2.0, ["ok"])]}]
+    page = admin.render_job(job_with(steps), KEY)
+    blocks = re.findall(r'<details class="step-detail">(.*?)</details>', page, re.S)
+    assert len(blocks) == 2  # a step with no command has nothing to open
+    assert "<summary>" in blocks[0] and "저장소 받기" in blocks[0] and "<details class=\"step-detail\" open" not in page
+    assert re.search(r'<div class="code"><pre><code>git clone &lt;u&gt;</code></pre>', blocks[0])
+    assert "종료 코드 0" in blocks[0] and "1.5초" in blocks[0]
+    assert '<pre class="tail">line one\nline two</pre>' in blocks[0]
+    assert blocks[1].count('<div class="code">') == 2 and "종료 코드 1" in blocks[1] and "12.2초" in blocks[1]
+    assert "&lt;b&gt;x&lt;/b&gt;" in blocks[1] and "&lt;/pre&gt;&lt;script&gt;y" in blocks[1]
+    assert "<script>y" not in page and page.count("</script>") == 1
+
+
+def test_job_page_shows_a_timed_out_command_and_an_empty_tail():
+    page = admin.render_job(job_with([{"step": "s", "result": "실패", "note": "n",
+                                       "commands": [command("x", None, 3.0, [])]}]), KEY)
+    block = re.search(r'<details class="step-detail">(.*?)</details>', page, re.S).group(1)
+    assert "시간 제한" in block and "출력 없음" in block
+
+
+def test_the_agent_flow_shows_its_command_and_log_tail_the_same_way(tmp_path):
+    (tmp_path / "agent.log").write_text("first\n<i>last</i>\n", encoding="utf-8")
+    job = {"id": "20261212-000000-abcd", "title": "T", "status": "running", "result": None, "run_dir": str(tmp_path),
+           "command": "my-agent -p"}
+    page = admin.render_job(job, KEY)
+    block = re.search(r'<details class="step-detail">(.*?)</details>', page, re.S).group(1)
+    assert "my-agent -p" in block and '<pre class="tail">first\n&lt;i&gt;last&lt;/i&gt;</pre>' in block
+    assert "<i>last" not in page
+
+
+def test_job_page_and_copy_text_are_unchanged_without_commands():
+    page = admin.render_job(job_with([{"step": "s", "result": "통과", "note": "n"}]), KEY)
+    assert 'class="step-detail"' not in page and "<table>" in page
+
+
+def badge_page(evidence):
+    entry = {"name": "Skill Tool", "verdict": "연구", "judged_by": "AI", "week": "2026-W50", "what": "w", "reason": "r",
+             "criteria": {"usable": "예", "fit": "예", "data": "예", "source": "예", "clean": "모름", "proof": "모름"},
+             "url": "https://github.com/o/r"}
+    cards = [{"week": "2026-W50", "file": "skill.md", "title": "Skill Tool", "one_liner": "o", "url": "https://github.com/o/r",
+              "body": ""}]
+    return admin.render_admin([entry], cards, KEY, [], "", None, {("2026-W50", "skill.md"): evidence})
+
+
+@pytest.mark.parametrize("kind", ["marketplace", "plugin", "skills"])
+def test_admin_row_has_the_skill_badge_for_skill_repos(kind):
+    assert "스킬로 바로 사용" in badge_page({"repo": {"kind": kind, "skills": 3}})
+
+
+@pytest.mark.parametrize("evidence", [{}, {"repo": {"kind": "none", "skills": 0}}, {"repo": "x"}, {"repo": {"kind": ["a"]}}])
+def test_admin_row_has_no_skill_badge_without_evidence_or_for_other_repos(evidence):
+    assert "스킬로 바로 사용" not in badge_page(evidence)
+
+
+def test_evidence_table_shows_repo_kind_and_empty_lists_as_none():
+    page = badge_page({"repo": {"kind": "skills", "skills": 3}, "net": {"checked": "예", "signals": 0, "tags": []},
+                       "deps": {"applies": "예", "top": []}})
+    assert "저장소 형태" in page and "SKILL.md 폴더" in page
+    assert re.search(r"기능 태그[^<]*<span class=\"from\">자동</span></td><td>없음</td>", page)

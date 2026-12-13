@@ -7,6 +7,7 @@ where the rows link to.
 """
 import html
 import math
+import re
 from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -15,6 +16,7 @@ from ax_radar.issue import (iso_week, month_label, month_of_week, read_cards, we
                             week_span)
 from ax_radar.render import STALE_DAYS, human_verdicts
 from ax_radar.textfmt import COPY_CSS, COPY_SCRIPT, render_text
+from ax_radar.rules import read_evidence, skill_repo
 from ax_radar.rubric import CRITERIA, RULE_CONDITIONS, RULES, VERDICT_INFO, VERDICT_SHORT, next_steps
 from ax_radar.trial import agent_prompt
 from ax_radar.vocab import TAGS, VERDICTS
@@ -342,6 +344,11 @@ h2 { font-size: 1.625rem; font-weight: 800; letter-spacing: -0.02em; }
 .row-name { overflow: hidden; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .row-line { overflow: hidden; color: var(--sub); font-size: 0.9375rem; text-overflow: ellipsis; white-space: nowrap; }
 .row-meta { color: var(--muted); font-size: 0.8125rem; white-space: nowrap; }
+.row-marks { display: inline-flex; gap: 0.5rem; align-items: center; justify-self: end; }
+.row-skill {
+  padding: 0 0.5625rem; border-radius: 999px; border: 1px solid var(--accent-line); background: var(--accent-soft);
+  color: var(--link); font-size: 0.75rem; font-weight: 700; line-height: 1.375rem; white-space: nowrap;
+}
 .row-try {
   display: inline-flex; align-items: center; gap: 0.3125rem; padding: 0 0.5625rem; border-radius: 999px;
   background: var(--채택-bg); color: var(--채택-ink); font-size: 0.75rem; font-weight: 700; line-height: 1.5rem; white-space: nowrap;
@@ -480,10 +487,6 @@ h2 { font-size: 1.625rem; font-weight: 800; letter-spacing: -0.02em; }
 .trial-step pre { margin: 0 0 0.5rem; padding: 0.75rem 1rem; border-radius: 12px; background: var(--page); font-size: 0.875rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .trial-result { white-space: pre-wrap; overflow-wrap: anywhere; }
 
-/* request */
-.request { margin-top: 2rem; padding: 1.125rem 1.5rem; border-radius: 16px; border: 1px solid var(--accent-line); background: var(--accent-soft); }
-.request h3 { font-size: 1rem; font-weight: 800; }
-.request p { margin: 0.25rem 0 0; }
 
 /* try-it popup */
 dialog {
@@ -583,7 +586,7 @@ dialog:modal .help-head { position: sticky; top: 0; z-index: 1; }
   }
   .row .badge { grid-area: badge; }
   .row-name { grid-area: name; }
-  .row-try { grid-area: try; }
+  .row-marks { grid-area: try; }
   .row-line { grid-area: line; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; font-size: 0.875rem; }
   .row-meta, .row-go { display: none; }
   .drawer { width: 100%; border-left: 0; }
@@ -596,7 +599,7 @@ dialog:modal .help-head { position: sticky; top: 0; z-index: 1; }
 @media (prefers-reduced-motion: no-preference) {
   .blip { transition: opacity 200ms ease; }
   .blip circle { animation: blip @BLIP@ease-out both; }
-  .sweep { animation: sweep @SWEEP@cubic-bezier(0.4, 0, 0.6, 1) @START@; }
+  .sweep { animation: sweep @SWEEP@cubic-bezier(0.4, 0, 0.6, 1) @START@ infinite; }
   .drawer { animation: drawer-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
   .scrim { animation: fade-in 200ms ease-out; }
   .js .side { transition: transform 220ms ease, visibility 220ms; }
@@ -1147,8 +1150,18 @@ def load_issues(root: Path, items: list[dict], triage: list[dict], top: int = 10
                 continue
             if path.is_dir():
                 weeks.append(path.name)
-    return [{"week": week, "cards": read_cards(issues_dir / week / "cards"),
+    return [{"week": week, "cards": _with_evidence(read_cards(issues_dir / week / "cards"), issues_dir / week / "evidence"),
              "candidates": week_candidates(items, triage, week, top)} for week in sorted(weeks, reverse=True)]
+
+
+def _with_evidence(cards: list[dict], folder: Path) -> list[dict]:
+    """Each card with the evidence file named like it (issues/<week>/evidence/<card>.yaml); {} when absent or broken."""
+    for card in cards:
+        try:
+            card["evidence"] = read_evidence(folder / (Path(card["file"]).stem + ".yaml"))
+        except Exception:  # a hand-edited evidence file must not break the page
+            card["evidence"] = {}
+    return cards
 
 
 def _e(value: object) -> str:
@@ -1325,9 +1338,11 @@ def _drawer() -> list[str]:
 
 
 def _row(target: str, kind: str, verdict: str, tags: list, name: str, line: str = "", meta: str = "",
-         tryable: bool = False) -> str:
-    """One line: verdict chip, name, one-line summary, a note, and a mark when the card can be tried."""
-    try_mark = '<span class="row-try">써 보기</span>' if tryable else "<span></span>"
+         tryable: bool = False, skill: bool = False) -> str:
+    """One line: verdict chip, name, one-line summary, a note, and marks when the card can be tried or used as skills."""
+    marks = ('<span class="row-skill">' + SKILL_BADGE + "</span>" if skill else "") + (
+        '<span class="row-try">써 보기</span>' if tryable else "")
+    try_mark = f'<span class="row-marks">{marks}</span>' if marks else "<span></span>"
     return (f'<a class="row item v-{_e(verdict)}" href="#item/{_e(_frag(target))}" data-kind="{kind}" '
             f'data-tags="{_e(" ".join(str(tag) for tag in tags))}" data-verdict="{_e(verdict)}">'
             f'{_badge(verdict)}<span class="row-name">{_e(name)}</span><span class="row-line">{_e(line)}</span>'
@@ -1350,7 +1365,29 @@ def _card_id(week: str, card: dict) -> str:
 def _card_row(card: dict, overrides: dict[str, dict], week: str, kind: str = "card", meta: str = "",
               verdict: str = "", full: bool = True) -> str:
     return _row(_card_id(week, card), kind, verdict or _shown_verdict(card, overrides), card["tags"], card["title"],
-                card["one_liner"] if full else "", meta, _tryable(card, overrides))
+                card["one_liner"] if full else "", meta, _tryable(card, overrides), bool(skill_repo(card.get("evidence"))))
+
+
+SKILL_BADGE = "스킬로 바로 사용"
+REPO_ADDRESS = re.compile(r"https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?(?:[/?#].*)?")
+
+
+def _skill_use(kind: str, count: int | None, url: str) -> list[str]:
+    """The drawer part for a repository that works as skills: the count and how to install it."""
+    lines = ['<section class="detail-part skill-use">', f"<h4>{SKILL_BADGE}</h4>"]
+    if count is not None:
+        lines.append(f"<p>SKILL.md 폴더 {count}개</p>")
+    found = REPO_ADDRESS.fullmatch(url)
+    if found:
+        owner, repo = found.groups()
+        if kind == "marketplace":
+            lines.append(render_text(f"```\n/plugin marketplace add {owner}/{repo}\n```"))
+        elif kind == "plugin":
+            lines.append(f'<p>설치 방법은 {link("저장소의 플러그인 안내", f"https://github.com/{owner}/{repo}#readme")}를 따른다.</p>')
+        else:
+            lines += [render_text(f"```\ngit clone https://github.com/{owner}/{repo}\n```"),
+                      "<p>내려받은 폴더에서 SKILL.md가 든 폴더를 <code>~/.claude/skills/</code>에 복사한다.</p>"]
+    return lines + ["</section>"]
 
 
 def _tags_text(tags: list) -> str:
@@ -1375,7 +1412,7 @@ def _card_groups(cards: list[dict], overrides: dict[str, dict], week: str) -> li
 
 
 def _overview(groups: list[tuple[str, list[dict]]], ids: dict[int, int], latest: dict | None,
-              overrides: dict[str, dict], today: date, contact: str) -> list[str]:
+              overrides: dict[str, dict], today: date) -> list[str]:
     counts = {verdict: len(group) for verdict, group in groups}
     drawn = sum(min(counts.get(verdict, 0), scope_capacity(ring)) for ring, verdict in enumerate(VERDICTS))
     crowded = f' <span class="crowded">{SCOPE_CROWDED}</span>' if drawn < sum(counts.get(v, 0) for v in VERDICTS) else ""
@@ -1412,10 +1449,7 @@ def _overview(groups: list[tuple[str, list[dict]]], ids: dict[int, int], latest:
                       "</div>", EMPTY_NOTE, "</div>"]
         else:
             lines.append('<p class="none">아직 소개 카드가 없다.</p>')
-    lines += ['<div class="request" id="request">', "<h3>검토 요청</h3>",
-              f"<p>보고 싶은 도구가 있다면 도구 이름과 주소를 {_e(contact) if contact else '운영자'}에게 보낸다.</p>",
-              "</div>", "</section>"]
-    return lines
+    return lines + ["</section>"]
 
 
 # -- this week, weeks, months ------------------------------------------------------------------
@@ -1558,7 +1592,8 @@ def _tile(value: str, count: int, action: str) -> str:
             f'<span class="tile-count"><b>{count}</b>건</span><span class="tile-do">{_e(action)}</span></button>')
 
 
-def _radar_section(groups: list[tuple[str, list[dict]]], ids: dict[int, int], tries: dict[str, str]) -> list[str]:
+def _radar_section(groups: list[tuple[str, list[dict]]], ids: dict[int, int], tries: dict[str, str],
+                   skills: dict[str, tuple]) -> list[str]:
     total = sum(len(group) for _, group in groups)
     lines = ['<section id="radar">', '<div class="section-head"><h2>판정 목록</h2></div>']
     if not total:
@@ -1577,7 +1612,7 @@ def _radar_section(groups: list[tuple[str, list[dict]]], ids: dict[int, int], tr
             for entry in group:
                 tryable = bool(tries.get(entry["name"].casefold())) and entry["verdict"] in TRY_VERDICTS
                 lines.append(_row(f"v{ids[id(entry)]}", "verdict", entry["verdict"], entry["tags"], entry["name"],
-                                  entry["what"], _tags_text(entry["tags"]), tryable))
+                                  entry["what"], _tags_text(entry["tags"]), tryable, entry["name"].casefold() in skills))
             lines.append("</div>")
         else:
             lines.append(f'<p class="none">아직 {_e(verdict)} 판정을 받은 것이 없다.</p>')
@@ -1679,6 +1714,9 @@ def _card_detail(card: dict, overrides: dict[str, dict], week: str, home: str) -
     if any(value for _, value in facts):
         lines += ['<dl class="facts">', *(f"<div><dt>{name}</dt><dd>{_e(value)}</dd></div>" for name, value in facts if value),
                   "</dl>"]
+    skill = skill_repo(card.get("evidence"))
+    if skill:
+        lines += _skill_use(skill[0], skill[1], card["url"])
     if tryable:
         lines += _commands_section(card, "detail-part")
         lines += _trial_details(card, verdict)
@@ -1688,7 +1726,7 @@ def _card_detail(card: dict, overrides: dict[str, dict], week: str, home: str) -
     return [line for line in lines if line] + ["</article>", "</div>"]
 
 
-def _entry_detail(entry: dict, number: int, today: date, try_id: str, card_id: str) -> list[str]:
+def _entry_detail(entry: dict, number: int, today: date, try_id: str, card_id: str, skill: tuple | None = None) -> list[str]:
     detail_id = f"v{number}"
     facts = [_e(INSTALL_TEXT.get(entry["install"], "")), f"{_e(entry['judged_by'])} 판정",
              f"확인 {entry['checked'].isoformat()}"]
@@ -1705,7 +1743,7 @@ def _entry_detail(entry: dict, number: int, today: date, try_id: str, card_id: s
              '<div class="detail-body">', '<section class="detail-part">', "<h4>판정 이유</h4>",
              f'<p class="reason">{_e(entry["reason"])}</p>',
              *_why(entry["judged_by"] == "사람", entry["rule"], entry["rule_text"], entry["criteria"]), "</section>",
-             f'<ul class="meta">{meta}</ul>', "</div>"]
+             f'<ul class="meta">{meta}</ul>', *(_skill_use(*skill) if skill else []), "</div>"]
     if try_id or card_id:
         lines.append('<div class="detail-foot">' + (_try_button(try_id) if try_id else "")
                      + (f'<a class="control" href="#item/{_e(_frag(card_id))}">소개 카드 보기</a>' if card_id else "") + "</div>")
@@ -1713,7 +1751,7 @@ def _entry_detail(entry: dict, number: int, today: date, try_id: str, card_id: s
 
 
 def _library(issues: list[dict], overrides: dict[str, dict], groups: list[tuple[str, list[dict]]], ids: dict[int, int],
-             today: date, tries: dict[str, str], newest: dict[str, str]) -> list[str]:
+             today: date, tries: dict[str, str], newest: dict[str, str], skills: dict[str, tuple]) -> list[str]:
     """Every card and every verdict-list entry in full. The rows link here; the script shows one at a time."""
     lines = ['<div class="library" id="library">', '<div class="section-head"><h2>카드 전체</h2></div>',
              '<p class="lead">목록의 줄이 가리키는 카드와 판정의 전체 내용이다.</p>']
@@ -1729,7 +1767,7 @@ def _library(issues: list[dict], overrides: dict[str, dict], groups: list[tuple[
         for entry in entries:
             key = entry["name"].casefold()
             try_id = tries.get(key, "") if entry["verdict"] in TRY_VERDICTS else ""
-            lines += _entry_detail(entry, ids[id(entry)], today, try_id, newest.get(key, ""))
+            lines += _entry_detail(entry, ids[id(entry)], today, try_id, newest.get(key, ""), skills.get(key))
     return lines + ["</div>"]
 
 
@@ -1777,7 +1815,7 @@ def _trial_dialog() -> list[str]:
 # -- page ------------------------------------------------------------------------------
 
 
-def render_site(entries: list[dict], issues: list[dict], today: date, contact: str = "") -> str:
+def render_site(entries: list[dict], issues: list[dict], today: date) -> str:
     overrides = human_verdicts(entries)
     verdicts = [*VERDICTS, *sorted({e["verdict"] for e in entries} - set(VERDICTS))]
     groups = [(verdict, sorted((e for e in entries if e["verdict"] == verdict), key=lambda e: e["name"].casefold()))
@@ -1786,13 +1824,16 @@ def render_site(entries: list[dict], issues: list[dict], today: date, contact: s
            enumerate((entry for _, group in groups for entry in group), start=1)}
     tries: dict[str, str] = {}                            # card name -> id of its newest card with a try button
     newest: dict[str, str] = {}                           # card name -> id of its newest card
+    skills: dict[str, tuple] = {}                         # card name -> (kind, count, url) of its newest skill card
     for issue in issues:
         for c in issue["cards"]:
             newest.setdefault(c["title"].casefold(), _card_id(issue["week"], c))
+            found = skill_repo(c.get("evidence"))
+            if found:
+                skills.setdefault(c["title"].casefold(), (*found, c["url"]))
             if _tryable(c, overrides):
                 tries.setdefault(c["title"].casefold(), _card_id(issue["week"], c))
     latest = issues[0] if issues else None
-    contact = contact.strip()
     lines = ["<!DOCTYPE html>", '<html lang="ko">', "<head>", '<meta charset="utf-8">',
              f'<meta http-equiv="Content-Security-Policy" content="{CSP}">',
              '<meta name="referrer" content="no-referrer">',
@@ -1800,10 +1841,10 @@ def render_site(entries: list[dict], issues: list[dict], today: date, contact: s
              "<title>AX 레이더</title>", "<style>", STYLE, "</style>", "</head>", "<body>", '<div class="app">',
              *_side(len(entries), issues, today), '<div class="main-col">', *_appbar(), *_filters(),
              '<main id="main" class="content">',
-             *_overview(groups, ids, latest, overrides, today, contact), *_week_section(issues, overrides, today),
+             *_overview(groups, ids, latest, overrides, today), *_week_section(issues, overrides, today),
              *_weeks_section(issues, overrides, today), *_months_section(issues, entries, overrides),
-             *_radar_section(groups, ids, tries), *_criteria_section(),
-             *_library(issues, overrides, groups, ids, today, tries, newest), "</main>", "</div>", "</div>",
+             *_radar_section(groups, ids, tries, skills), *_criteria_section(),
+             *_library(issues, overrides, groups, ids, today, tries, newest, skills), "</main>", "</div>", "</div>",
              *_drawer(), *(_trial_dialog() if tries else []), "<script>", SCRIPT, COPY_SCRIPT, "</script>",
              "</body>", "</html>"]
     return "\n".join(lines) + "\n"
