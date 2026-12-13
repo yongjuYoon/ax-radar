@@ -600,8 +600,8 @@ def test_this_week_shows_the_latest_week():
     assert row[0]["href"] == "#item/c-2026-W50-c" and row_name(row[1]) == "가"
     detail = first_card(page)
     for text in ["badge v-시범", "작게 써 본다", "설치 필요", "처음 써 보는 데 약 10분", "AI 판정", ">가<", "한 줄",
-                 "판정 이유", "카드 근거", "왜 이 판정인가", "규칙 9", RULE_CONDITIONS[9], RULES[8][2], "출처",
-                 "보안 검사", "확인", "<h4>써 보려면</h4>", "둘째 문단", "공정 <code>기록</code>"]:
+                 "판정 이유", "카드 근거", "왜 이 판정인가", "규칙 9", RULE_CONDITIONS[9], RULES[8][2], "주소",
+                 "보안 검사", "확인", "<h4>시작하는 법</h4>", "<h4>이런 분께</h4>", "둘째 문단", "공정 <code>기록</code>"]:
         assert text in detail, text
     assert 'data-home="week"' in detail
     assert "최근 소개 카드" in render([], [week("2026-W48", [card()])])
@@ -842,7 +842,7 @@ def test_script_contract():
 
 def test_script_search_text_leaves_out_the_six_answers_and_the_rule_line():
     script = collect(render([entry()])).code["script"]
-    assert "cloneNode(true)" in script and '".answers, .rule-line, .trial, .try"' in script
+    assert "cloneNode(true)" in script and '".answers, .rule-line, .trial, .try, .safety"' in script
     assert "innerHTML" not in script
 
 
@@ -1090,9 +1090,9 @@ def test_card_text_is_split_into_labelled_blocks():
     body = "## 무엇인가\n\n설명\n\n## 써 보려면\n\n- 하나\n- 둘"
     page = render([], [week("2026-W50", [card("가", body=body)])])
     shown = first_card(page)
-    blocks = re.findall(r'<section class="block">(.*?)</section>', shown, re.S)
-    assert len(blocks) == 2 and blocks[0].startswith("<h4>무엇인가</h4>") and "<li>둘</li>" in blocks[1]
-    assert "max-width: 68ch" in collect(page).code["style"]
+    blocks = re.findall(r'<section class="block[^"]*">(.*?)</section>', shown, re.S)
+    assert len(blocks) == 2 and blocks[0].startswith("<h4>이런 일을 해 준다</h4>") and "<li>둘</li>" in blocks[1]
+    assert "max-width: var(--measure)" in collect(page).code["style"]
 
 
 def test_month_row_marks_the_try_of_its_own_card():
@@ -1201,3 +1201,129 @@ def test_load_issues_attaches_evidence_and_survives_bad_files(tmp_path):
     (evidence / "b.yaml").write_text("repo: [unclosed\n", encoding="utf-8")
     found = {c["file"]: c["evidence"] for c in load_issues(tmp_path, [], [])[0]["cards"]}
     assert found == {"a.md": {"repo": {"kind": "skills", "skills": 2}}, "b.md": {}, "c.md": {}}
+
+
+# -- v0.6.1: card detail for readers who are not developers, and the safety summary --------------
+
+NEW_BODY = ("## 이런 일을 해 준다\n\n- 색인을 만든다.\n  예: 폴더에서 돌리면 → 색인이 생긴다.\n\n"
+            "## 이런 분께\n\n- **SW:** 영향 범위를 묻는다.\n\n"
+            "## 써 보면 이렇게\n\n입력: 함수 하나를 골라 묻는다.\n결과: 호출 위치가 파일별로 나온다.\n\n"
+            "## 쓰기 전에 알아 둘 것\n\n- 통계를 끈다.\n\n"
+            "## 시작하는 법\n\n설치가 필요하다.\n\n1. 설치한다.\n2. 연결한다.\n\n"
+            "## 자주 묻는 질문\n\n- **코드가 밖으로 나가나?** 내 PC에 둔다.\n\n"
+            "## 판정과 근거\n\n- 지금 쓸 수 있는 물건인가: 예. 근거 글.\n\n"
+            "## 출처\n\n- [저장소](https://github.com/own/repo) (2026-12-12)\n")
+OLD_BODY = ("머리 글이다.\n\n## 무엇인가\n\n옛 설명이다.\n\n## 업무 적용 분야\n\n옛 분야다.\n\n## 써 보려면\n\n옛 방법이다.\n\n"
+            "## 판정과 근거\n\n- 옛 근거다.\n\n## 주의\n\n옛 주의다.\n\n## 따로 붙인 절\n\n덧붙인 글이다.\n\n"
+            "## 출처\n\n- 옛 출처다.\n")
+CLEAN_EVIDENCE = {
+    "repo": {"license": "MIT", "last_commit": "2026-12-01", "kind": "none", "skills": 0, "archived": "아니오",
+             "advisories": "없음", "advisories_open": 0},
+    "scan": {"applies": "아니오"},
+    "deps": {"applies": "예", "vulns": 3, "high": 1, "critical": 0, "runtime_critical": 0},
+    "net": {"checked": "예", "telemetry": [], "model_hosts": [], "model_sdks": [], "hosts": [], "opt_out": [],
+            "signals": 0, "truncated": "아니오"},
+}
+FLAGGED_EVIDENCE = {**CLEAN_EVIDENCE, "repo": {**CLEAN_EVIDENCE["repo"], "kind": "skills", "skills": 2},
+                    "scan": {"applies": "예", "tool": "SkillSpector", "recommendation": "DO_NOT_INSTALL",
+                             "code_critical": 2, "code_high": 1, "complete": "예", "coverage": 100.0}}
+
+
+def fold(detail, title):
+    """The folded part of a card detail whose summary is this title."""
+    (found,) = [outer for _, attrs, outer in Elements(detail).ordered()
+                if outer.startswith("<details") and f"<summary>{title}</summary>" in outer]
+    return found
+
+
+def test_card_sections_keep_new_and_old_names_together():
+    assert [name for name, _ in site.CARD_SECTIONS] == ["이런 일을 해 준다", "이런 분께", "써 보면 이렇게",
+                                                       "쓰기 전에 알아 둘 것", "시작하는 법", "자주 묻는 질문",
+                                                       "판정과 근거", "출처"]
+    old = dict(site.CARD_SECTIONS)
+    assert old["이런 일을 해 준다"] == ("무엇인가",) and old["이런 분께"] == ("업무 적용 분야",)
+    assert old["쓰기 전에 알아 둘 것"] == ("주의",) and old["시작하는 법"] == ("써 보려면",)
+
+
+def test_card_detail_follows_the_reading_order():
+    shown = first_card(render([], [week("2026-W50", [card("가", url="https://github.com/own/repo", body=NEW_BODY,
+                                                          evidence=CLEAN_EVIDENCE)])]))
+    order = ["<h4>이런 일을 해 준다</h4>", "<h4>이런 분께</h4>", "<h4>써 보면 이렇게</h4>", "<h4>쓰기 전에 알아 둘 것</h4>",
+             "<h4>안전한가</h4>", "<h4>시작하는 법</h4>", "<h4>자주 묻는 질문</h4>", "<summary>판정과 근거</summary>",
+             "<summary>출처</summary>"]
+    positions = [shown.index(text) for text in order]
+    assert positions == sorted(positions)
+    for title in ("판정과 근거", "출처"):
+        part = fold(shown, title)
+        assert not re.match(r"<details[^>]*\bopen\b", part), title
+    grounds = fold(shown, "판정과 근거")
+    assert "판정 이유" in grounds and "카드 근거" in grounds and "근거 글." in grounds and "왜 이 판정인가" in grounds
+    assert "2026-12-10" in grounds                                          # the date the card was checked
+    assert 'href="https://github.com/own/repo"' in fold(shown, "출처")
+    assert '<span class="more">예: 폴더에서 돌리면 → 색인이 생긴다.</span>' in shown
+    assert "<strong>SW:</strong>" in shown and "<ol>" in shown
+    assert '<dl class="example">' in shown and "<dt>입력</dt>" in shown and "<dt>결과</dt>" in shown
+
+
+def test_safety_section_is_built_from_the_evidence():
+    page = render([], [week("2026-W50", [card("가", url="https://github.com/own/repo", body=NEW_BODY,
+                                              scan="미검사", evidence=FLAGGED_EVIDENCE)])])
+    shown = first_card(page)
+    head = between(shown, '<header class="detail-head">', "</header>")
+    assert "status s-read" in head and "사람이 읽어야 함" in head          # the small signal next to the verdict
+    safety_part = between(shown, '<section class="safety', "</section>")
+    assert "사람이 읽어야 함" in safety_part and "스킬 검사" in safety_part
+    rows_part = fold(safety_part, "점검 항목 보기")
+    for name in ("저장소 상태", "스킬 검사", "의존성", "외부 전송"):
+        assert name in rows_part
+    assert not re.match(r"<details[^>]*\bopen\b", rows_part)
+    assert rows_part.index("스킬 검사") < rows_part.index("저장소 상태")      # what needs a reader comes first
+    assert "미검사" not in shown
+
+
+def test_clean_evidence_reads_as_no_problem_and_skill_scan_as_not_applicable():
+    shown = first_card(render([], [week("2026-W50", [card("가", url="https://github.com/own/repo",
+                                                          evidence=CLEAN_EVIDENCE)])]))
+    assert "status s-ok" in shown and "문제 없음" in shown and "스킬 폴더가 없다" in shown and "미검사" not in shown
+
+
+def test_unchecked_word_only_without_evidence():
+    bare = first_card(render([], [week("2026-W50", [card("가", url="https://x.example/c", scan="미검사")])]))
+    assert "미검사" in bare and "GitHub 저장소가 아니라 자동 점검 대상이 아니다" in bare and "status s-none" in bare
+    github = first_card(render([], [week("2026-W50", [card("가", url="https://github.com/own/repo", scan="미검사")])]))
+    assert "아직 자동 점검을 하지 않았다" in github and "status s-unknown" in github
+    other = first_card(render([], [week("2026-W50", [card("가", url="https://x.example/c", scan="통과")])]))
+    assert "미검사" not in other
+    checked = first_card(render([], [week("2026-W50", [card("가", url="https://github.com/own/repo", scan="미검사",
+                                                            evidence=CLEAN_EVIDENCE)])]))
+    assert "미검사" not in checked
+
+
+def test_card_with_only_old_section_names_shows_everything():
+    shown = first_card(render([], [week("2026-W50", [card("가", body=OLD_BODY)])]))
+    for text in ["머리 글이다.", "옛 설명이다.", "옛 분야다.", "옛 방법이다.", "옛 근거다.", "옛 주의다.", "덧붙인 글이다.",
+                 "옛 출처다.", "<h4>따로 붙인 절</h4>", "<h4>이런 일을 해 준다</h4>", "<h4>쓰기 전에 알아 둘 것</h4>"]:
+        assert text in shown, text
+    assert shown.index("옛 주의다.") < shown.index("옛 방법이다.")        # the new order, not the file's
+    assert "옛 근거다." in fold(shown, "판정과 근거") and "옛 출처다." in fold(shown, "출처")
+
+
+def test_status_colours_and_text_style_are_shared_names():
+    style = collect(render([entry()])).code["style"]
+    light, dark = tokens(style, dark=False), tokens(style, dark=True)
+    for t in (light, dark):
+        for state in ("ok", "read", "unknown", "na"):
+            assert contrast(t[f"status-{state}-ink"], t[f"status-{state}-bg"]) >= 4.5, state
+            assert contrast(t[f"status-{state}-ink"], t["surface"]) >= 4.5, state
+    for name in ("--measure", "--leading", "--text-title", "--text-subtitle", "--text-body", "--text-aux"):
+        assert f"{name}:" in style, name
+    for selector in (".prose", ".status", ".s-ok", ".s-read", ".s-unknown", ".s-na", ".t-aux"):
+        assert selector in style, selector
+
+
+def test_trial_still_works_with_the_new_layout():
+    page = render([entry("Tool")], [week("2026-W50", [trial_card("Tool", body=NEW_BODY)])])
+    shown = first_card(page)
+    assert "바로 써 보기" in shown and try_buttons(page)
+    assert shown.index("<h4>시작하는 법</h4>") < shown.index('<details class="trial">') < shown.index(
+        "<summary>판정과 근거</summary>")

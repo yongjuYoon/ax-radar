@@ -102,3 +102,26 @@ def test_xss_strings_stay_inert():
     assert "<script>" not in render_text("`</code><script>`")
     assert "&lt;script&gt;" in render_text("`</code><script>`")
     assert 'href="javascript:' not in render_text("[a](javascript:alert(1))")
+
+
+def test_bold_lead_word():
+    out = render_text("- **SW:** 코드를 고친다.")
+    assert out == "<ul>\n<li><strong>SW:</strong> 코드를 고친다.</li>\n</ul>"
+    assert "<strong>" not in render_text("`**a**`") and "**" in render_text("한 쪽만 **열림")
+
+
+def test_numbered_steps_are_an_ordered_list():
+    out = render_text("1. 설치한다.\n2. 연결한다.\n\n끝이다.")
+    assert out.startswith("<ol>\n<li>설치한다.</li>\n<li>연결한다.</li>\n</ol>") and out.count("<ul>") == 1
+
+
+def test_numbered_list_then_bullets_are_two_lists():
+    out = render_text("1. 하나\n- 둘")
+    assert out == "<ol>\n<li>하나</li>\n</ol>\n<ul>\n<li>둘</li>\n</ul>"
+
+
+def test_indented_line_continues_the_list_item():
+    out = render_text("- 색인을 만든다.\n  예: `init`을 하면 → 색인이 생긴다.\n- 다음")
+    assert out == ('<ul>\n<li>색인을 만든다.<span class="more">예: <code>init</code>을 하면 → 색인이 생긴다.</span></li>\n'
+                   "<li>다음</li>\n</ul>")
+    assert render_text("  들여 쓴 글이다.") == "<ul>\n<li>들여 쓴 글이다.</li>\n</ul>"

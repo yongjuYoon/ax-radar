@@ -12,6 +12,7 @@ from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from ax_radar import safety
 from ax_radar.issue import (iso_week, month_label, month_of_week, read_cards, week_candidates, week_label, week_range,
                             week_span)
 from ax_radar.render import STALE_DAYS, human_verdicts
@@ -79,6 +80,10 @@ STYLE = """\
   --연구-bg: #fff3d6; --연구-ink: #8a4b00; --연구-mark: #c27a00;
   --참고-bg: #eef0f3; --참고-ink: #465161; --참고-mark: #7b8798;
   --보류-bg: #ffe9ea; --보류-ink: #b3202c; --보류-mark: #e5484d;
+  --status-ok-bg: #e3f6ec; --status-ok-ink: #0a6b3d; --status-read-bg: #fdece9; --status-read-ink: #a8231a;
+  --status-unknown-bg: #fff3d6; --status-unknown-ink: #8a4b00; --status-na-bg: #eef0f3; --status-na-ink: #465161;
+  --measure: 40em; --leading: 1.7; --space-section: 1.75rem;
+  --text-title: 1.375rem; --text-subtitle: 1.0625rem; --text-body: 1rem; --text-aux: 0.875rem;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -94,6 +99,8 @@ STYLE = """\
     --연구-bg: #3a2a08; --연구-ink: #f5c451; --연구-mark: #f0b429;
     --참고-bg: #262b34; --참고-ink: #b6bfcc; --참고-mark: #8793a3;
     --보류-bg: #421a1d; --보류-ink: #ff9aa0; --보류-mark: #f2686d;
+    --status-ok-bg: #12301f; --status-ok-ink: #5fdc98; --status-read-bg: #44201b; --status-read-ink: #ffa294;
+    --status-unknown-bg: #3a2a08; --status-unknown-ink: #f5c451; --status-na-bg: #262b34; --status-na-ink: #b6bfcc;
   }
 }
 .v-채택 { --v-bg: var(--채택-bg); --v-ink: var(--채택-ink); --v-mark: var(--채택-mark); --v-dot: #57e39a; }
@@ -220,6 +227,28 @@ h2 { font-size: 1.625rem; font-weight: 800; letter-spacing: -0.02em; }
   display: inline-flex; align-items: center; padding: 0.0625rem 0.5rem; border-radius: 8px; border: 1px solid transparent;
   background: var(--chip); color: var(--chip-ink); font-size: 0.8125rem; font-weight: 600; line-height: 1.6; white-space: nowrap;
 }
+/* shared text style (reader and operator pages): one measure, one leading, four text levels */
+.prose { max-width: var(--measure); font-size: var(--text-body); line-height: var(--leading); }
+.prose ul, .prose ol { padding-left: 1.25rem; }
+.prose li { margin: 0.3125rem 0; }
+.prose li::marker { color: var(--muted); }
+.prose li > strong:first-child { margin-right: 0.25rem; }
+.prose .more, .more { display: block; margin-top: 0.125rem; color: var(--sub); font-size: var(--text-aux); }
+.t-title { font-size: var(--text-title); font-weight: 800; line-height: 1.35; }
+.t-subtitle { font-size: var(--text-subtitle); font-weight: 800; line-height: 1.4; }
+.t-body { font-size: var(--text-body); line-height: var(--leading); }
+.t-aux { color: var(--muted); font-size: var(--text-aux); }
+/* status: ok = 문제 없음 or 예, read = 사람이 읽어야 함 or 아니오, unknown = 확인 못 함 or 모름, na = 해당 없음 */
+.s-ok { --s-bg: var(--status-ok-bg); --s-ink: var(--status-ok-ink); }
+.s-read { --s-bg: var(--status-read-bg); --s-ink: var(--status-read-ink); }
+.s-unknown { --s-bg: var(--status-unknown-bg); --s-ink: var(--status-unknown-ink); }
+.s-na, .s-none { --s-bg: var(--status-na-bg); --s-ink: var(--status-na-ink); }
+.status {
+  display: inline-flex; align-items: center; gap: 0.375rem; padding: 0.0625rem 0.625rem 0.0625rem 0.5rem; border-radius: 999px;
+  background: var(--s-bg, var(--chip)); color: var(--s-ink, var(--chip-ink)); font-size: 0.8125rem; font-weight: 700;
+  line-height: 1.6; white-space: nowrap;
+}
+.status::before { content: ""; width: 0.5rem; height: 0.5rem; flex: none; border-radius: 50%; background: currentColor; }
 .dot { display: inline-block; width: 0.625rem; height: 0.625rem; flex: none; border-radius: 50%; background: var(--v-mark, var(--muted)); }
 .tags { list-style: none; display: flex; flex-wrap: wrap; gap: 0.3125rem; }
 
@@ -416,30 +445,53 @@ h2 { font-size: 1.625rem; font-weight: 800; letter-spacing: -0.02em; }
 .source { margin: 0.625rem 0 0; font-size: 0.9375rem; }
 .source b { margin-right: 0.5rem; color: var(--muted); font-size: 0.8125rem; }
 .detail-body { display: grid; gap: 1.25rem; padding: 1.25rem 1.5rem 1.5rem; }
-.detail-part h4, .block h4, .card-text .block h4:first-child { margin: 0 0 0.375rem; color: var(--muted); font-size: 0.8125rem; font-weight: 800; }
-.reason { max-width: 68ch; margin: 0; }
+.detail-part h4, .block h4 { margin: 0 0 0.375rem; color: var(--muted); font-size: 0.8125rem; font-weight: 800; }
+.reason { max-width: var(--measure); margin: 0; }
 .detail-part .why { margin-top: 0.625rem; }
-.card-text { max-width: 68ch; min-width: 0; }
-.card-text ul { padding-left: 1.25rem; }
-.card-text li { margin: 0.25rem 0; }
-.block { margin: 0 0 1.25rem; padding-left: 0.875rem; border-left: 2px solid var(--line-strong); }
+.card-text { display: grid; gap: var(--space-section); min-width: 0; }
+.card-text > .block, .card-text > .safety { margin: 0; }
+.card-text > .block > h4, .safety > h4 { margin: 0 0 0.5rem; color: var(--ink); font-size: var(--text-subtitle); font-weight: 800; }
+.block { margin: 0 0 1.25rem; }
 .block > :last-child { margin-bottom: 0; }
-.card-text > .block:last-child { margin-bottom: 0; }
+.block-warn { padding: 0.875rem 1.125rem; border-radius: 12px; border-left: 4px solid var(--연구-mark); background: var(--status-unknown-bg); }
+.block-faq ul { list-style: none; padding: 0; }
+.block-faq li + li { margin-top: 0.625rem; }
+.block-faq li > strong:first-child { display: block; margin: 0; }
+.example { display: grid; gap: 0.5rem; padding: 0.875rem 1.125rem; border-radius: 12px; border: 1px solid var(--line); background: var(--page); }
+.example > div { display: grid; grid-template-columns: 2.75rem minmax(0, 1fr); gap: 0.75rem; }
+.example dt { color: var(--muted); font-size: var(--text-aux); font-weight: 800; line-height: var(--leading); }
+.example dd ul { list-style: none; padding: 0; }
+.example dd li { margin: 0; }
+.safety { padding: 1rem 1.125rem; border-radius: 12px; border: 1px solid var(--line); border-left: 4px solid var(--s-ink); background: var(--page); }
+.safety-line { display: flex; flex-wrap: wrap; gap: 0.375rem 0.625rem; align-items: center; margin: 0; font-weight: 700; }
+.safety-advice { margin: 0.375rem 0 0; color: var(--sub); }
+.safety-rows { margin-top: 0.75rem; }
+.checks { list-style: none; display: grid; gap: 0.875rem; margin-top: 0.75rem; padding: 0; }
+.checks .check { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 0.125rem 0.75rem; margin: 0; }
+.check .status { justify-self: start; align-self: start; }
+.check-name { font-weight: 800; }
+.check-text, .check-numbers { grid-column: 2; margin: 0; }
+.check-numbers { color: var(--muted); font-size: var(--text-aux); font-variant-numeric: tabular-nums; }
+.check-limit { margin: 0.875rem 0 0; color: var(--muted); font-size: var(--text-aux); }
+.fold { border-top: 1px solid var(--line); padding-top: 0.875rem; }
+.safety .fold { border-top: 0; padding-top: 0; }
+.fold-body { display: grid; gap: 1rem; margin-top: 0.75rem; }
+.detail-verdict .status { font-size: 0.75rem; }
 .facts { padding: 0.75rem 1rem; border-radius: 12px; background: var(--page); font-size: 0.9375rem; }
 .facts > div { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: 0.5rem; padding: 0.1875rem 0; }
 .facts dt { color: var(--muted); font-weight: 700; }
 .meta { list-style: none; display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; color: var(--muted); font-size: 0.875rem; }
 .meta .stale { color: var(--ink); font-weight: 700; }
-.why > summary {
+.why > summary, .fold > summary {
   display: flex; align-items: center; gap: 0.4375rem; width: fit-content; color: var(--link); font-size: 0.9375rem; font-weight: 700;
   list-style: none; cursor: pointer;
 }
-.why > summary::-webkit-details-marker { display: none; }
-.why > summary::after {
+.why > summary::-webkit-details-marker, .fold > summary::-webkit-details-marker { display: none; }
+.why > summary::after, .fold > summary::after {
   content: ""; width: 0.4375rem; height: 0.4375rem; flex: none; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor;
   transform: translateY(-2px) rotate(45deg);
 }
-.why[open] > summary::after { transform: translateY(2px) rotate(225deg); }
+.why[open] > summary::after, .fold[open] > summary::after { transform: translateY(2px) rotate(225deg); }
 .why-body { margin-top: 0.625rem; padding: 0.875rem 1.125rem; border-radius: 12px; background: var(--page); font-size: 0.9375rem; }
 .rule-line { display: flex; flex-wrap: wrap; gap: 0.125rem 0.625rem; align-items: baseline; margin: 0 0 0.5rem; }
 .rule-no { font-weight: 800; }
@@ -591,6 +643,8 @@ dialog:modal .help-head { position: sticky; top: 0; z-index: 1; }
   .row-meta, .row-go { display: none; }
   .drawer { width: 100%; border-left: 0; }
   .detail-head, .detail-body { padding-left: 1.125rem; padding-right: 1.125rem; }
+  .checks .check { grid-template-columns: minmax(0, 1fr); }
+  .check-text, .check-numbers { grid-column: 1; }
   .detail-foot { padding: 0.625rem 1.125rem; }
   .news-lines { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .news-lines dd { margin-bottom: 0.375rem; }
@@ -603,7 +657,7 @@ dialog:modal .help-head { position: sticky; top: 0; z-index: 1; }
   .drawer { animation: drawer-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
   .scrim { animation: fade-in 200ms ease-out; }
   .js .side { transition: transform 220ms ease, visibility 220ms; }
-  .group > summary::before, .why > summary::after { transition: transform 160ms ease; }
+  .group > summary::before, .why > summary::after, .fold > summary::after { transition: transform 160ms ease; }
   .row, .tile { transition: background-color 120ms ease, box-shadow 160ms ease; }
   dialog:modal { animation: open-help 180ms ease-out; }
 }
@@ -677,7 +731,7 @@ SCRIPT = """\
 
   function searchText(node) {
     var copy = node.cloneNode(true);
-    var skip = copy.querySelectorAll(".answers, .rule-line, .trial, .try");
+    var skip = copy.querySelectorAll(".answers, .rule-line, .trial, .try, .safety");
     for (var s = 0; s < skip.length; s++) {
       skip[s].parentNode.removeChild(skip[s]);
     }
@@ -1369,6 +1423,13 @@ def _card_row(card: dict, overrides: dict[str, dict], week: str, kind: str = "ca
 
 
 SKILL_BADGE = "스킬로 바로 사용"
+# Card body sections in reading order, each with the older names that count as it (cards written before v0.6.1).
+CARD_SECTIONS = (("이런 일을 해 준다", ("무엇인가",)), ("이런 분께", ("업무 적용 분야",)), ("써 보면 이렇게", ()),
+                 ("쓰기 전에 알아 둘 것", ("주의",)), ("시작하는 법", ("써 보려면",)), ("자주 묻는 질문", ()),
+                 ("판정과 근거", ()), ("출처", ()))
+SECTION_CLASS = {"쓰기 전에 알아 둘 것": "block block-warn", "자주 묻는 질문": "block block-faq"}
+EXAMPLE_LABELS = ("입력", "결과")
+CHECK_ORDER = ("read", "unknown", "ok", "na")      # inside "안전한가", what needs a reader comes first
 REPO_ADDRESS = re.compile(r"https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?(?:[/?#].*)?")
 
 
@@ -1668,8 +1729,9 @@ def _trial_details(card: dict, verdict: str) -> list[str]:
     return lines + ["</div>", "</details>"]
 
 
-def _card_text(body: str) -> list[str]:
-    """The card body as labelled blocks: text before the first `## ` heading, then one block per section."""
+def _card_parts(body: str) -> tuple[str, dict[str, list[str]], list[tuple[str, str]]]:
+    """The text before the first `## ` heading, the text of each known section by its new name (old names count as
+    the new one), and the other sections in file order."""
     lead: list[str] = []
     chunks: list[tuple[str, list[str]]] = []
     for line in body.splitlines():
@@ -1679,10 +1741,68 @@ def _card_text(body: str) -> list[str]:
             chunks[-1][1].append(line)
         else:
             lead.append(line)
-    lines = [f'<section class="block">{render_text(chr(10).join(lead))}</section>'] if "".join(lead).strip() else []
+    slot_of = {old: name for name, olds in CARD_SECTIONS for old in (name, *olds)}
+    slots: dict[str, list[str]] = {}
+    extra: list[tuple[str, str]] = []
     for name, text in chunks:
-        lines.append(f'<section class="block"><h4>{_e(name)}</h4>{render_text(chr(10).join(text))}</section>')
-    return lines
+        if name in slot_of:
+            slots.setdefault(slot_of[name], []).append("\n".join(text))
+        else:
+            extra.append((name, "\n".join(text)))
+    return "\n".join(lead), slots, extra
+
+
+def _example(text: str) -> str:
+    """`입력:` and `결과:` lines as a labelled box (a text stand-in for a screenshot); other lines as usual."""
+    pairs: list[tuple[str, list[str]]] = []
+    rest: list[str] = []
+    current: list[str] | None = None
+    for line in text.splitlines():
+        label, sep, value = line.strip().partition(":")
+        if sep and label in EXAMPLE_LABELS:
+            current = [value.strip()]
+            pairs.append((label, current))
+        elif line.strip() and current is not None:
+            current.append(line.strip())
+        else:
+            current = None
+            rest.append(line)
+    if not pairs:
+        return render_text(text)
+    box = "".join(f"<div><dt>{_e(label)}</dt><dd>{render_text(' '.join(lines))}</dd></div>" for label, lines in pairs)
+    return f'<dl class="example">{box}</dl>' + render_text("\n".join(rest))
+
+
+def _block(name: str, text: str) -> str:
+    inner = _example(text) if name == "써 보면 이렇게" else render_text(text)
+    return f'<section class="{SECTION_CLASS.get(name, "block")}"><h4>{_e(name)}</h4>{inner}</section>'
+
+
+def _blocks(slots: dict[str, list[str]], *names: str) -> list[str]:
+    return [_block(name, text) for name in names for text in slots.get(name, [])]
+
+
+def _safety_signal(report: dict) -> str:
+    level = report["level"]
+    return f'<span class="status s-{level}">안전 점검: {_e(safety.LABELS[level])}</span>'
+
+
+def _safety(report: dict, with_rows: bool) -> list[str]:
+    """The "안전한가" part: the signal, one headline and one thing to do; the four checks folded below."""
+    level = report["level"]
+    lines = [f'<section class="safety s-{level}">', "<h4>안전한가</h4>",
+             f'<p class="safety-line"><span class="status s-{level}">{_e(safety.LABELS[level])}</span>'
+             f"<span>{_e(report['headline'])}</span></p>", f'<p class="safety-advice">{_e(safety.ADVICE[level])}</p>']
+    if with_rows:
+        rows = sorted(report["rows"], key=lambda row: CHECK_ORDER.index(row["state"]))
+        lines += ['<details class="fold safety-rows">', "<summary>점검 항목 보기</summary>", '<ul class="checks">']
+        for row in rows:
+            lines.append(f'<li class="check"><span class="status s-{row["state"]}">'
+                         f'{_e(safety.STATE_LABELS[row["state"]])}</span><b class="check-name">{_e(row["name"])}</b>'
+                         f'<p class="check-text">{_e(row["text"])}</p>'
+                         + (f'<p class="check-numbers">{_e(row["numbers"])}</p>' if row["numbers"] else "") + "</li>")
+        lines += ["</ul>", f'<p class="check-limit">{_e(safety.LIMITS)}</p>', "</details>"]
+    return lines + ["</section>"]
 
 
 def _detail_open(detail_id: str, verdict: str, home: str) -> list[str]:
@@ -1691,35 +1811,54 @@ def _detail_open(detail_id: str, verdict: str, home: str) -> list[str]:
             f'data-home="{_e(home)}">']
 
 
-def _card_detail(card: dict, overrides: dict[str, dict], week: str, home: str) -> list[str]:
+def _card_detail(card: dict, overrides: dict[str, dict], week: str, home: str, today: date) -> list[str]:
+    """One card in reading order: what it does, for whom, an example, cautions, safety, how to start, questions;
+    the verdict with its grounds and the sources folded at the end."""
     human = overrides.get(card["title"].casefold())
     verdict, judged = (human["verdict"], "사람 판정") if human else (card["verdict"], "AI 판정")
     card_id = _card_id(week, card)
     tryable = _tryable(card, overrides)
+    evidence = card.get("evidence")
+    report = safety.summarize(evidence, card["url"], today)
+    lead, slots, extra = _card_parts(card["body"])
     chips = [_e(INSTALL_TEXT.get(card["install"], "")), f"처음 써 보는 데 약 {_e(card['time'])}" if card["time"] else "",
              *(_e(tag) for tag in card["tags"]), _e(week_label(week))]
     lines = [*_detail_open(card_id, verdict, home), '<header class="detail-head">',
              f'<p class="detail-verdict">{_badge(verdict)}<span class="verdict-do">{_e(VERDICT_SHORT.get(verdict, ""))}</span>'
-             f'<span class="judged">{judged}</span></p>',
+             f'{_safety_signal(report)}<span class="judged">{judged}</span></p>',
              f'<h3 class="detail-title" id="{_e(card_id)}-title">{_e(card["title"])}</h3>',
              f'<p class="one-liner">{_e(card["one_liner"])}</p>', _facts(chips)]
     if card["url"]:
-        lines.append(f'<p class="source"><b>출처</b>{link(_host(card["url"]), card["url"])}</p>')
-    lines += ["</header>", '<div class="detail-body">', '<section class="detail-part">', "<h4>판정 이유</h4>",
-              f'<p class="reason">{_e(card["reason"])}</p>']
-    if not human:
-        lines += _why(False, card["rule"], card["rule_text"], card["criteria"])
-    lines += ["</section>", '<div class="card-text">', *_card_text(card["body"]), "</div>"]
-    facts = [("보안 검사", card["scan"]), ("확인", card["checked"])]
-    if any(value for _, value in facts):
-        lines += ['<dl class="facts">', *(f"<div><dt>{name}</dt><dd>{_e(value)}</dd></div>" for name, value in facts if value),
-                  "</dl>"]
-    skill = skill_repo(card.get("evidence"))
+        lines.append(f'<p class="source"><b>주소</b>{link(_host(card["url"]), card["url"])}</p>')
+    lines += ["</header>", '<div class="detail-body">', '<div class="card-text prose">']
+    if lead.strip():
+        lines.append(f'<section class="block">{render_text(lead)}</section>')
+    lines += _blocks(slots, "이런 일을 해 준다", "이런 분께", "써 보면 이렇게", "쓰기 전에 알아 둘 것")
+    lines += _safety(report, bool(evidence) and isinstance(evidence, dict))
+    lines += _blocks(slots, "시작하는 법")
+    skill = skill_repo(evidence)
     if skill:
         lines += _skill_use(skill[0], skill[1], card["url"])
     if tryable:
         lines += _commands_section(card, "detail-part")
         lines += _trial_details(card, verdict)
+    lines += _blocks(slots, "자주 묻는 질문")
+    lines += [_block(name, text) for name, text in extra]
+    lines += ["</div>", '<details class="fold">', "<summary>판정과 근거</summary>", '<div class="fold-body">',
+              '<section class="detail-part">', "<h4>판정 이유</h4>", f'<p class="reason">{_e(card["reason"])}</p>']
+    if not human:
+        lines += _why(False, card["rule"], card["rule_text"], card["criteria"])
+    lines.append("</section>")
+    lines += [f'<div class="prose">{render_text(text)}</div>' for text in slots.get("판정과 근거", [])]
+    # The card's own `scan:` line only when there is no evidence file; the safety part above replaces it otherwise.
+    facts = [("보안 검사", "" if evidence else card["scan"]), ("확인", card["checked"])]
+    if any(value for _, value in facts):
+        lines += ['<dl class="facts">', *(f"<div><dt>{name}</dt><dd>{_e(value)}</dd></div>" for name, value in facts if value),
+                  "</dl>"]
+    lines += ["</div>", "</details>"]
+    if slots.get("출처"):
+        lines += ['<details class="fold">', "<summary>출처</summary>", '<div class="fold-body prose">',
+                  *(render_text(text) for text in slots["출처"]), "</div>", "</details>"]
     lines.append("</div>")
     if tryable:
         lines.append(f'<div class="detail-foot">{_try_button(card_id)}</div>')
@@ -1760,7 +1899,7 @@ def _library(issues: list[dict], overrides: dict[str, dict], groups: list[tuple[
         for n, issue in enumerate(issues):
             home = "week" if n == 0 else f"weeks/{issue['week']}"
             for card in issue["cards"]:
-                lines += _card_detail(card, overrides, issue["week"], home)
+                lines += _card_detail(card, overrides, issue["week"], home, today)
     entries = [entry for _, group in groups for entry in group]
     if entries:
         lines.append("<h3>판정 목록</h3>")

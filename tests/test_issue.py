@@ -244,7 +244,7 @@ def test_issue_command_rejects_bad_week(tmp_path, capsys):
 def test_split_card_reads_template():
     front, body = split_card(ROOT / "skills" / "radar-card" / "card-template.md")
     assert front["title"] == "도구 이름"
-    assert body.startswith("## 무엇인가")
+    assert body.startswith("## 이런 일을 해 준다")
 
 
 def test_read_cards_adds_url_scan_checked_body(tmp_path):

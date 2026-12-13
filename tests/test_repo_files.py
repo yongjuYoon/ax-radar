@@ -4,6 +4,7 @@ import pytest
 import yaml
 
 from ax_radar.vocab import VERDICTS
+from ax_radar.site import CARD_SECTIONS
 from ax_radar.issue import read_cards
 from ax_radar.rubric import CHECK_TODO, CRITERIA, RULE_CONDITIONS, RULES
 from helpers import ROOT
@@ -76,9 +77,18 @@ def test_card_template_is_a_readable_card(tmp_path):
     shutil.copy(template, tmp_path / "example.md")
     assert read_cards(tmp_path)[0]["verdict"] == "연구"
     text = template.read_text(encoding="utf-8")
-    positions = [text.index(heading) for heading in
-                 ["## 무엇인가", "## 업무 적용 분야", "## 써 보려면", "## 판정과 근거", "## 주의", "## 출처"]]
+    positions = [text.index(f"## {heading}") for heading, _ in CARD_SECTIONS]
     assert positions == sorted(positions)
+    for _, olds in CARD_SECTIONS:
+        assert not any(f"## {old}\n" in text for old in olds)
+
+
+def test_card_skill_uses_the_new_sections_and_writing_rules():
+    text = (ROOT / "skills" / "radar-card" / "SKILL.md").read_text(encoding="utf-8")
+    for heading, _ in CARD_SECTIONS:
+        assert f"## {heading}" in text, heading
+    for rule in ["세 문장", "목록", "예:", "입력:", "결과:", "근거 파일", "세 단계"]:
+        assert rule in text, rule
 
 
 def test_repo_cards_are_all_readable():

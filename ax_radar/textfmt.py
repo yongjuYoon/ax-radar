@@ -1,4 +1,5 @@
-"""Text to HTML for every page: sentence lists, links, inline code and copyable code blocks.
+"""Text to HTML for every page: sentence lists, numbered steps, bold lead words, links, inline code and copyable
+code blocks. An indented line right after a list item continues that item (a `<span class="more">` line in it).
 
 Shared by the reader page and the operator page; standard library only, no external resources.
 """
@@ -11,7 +12,9 @@ _INLINE = re.compile(
     r"`([^`]+)`"
     r"|(!\[[^\]]*\]\(https?://[^)\s]*\))"
     r"|\[([^\]]*)\]\((https?://[^)\s]*)\)"
-    r"|(https?://(?:" + _ENTITY_STOP + r"(?![<>\"'`])[\x21-\x7e])+)")
+    r"|(https?://(?:" + _ENTITY_STOP + r"(?![<>\"'`])[\x21-\x7e])+)"
+    r"|\*\*([^*\s](?:[^*]*[^*\s])?)\*\*")
+_ORDERED = re.compile(r"\d{1,2}\. (.*)")
 _SENTENCE_END = re.compile(r"(?<=[다요음함]\.)\s+|(?<=[?!])\s+")
 _TRAILING = ".,:!?)]};"
 COPY_LABEL = "복사"
@@ -42,6 +45,8 @@ def _inline(escaped: str) -> str:
             return match.group(2)
         if match.group(4) is not None:
             return _anchor(match.group(3), match.group(4))
+        if match.group(6) is not None:
+            return f"<strong>{match.group(6)}</strong>"
         url, tail = _trim_url(match.group(5))
         return _anchor(url, url) + tail
     return _INLINE.sub(replace, escaped)
@@ -68,20 +73,34 @@ def render_text(md: str) -> str:
     items: list[str] = []
     prose: list[str] = []
     fence: list[str] | None = None
+    state = {"tag": "ul", "item": False}  # the open list's tag; whether its last entry is a written list item
+
+    def add(tag: str, entries: list[str], item: bool) -> None:
+        if items and state["tag"] != tag:
+            close()
+        state["tag"] = tag
+        items.extend(entries)
+        state["item"] = item
 
     def flush_prose() -> None:
         if prose:
-            items.extend(f"<li>{_inline(html.escape(s))}</li>" for s in _sentences(" ".join(prose)))
+            add("ul", [f"<li>{_inline(html.escape(s))}</li>" for s in _sentences(" ".join(prose))], False)
             prose.clear()
+
+    def close() -> None:
+        tag = state["tag"]
+        out.append(f"<{tag}>\n" + "\n".join(items) + f"\n</{tag}>")
+        items.clear()
+        state["item"] = False
 
     def flush() -> None:
         flush_prose()
         if items:
-            out.append("<ul>\n" + "\n".join(items) + "\n</ul>")
-            items.clear()
+            close()
 
     for line in md.splitlines():
         text = line.strip()
+        ordered = _ORDERED.fullmatch(text)
         if fence is not None:
             if text.startswith("```"):
                 out.append(_code_block(fence))
@@ -98,7 +117,12 @@ def render_text(md: str) -> str:
             out.append(f"<h4>{_inline(html.escape(text[3:]))}</h4>")
         elif text.startswith("- "):
             flush_prose()
-            items.append(f"<li>{_inline(html.escape(text[2:]))}</li>")
+            add("ul", [f"<li>{_inline(html.escape(text[2:]))}</li>"], True)
+        elif ordered:
+            flush_prose()
+            add("ol", [f"<li>{_inline(html.escape(ordered.group(1)))}</li>"], True)
+        elif line[:1].isspace() and state["item"] and not prose:
+            items[-1] = items[-1][:-len("</li>")] + f'<span class="more">{_inline(html.escape(text))}</span></li>'
         else:
             prose.append(text)
     if fence is not None:
@@ -106,10 +130,10 @@ def render_text(md: str) -> str:
     flush()
     return "\n".join(out)
 
-
 COPY_CSS = """\
 code { padding: 0.0625rem 0.3125rem; border-radius: 6px; background: var(--chip, #eef1f5); }
 .code { position: relative; margin: 0.5rem 0; }
+.more { display: block; margin-top: 0.125rem; }
 .code pre { margin: 0; padding: 0.75rem 1rem; border-radius: 12px; background: var(--page, #f2f4f7); font-size: 0.875rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .code code { padding: 0; background: none; font-size: inherit; }
 .copy { position: absolute; top: 0.375rem; right: 0.375rem; min-height: 1.75rem; padding: 0 0.625rem; border: 1px solid var(--line-strong, #cbd3de); border-radius: 8px; background: var(--surface, #fff); color: var(--ink, #17202e); font-size: 0.8125rem; cursor: pointer; opacity: 0; }
