@@ -48,3 +48,4 @@
 {"ts": "2026-12-14T09:30:09Z", "cmd": "collect", "sources": 30, "failed": [], "fetched": 556, "new": 28}
 {"ts": "2026-12-15T15:24:13Z", "cmd": "collect", "sources": 30, "failed": [], "fetched": 562, "new": 50}
 {"ts": "2026-12-16T09:29:48Z", "cmd": "collect", "sources": 30, "failed": ["arXiv 제조와 LLM"], "fetched": 543, "new": 69}
+{"ts": "2026-12-17T01:46:26Z", "cmd": "collect", "sources": 30, "failed": [], "fetched": 561, "new": 57}
