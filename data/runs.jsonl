@@ -50,3 +50,4 @@
 {"ts": "2026-12-16T09:29:48Z", "cmd": "collect", "sources": 30, "failed": ["arXiv 제조와 LLM"], "fetched": 543, "new": 69}
 {"ts": "2026-12-17T01:46:26Z", "cmd": "collect", "sources": 30, "failed": [], "fetched": 561, "new": 57}
 {"ts": "2026-12-18T00:30:35Z", "cmd": "collect", "sources": 30, "failed": [], "fetched": 562, "new": 40}
+{"ts": "2026-12-19T00:26:43Z", "cmd": "collect", "sources": 30, "failed": [], "fetched": 572, "new": 58}
